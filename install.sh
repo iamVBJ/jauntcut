@@ -181,6 +181,7 @@ Make your first reel:
   npm run new my-first-reel        # creates topics/my-first-reel/
   # put photos and videos in topics/my-first-reel/raw/ and one song in topics/my-first-reel/music/
   npm run media my-first-reel      # converts media and finds the beat
+  npm run review my-first-reel     # scores every shot and shows the best moments
   # list your clips in topics/my-first-reel/reel.ts
   npm run studio                   # preview in the browser
   npm run render my-first-reel     # checks, then renders out/my-first-reel.mp4

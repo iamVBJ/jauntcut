@@ -3,6 +3,7 @@
 //  - cover-fit x zoom x motion never upscales past 1:1
 //  - video clips don't run past the end of their source
 //  - the music covers the whole reel from its start point
+//  - every video was reviewed (the blur, still-shot and hold rules read its scores)
 // Usage: npm run check <slug>|all
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -93,10 +94,14 @@ for (const t of chosen) {
     if (transitionOf(clip) === "sketch" && !existsSync(join("public", sketchPath(reel, clip)))) {
       problems.push(`pencil sketch for the sketch transition not rendered: run npm run derive ${reel.slug}`);
     }
-    // Flagged frames (blur/shake/internal cut): fail unless the clip allows "flagged".
+    // The blur, still-shot and hold rules read review's scores: without them they can't
+    // run, so a video that was never reviewed fails instead of passing unchecked.
     const rep = join("review", reel.slug, "report.json");
-    if (isVideo(clip.src) && existsSync(rep)) {
-      const r = JSON.parse(readFileSync(rep, "utf8"))[clip.src.replace(/\.[^.]+$/, "")];
+    const r = isVideo(clip.src) && existsSync(rep) ? JSON.parse(readFileSync(rep, "utf8"))[clip.src.replace(/\.[^.]+$/, "")] : undefined;
+    if (isVideo(clip.src) && !r?.frames?.length)
+      problems.push(`not reviewed, so the blur, still-shot and hold rules can't be checked: run npm run review ${reel.slug}`);
+    // Flagged frames (blur/shake/internal cut): fail unless the clip allows "flagged".
+    if (r) {
       const end = clip.startAt + sourceSeconds(reel, clip, starts[i].frames + tailFrames(reel, i));
       const bad = (r?.frames ?? []).filter(
         (f: { t: number; flags: string[] }) => f.flags.length && f.t >= clip.startAt - 0.25 && f.t < end,

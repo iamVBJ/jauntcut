@@ -2,6 +2,7 @@
 //   music-source <slug>  path of the library song's guide (empty if the reel uses topics/<slug>/music/)
 //   music-meta <slug>    merge the song's title/artist/guide kind into topics/<slug>/music.json
 //   mode <slug>          "embed" or "instagram"
+//   sound <slug>         "yes" if the reel has music or clip sound of its own, else "no"
 //   sync-card <slug>     write out/instagram/<slug>-audio.txt (instagram mode)
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -31,6 +32,9 @@ if (cmd === "music-source") {
   writeFileSync(p, JSON.stringify({ ...m, source: `${s.title} - ${s.artist}`, title: s.title, artist: s.artist, guideKind: s.guide?.kind, ...(s.guide?.kind === "file" ? { dropAt: Math.round((s.guide.drop - s.guide.start) * 1000) / 1000, cue: s.guide.cue } : {}) }, null, 2) + "\n");
 } else if (cmd === "mode") {
   console.log(raw?.music?.mode ?? "embed");
+} else if (cmd === "sound") {
+  const reel = reelSchema.parse(t);
+  console.log((reel.track.file && reel.music.volume > 0) || reel.clips.some((c) => c.sound > 0) ? "yes" : "no");
 } else if (cmd === "sync-card") {
   if (!t) throw new Error(`no topic ${slug}`);
   const reel = reelSchema.parse(t);
@@ -66,6 +70,6 @@ if (cmd === "music-source") {
   writeFileSync(join("out/instagram", `${slug}-audio.txt`), lines.join("\n") + "\n");
   console.log(`sync card out/instagram/${slug}-audio.txt`);
 } else {
-  console.error("usage: reel-info music-source|music-meta|mode|sync-card <slug>");
+  console.error("usage: reel-info music-source|music-meta|mode|sound|sync-card <slug>");
   process.exit(1);
 }

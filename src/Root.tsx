@@ -1,5 +1,6 @@
 import React from "react";
-import { Composition, Folder } from "remotion";
+import { Composition, Folder, getRemotionEnvironment } from "remotion";
+import { z } from "zod";
 import { Reel } from "./Reel";
 import { reelSchema } from "./schema";
 import { topics } from "./topics.generated";
@@ -11,8 +12,10 @@ export const RemotionRoot: React.FC = () => (
     {topics.map((t) => {
       const parsed = reelSchema.safeParse(t);
       if (!parsed.success) {
-        // A topic that isn't filled in yet shouldn't take the others down.
-        console.warn(`Skipping topic ${t.slug}: ${parsed.error.message}`);
+        // A topic that isn't filled in yet shouldn't take the others down. Said in the
+        // Studio only: a render loads this file for every frame and tab, so it repeated
+        // dozens of times there, and `npm run check` already fails that topic by name.
+        if (getRemotionEnvironment().isStudio) console.warn(`Skipping topic ${t.slug}: ${z.prettifyError(parsed.error)}`);
         return null;
       }
       const props = parsed.data;

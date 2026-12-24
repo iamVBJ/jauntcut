@@ -15,6 +15,7 @@
     "rename-topic": "bash scripts/rename-topic.sh",
     "review": "python3 scripts/review.py",
     "timing-test": "python3 scripts/timing_test.py",
+    "gates-test": "python3 scripts/gates_test.py",
     "layout": "tsx scripts/layout.ts",
     "qa": "python3 scripts/qa.py",
     "regress": "tsx scripts/topics.ts && tsx scripts/regress.ts",

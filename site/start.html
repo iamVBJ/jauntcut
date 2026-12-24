@@ -115,6 +115,9 @@ npm run new night-market</code></pre>
         <li><strong>Prepare the media</strong>
 <pre><code>npm run media night-market</code></pre>
           <p>Converts every file to an edit-ready format and finds the song's beat.</p></li>
+        <li><strong>Review the shots</strong>
+<pre><code>npm run review night-market</code></pre>
+          <p>Lists the clean stretch of every clip and saves frame strips in <code>review/night-market/</code>, so you can pick moments. The blur and hold checks use these scores: run it again when you add footage.</p></li>
         <li><strong>Write the edit</strong>
           <p>Open <code>topics/night-market/reel.ts</code> and list your clips. Lengths are in beats of the song:</p>
 <pre><code>clips: [
@@ -155,8 +158,8 @@ npm run new night-market</code></pre>
           <tbody>
             <tr><td><code>npm run new &lt;name&gt;</code></td><td>Creates a reel folder from the template</td></tr>
             <tr><td><code>npm run sort</code></td><td>Sorts everything in <code>inbox/</code> into reels by GPS and time</td></tr>
-            <tr><td><code>npm run review &lt;name&gt;</code></td><td>Frame strips, blur and shake, activity and burned-in text, to pick moments</td></tr>
             <tr><td><code>npm run media &lt;name&gt;</code></td><td>Converts media and analyses the beat</td></tr>
+            <tr><td><code>npm run review &lt;name&gt;</code></td><td>Frame strips, blur and shake, activity and burned-in text, to pick moments; the checks need it</td></tr>
             <tr><td><code>npm run studio</code></td><td>Live preview in the browser</td></tr>
             <tr><td><code>npm run check</code></td><td>Runs the pre-render checks only</td></tr>
             <tr><td><code>npm run render &lt;name&gt;</code></td><td>Checks, renders, and makes the Instagram copy</td></tr>

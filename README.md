@@ -55,7 +55,7 @@ Read [install.sh](install.sh) first if you prefer.
 | Works on | Commands |
 | --- | --- |
 | Any OS, once media is prepared | `npm run studio`, `npm run check`, `npm run typecheck`, `npm run peek` |
-| macOS only | `sort`, `media`, `review`, `derive`, `layout`, `qa`, `render`, `timing-test` |
+| macOS only | `sort`, `media`, `review`, `derive`, `layout`, `qa`, `render`, `timing-test`, `gates-test` |
 
 The macOS-only steps use Apple Vision, Core ML, `sips` and `avconvert`. Each Swift tool
 reads files and writes JSON or PNG, so a Linux version of any one step can replace it
@@ -87,9 +87,10 @@ npm run sort -- --dry         # show the plan without moving anything
 npm run sort -- --undo        # put the last batch back in inbox/
 npm run rename-topic new-2026-10-12-1 night-market
 npm run new night-market      # or create a topic by hand
-npm run review night-market   # frame strips, blur/shake, activity, internal cuts, burned-in text
-# put media in raw/, a track in music/, write the clip list in reel.ts
+# put media in raw/ and a track in music/
 npm run media night-market    # convert media, analyse the beat
+npm run review night-market   # frame strips, blur/shake, activity, internal cuts, burned-in text
+# write the clip list in reel.ts (check fails videos that were not reviewed)
 npm run studio                # preview and tweak
 npm run render night-market   # checks, then renders out/night-market.mp4
 ```
@@ -205,6 +206,7 @@ it's already graded.
 - `npm run regress -- save|compare`: renders 1 frame/s of every reel; proves an
   engine change didn't alter existing reels.
 - `npm run timing-test`: exact frame-number test of speed, ramps, reverse, slow-mo.
+- `npm run gates-test`: proves the gates report what they can't check (unreviewed footage, a silent upload copy).
 - `npm run qa <slug> --pre` also checks the picture: burnt-out highlights (over 3% of
   the frame) and crushed blacks (over 10%) per clip, and skin tones on every real face
   (vectorscope hue within 123+-12 deg, not over-saturated, not in shadow or burnt out).

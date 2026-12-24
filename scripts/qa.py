@@ -244,8 +244,17 @@ def post():
         out("ok" if has_audio(master) else "FAIL", f"instagram mode: master {'has' if has_audio(master) else 'is missing'} the guide audio")
         card = f"out/instagram/{slug}-audio.txt"
         out("ok" if os.path.exists(card) else "FAIL", f"sync card {card}")
-    else:
+    elif has_audio(ig):
         post_audio(ig)
+    else:
+        # Silent on purpose only when the reel has no music and no clip sound.
+        r = run("npx", "tsx", "scripts/reel-info.ts", "sound", slug)
+        if r.returncode:
+            out("FAIL", f"could not read whether the reel has sound: {r.stderr.strip()[-200:]}")
+        elif r.stdout.strip() == "no":
+            out("warn", "the upload copy is silent: the reel has no music or clip sound")
+        else:
+            out("FAIL", "the upload copy is silent, but the reel has music or clip sound")
     post_rest(master, ig, cl)
 
 def post_audio(ig):
