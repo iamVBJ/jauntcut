@@ -1,0 +1,117 @@
+// Checks the story timing maths against hand-worked cases. No voice service, no render.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { type Camera, cameraBetween, cameraTransform, clipRing, landFor, kmBetween, unwrap, view } from "../src/story/geo";
+import { lineTimes, phraseTime, spokenText } from "../src/story/timing";
+
+// One character every 0.1 s, so expected times can be read off by counting.
+const align = (text: string) => ({
+  characters: [...text],
+  character_start_times_seconds: [...text].map((_, i) => i / 10),
+  character_end_times_seconds: [...text].map((_, i) => (i + 1) / 10),
+});
+const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
+
+test("lines are joined with one space, and `say` replaces the caption for the voice only", () => {
+  assert.equal(spokenText([{ caption: "Said left." }, { caption: "Said died.", say: "Saeed died." }]), "Said left. Saeed died.");
+});
+
+test("each line gets the time its own first and last characters are spoken", () => {
+  const lines = [{ caption: "Ab." }, { caption: "Cde." }];
+  const t = lineTimes(lines, align("Ab. Cde."));
+  near(t[0].from, 0);
+  near(t[0].to, 0.3);
+  near(t[1].from, 0.4);
+  near(t[1].to, 0.8);
+});
+
+test("a delivery tag is not speech, so the line starts after it", () => {
+  const lines = [{ caption: "Ab.", say: "[warm] Ab." }];
+  near(lineTimes(lines, align("[warm] Ab."))[0].from, 0.7);
+});
+
+test("timings that belong to another script are refused, not guessed", () => {
+  assert.throws(() => lineTimes([{ caption: "New line." }], align("Old line.")), /different script/);
+});
+
+test("a view puts its centre in the middle of the frame, north up and east right", () => {
+  const v = view({ lon: 50, lat: 0, pxPerDeg: 20 });
+  const [x, y] = v([50, 0]);
+  near(x, 540);
+  near(y, 960);
+  near(v([51, 0])[0], 560); // one degree east is 20 px right
+  assert.ok(v([50, 10])[1] < 760, "ten degrees north is a little over 200 px up on this projection");
+});
+
+test("distance between two known cities", () => {
+  // Muscat to Zanzibar, worked out separately: 3,924 km.
+  assert.equal(Math.round(kmBetween([58.593, 23.614], [39.192, -6.162])), 3924);
+});
+
+test("clipping keeps the part of a shape inside the box and closes it along the edge", () => {
+  const square: [number, number][] = [[-10, 2], [5, 2], [5, 8], [-10, 8]];
+  const cut = clipRing(square, [0, 0, 10, 10]);
+  assert.deepEqual([Math.min(...cut.map((p) => p[0])), Math.max(...cut.map((p) => p[0]))], [0, 5]);
+  assert.deepEqual(clipRing(square, [20, 20, 30, 30]), []);
+});
+
+test("an island on the date line stays one small island, not a line round the world", () => {
+  const fiji: [number, number][] = [[179.8, -16], [-179.9, -16.1], [-179.9, -16.3], [179.8, -16.2]];
+  const lons = unwrap(fiji).map((p) => p[0]);
+  assert.ok(Math.max(...lons) - Math.min(...lons) < 0.5);
+  assert.deepEqual(clipRing(unwrap(fiji), [22, -32, 88, 44]), []);
+});
+
+test("a phrase is timed from the voice, inside its own line", () => {
+  const lines = [{ caption: "Go on." }, { caption: "Go in 1861.", say: "[low] Go in sixty." }];
+  const a = align("Go on. [low] Go in sixty.");
+  near(phraseTime(lines, a, 0, "on"), 0.3);
+  near(phraseTime(lines, a, 1, "Go"), 1.3); // the second line's own "Go", not the first line's
+  near(phraseTime(lines, a, 1, "sixty"), 1.9);
+});
+
+test("a phrase that is missing, or said twice in a line, is refused", () => {
+  const lines = [{ caption: "One got it. One did not." }];
+  const a = align("One got it. One did not.");
+  assert.throws(() => phraseTime(lines, a, 0, "two"), /not in line 1/);
+  assert.throws(() => phraseTime(lines, a, 0, "One"), /twice/);
+});
+
+test("a camera move starts and ends exactly on its two views, and zooms about one fixed point", () => {
+  const a = { lon: 50, lat: 10, pxPerDeg: 30, x: 700, y: 400 }, b = { lon: 39, lat: -6, pxPerDeg: 1000, x: 400, y: 880 };
+  const p: [number, number] = [45, 3];
+  const same = (c: Camera, d: Camera) => view(c)(p).forEach((n, i) => assert.ok(Math.abs(n - view(d)(p)[i]) < 1e-6));
+  same(cameraBetween(a, b, 0), a);
+  same(cameraBetween(a, b, 1), b);
+  // The place that sits on the same pixel in both views must not move on the way.
+  const u = view(a), w = view(b);
+  const lon = (w([0, 0])[0] - u([0, 0])[0]) / (30 - 1000);
+  for (const t of [0.2, 0.5, 0.8]) near(Math.round(view(cameraBetween(a, b, t))([lon, 0])[0] * 1e4), Math.round(u([lon, 0])[0] * 1e4));
+});
+
+test("moving a finished drawing lands where drawing it again would", () => {
+  const a = { lon: 0, lat: 0, pxPerDeg: 1000, x: 0, y: 0 }, b = { lon: 50, lat: 10, pxPerDeg: 30, x: 700, y: 400 };
+  const { x, y, k } = cameraTransform(a, b);
+  const [px, py] = view(a)([42, -7]), [qx, qy] = view(b)([42, -7]);
+  assert.ok(Math.abs(x + k * px - qx) < 1e-6 && Math.abs(y + k * py - qy) < 1e-6);
+});
+
+test("only land near the frame is drawn, and never more than half a pixel off", () => {
+  const cam = { lon: 50, lat: 0, pxPerDeg: 20 };
+  const coast: [number, number][] = Array.from({ length: 2000 }, (_, i) => [45 + i / 200, Math.sin(i / 50)]);
+  const near0: [number, number][] = [...coast, [55, 5], [45, 5]];
+  const far: [number, number][] = [[150, 0], [151, 0], [151, 1]];
+  const speck: [number, number][] = [[50, -3], [50.001, -3], [50.001, -3.001]];
+  const drawn = landFor([near0, far, speck])(cam);
+  assert.equal(drawn.length, 2, "the far island is left out, the tiny near one is kept");
+  assert.ok(drawn[0].length < near0.length / 3, `${drawn[0].length} points for ${near0.length}`);
+  const v = view(cam);
+  const toLine = (p: number[], a: number[], b: number[]) => {
+    const d = [b[0] - a[0], b[1] - a[1]], l = d[0] ** 2 + d[1] ** 2;
+    const t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l)) : 0;
+    return Math.hypot(p[0] - a[0] - t * d[0], p[1] - a[1] - t * d[1]);
+  };
+  const line = drawn[0].map(v);
+  const worst = Math.max(...near0.map(v).map((p) => Math.min(...line.map((a, i) => toLine(p, a, line[(i + 1) % line.length])))));
+  assert.ok(worst <= 0.5, `${worst} px off`);
+});

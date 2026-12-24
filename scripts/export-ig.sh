@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 s=${1:?usage: export-ig.sh <slug>}
 mkdir -p out/instagram
-mode=$(npx tsx scripts/reel-info.ts mode "$s")
+if [ -f "topics/$s/story.ts" ]; then mode=story; else mode=$(npx tsx scripts/reel-info.ts mode "$s"); fi
 # First loudness pass (used below). A reel without music or clip sound has no audio track,
 # or one that measures -inf: there is nothing to normalise.
 sound=yes

@@ -1,0 +1,43 @@
+// Cuts the coastline a story needs out of the world map.
+//   npm run map <slug>
+// Reads `map` (west, south, east, north) from topics/<slug>/story.ts and writes
+// topics/<slug>/map.json. Source: Natural Earth 1:10m land, public domain, kept at
+// .cache/geo/land-10m.json (from the world-atlas package, version 2.0.2).
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { clipRing, type Point, unwrap } from "../src/story/geo";
+import type { Story } from "../src/story/schema";
+
+const SOURCE = ".cache/geo/land-10m.json";
+const URL_ = "https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/land-10m.json";
+
+(async () => {
+  const slug = process.argv[2];
+  if (!slug) throw new Error("usage: npm run map <slug>");
+  if (!existsSync(SOURCE)) throw new Error(`no world map yet: save ${URL_} as ${SOURCE}`);
+  const { story } = (await import(pathToFileURL(resolve("topics", slug, "story.ts")).href)) as { story: Story };
+  const world = JSON.parse(readFileSync(SOURCE, "utf8"));
+  const { scale, translate } = world.transform;
+  // TopoJSON stores each line as steps from the last point, on a grid.
+  const arcs: Point[][] = world.arcs.map((arc: number[][]) => {
+    let x = 0, y = 0;
+    return arc.map(([dx, dy]): Point => [(x += dx) * scale[0] + translate[0], (y += dy) * scale[1] + translate[1]]);
+  });
+  const ring = (ids: number[]) => ids.flatMap((id, i) => (id < 0 ? [...arcs[~id]].reverse() : arcs[id]).slice(i ? 1 : 0));
+  const shapes = world.objects.land.geometries.flatMap((g: { type: string; arcs: number[][][] | number[][] }) =>
+    (g.type === "Polygon" ? [g.arcs] : g.arcs) as number[][][],
+  );
+  const rings: Point[][] = shapes
+    .flatMap((polygon: number[][]) => polygon.map(ring))
+    // A shape across the date line can fall on either side of the map, so try each turn.
+    .flatMap((r: Point[]) => [-360, 0, 360].map((turn) => clipRing(unwrap(r).map(([x, y]): Point => [x + turn, y]), story.map)))
+    .filter((r: Point[]) => r.length > 2)
+    .map((r: Point[]) => r.map(([x, y]): Point => [Number(x.toFixed(3)), Number(y.toFixed(3))]));
+  if (!rings.length) throw new Error(`no land inside ${story.map}`);
+  writeFileSync(join("topics", slug, "map.json"), JSON.stringify(rings) + "\n");
+  console.log(`map: ${rings.length} pieces of land, ${rings.reduce((n, r) => n + r.length, 0)} points`);
+})().catch((e) => {
+  console.error(e.message);
+  process.exit(1);
+});
