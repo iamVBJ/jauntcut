@@ -89,6 +89,11 @@ what the slide says or shows people who can be recognised.
 
 - **A design for each place, not templates.** Templates are quicker, but every place would look the
   same. Pictures made whole by a generator can get words and maps wrong with no way to check them.
+- **Drawn or photographed, not both.** They are two looks, and mixing them weakens each. To offer
+  both, make two carousels.
+- **A layout for each slide too.** With photos, the picture decides where the words go: along the
+  surf, in an open sky, on the paving. The same box or band on every slide looks like a template,
+  even when nothing is shared in the code.
 - **10 slides, 1080x1350, JPEG.** The app allows 20 slides, but its publishing service takes 10, no
   taller than 4:5, JPEG only, up to 8 MB. Keeping to that leaves scheduled posting open.
 - **Fares are a typical range with a date,** not live prices.
