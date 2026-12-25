@@ -514,6 +514,49 @@ td:first-child { color: var(--text); font-weight: 600; white-space: nowrap; }
 /* Pinned layer scenes (desktop): the stage reserves room above and below the stack for the
    separated layers, so they never reach the heading or the controls. --sh is the stack height,
    sized so heading + stage fit one screen below the fixed nav. */
+/* Sections with little space above them stop clear of the fixed bar when a link jumps to them */
+#makes, #how, #vision, #reels, #install { scroll-margin-top: 110px; }
+@media (min-width: 901px) { .card .big { font-size: clamp(54px, 6vw, 104px); } }
+
+/* What it makes: story frames, a strip of slides, and what happens around them */
+#makes h3 { font-family: var(--display); font-stretch: 62.5%; font-weight: 800; text-transform: uppercase; font-size: clamp(36px, 4vw, 56px); line-height: 1; margin: 0 0 18px; }
+.made-story p, .made-slides p { color: var(--text-2); max-width: 36em; margin: 0 0 14px; }
+.made-story { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; align-items: center; }
+.made-frames { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.made-frames img, .made-slides img { display: block; width: 100%; height: auto; border-radius: 10px; }
+.made-slides { margin-top: 110px; display: grid; grid-template-columns: minmax(0, 460px) minmax(0, 1fr); gap: 72px; align-items: center; }
+.swipe-frame { position: relative; border-radius: 10px; overflow: hidden; background: var(--bg-1); }
+.swipe-track { list-style: none; display: flex; margin: 0; padding: 0; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; }
+.swipe-track::-webkit-scrollbar { display: none; }
+.swipe-track li { flex: 0 0 100%; scroll-snap-align: start; scroll-snap-stop: always; }
+.swipe-track img { border-radius: 0; user-select: none; }
+.swipe-track:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.swipe-count { position: absolute; top: 14px; right: 14px; padding: 5px 11px; border-radius: 999px; background: rgba(0,0,0,.66); color: #fff; font-size: 13px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.swipe-btn { position: absolute; top: 50%; width: 44px; height: 44px; margin-top: -22px; padding: 0; border: 0; background: none; cursor: pointer; }
+.swipe-btn::before { content: ""; position: absolute; inset: 7px; border-radius: 50%; background: rgba(255,255,255,.88); transition: background .2s; }
+.swipe-btn:hover::before { background: #fff; }
+.swipe-btn:focus-visible { outline: 2px solid var(--accent); border-radius: 50%; }
+.swipe-btn svg { position: absolute; inset: 11px; width: 22px; height: 22px; fill: none; stroke: #0b080a; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.swipe-btn.prev { left: 6px; } .swipe-btn.next { right: 6px; }
+.swipe-btn[hidden], .swipe-count[hidden] { display: none; }
+.swipe-dots { display: flex; justify-content: center; gap: 6px; height: 7px; margin-top: 16px; }
+.swipe-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,.28); transition: background .2s; }
+.swipe-dots i.on { background: var(--accent); }
+.made-more { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px; margin: 84px 0 0; }
+.made-more dt { font-weight: 600; font-size: 18px; margin-bottom: 8px; }
+.made-more dd { margin: 0; color: var(--text-2); font-size: 15.5px; }
+@media (max-width: 900px) {
+  .made-story { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .made-slides { margin-top: 72px; grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .made-slides > div:last-child { order: -1; }
+  .swipe { width: 100%; max-width: 460px; }
+  .made-more { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 56px; }
+}
+@media (max-width: 600px) {
+  .made-frames { gap: 8px; }
+  .made-more { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+}
+
 @media (min-width: 901px) {
   .pin-inner { padding-top: 64px; }
   .pin .sec-head { margin-bottom: 20px; }

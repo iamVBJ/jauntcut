@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=JetBrains+Mono:wght@400;500&display=swap" />
-  <link rel="stylesheet" href="assets/css/site.css?v=48" />
+  <link rel="stylesheet" href="assets/css/site.css?v=49" />
 </head>
 <body>
 
@@ -54,6 +54,7 @@
         <li><a href="#install">Install</a></li>
         <li><a href="#first-reel">Your first reel</a></li>
         <li><a href="#rules">What a reel must pass</a></li>
+        <li><a href="#more">Stories and carousels</a></li>
         <li><a href="#commands">Commands</a></li>
         <li><a href="#update">Update or remove</a></li>
         <li><a href="#trouble">Troubleshooting</a></li>
@@ -151,6 +152,15 @@ npm run new night-market</code></pre>
         </table>
       </div>
 
+      <h2 id="more">Stories and carousels</h2>
+      <p>Neither needs footage. Each has its own guide, with every step and rule.</p>
+      <ul>
+        <li><strong>Narrated stories.</strong> You write the script and the scenes; Jauntcut checks the script, records the voice and times the movement to it. The voice needs an ElevenLabs account: put its key in a file called <code>.env</code>, and check that your plan allows how you will use the recording. The script's words are sent to ElevenLabs. <a href="https://github.com/iamVBJ/jauntcut/blob/main/docs/blueprint.md">Read the story guide</a>.</li>
+        <li><strong>Carousels.</strong> Itineraries and tips as still slides, exported with a caption, picture descriptions and a list of sources. No account needed. <a href="https://github.com/iamVBJ/jauntcut/blob/main/docs/carousels.md">Read the carousel guide</a>.</li>
+        <li><strong>Posting.</strong> Sends an approved post to YouTube or Instagram at a set time, through your own accounts. It is new and has not been tried on a live account yet. <a href="https://github.com/iamVBJ/jauntcut/blob/main/docs/posting.md">Read the posting guide</a>.</li>
+      </ul>
+      <p>The voice, photo search and posting commands need Node 22.9 or newer.</p>
+
       <h2 id="commands">Commands</h2>
       <div class="table-wrap">
         <table>
@@ -164,6 +174,13 @@ npm run new night-market</code></pre>
             <tr><td><code>npm run check</code></td><td>Runs the pre-render checks only</td></tr>
             <tr><td><code>npm run render &lt;name&gt;</code></td><td>Checks, renders, and makes the Instagram copy</td></tr>
             <tr><td><code>npm run song -- search "&lt;title&gt;"</code></td><td>Finds a song to cut a guide copy of an Instagram sound</td></tr>
+            <tr><td><code>npm run ideas</code></td><td>Gathers topics for stories, trips and tips</td></tr>
+            <tr><td><code>npm run script &lt;name&gt;</code></td><td>Checks a story's script before it is recorded</td></tr>
+            <tr><td><code>npm run voice &lt;name&gt;</code></td><td>Records the narrator. Uses ElevenLabs credits</td></tr>
+            <tr><td><code>npm run sound &lt;name&gt;</code></td><td>Mixes waves, wind and effects under the voice</td></tr>
+            <tr><td><code>npm run frames &lt;name&gt;</code></td><td>Saves stills of a story, without making a video</td></tr>
+            <tr><td><code>npm run carousel &lt;name&gt;</code></td><td>Checks a carousel and exports its slides</td></tr>
+            <tr><td><code>npm run post &lt;name&gt;</code></td><td>Prepares a post for you to approve; nothing is sent yet</td></tr>
           </tbody>
         </table>
       </div>
@@ -198,6 +215,6 @@ npm run new night-market</code></pre>
     </div>
   </footer>
 
-  <script src="assets/js/site.js?v=20" defer></script>
+  <script src="assets/js/site.js?v=21" defer></script>
 </body>
 </html>

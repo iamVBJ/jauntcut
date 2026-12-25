@@ -1,10 +1,19 @@
 # Jauntcut
 
-Turn raw phone footage into beat-cut travel reels (1080x1920, 60 fps) that look
-hand-edited, not templated.
+Make travel posts that look hand-made, not templated. Three kinds:
+
+| | Starts from | You get | Guide |
+| --- | --- | --- | --- |
+| **Footage reel** | your photos, clips and a song | a beat-cut vertical video, 1080x1920, 60 fps | this page |
+| **Story** | an idea about a real place | a narrated video with a moving map | [below](#stories), and [docs/blueprint.md](docs/blueprint.md) |
+| **Carousel** | a trip or a set of tips | 2 to 10 still slides with sourced facts | [docs/carousels.md](docs/carousels.md) |
+
+It also [finds topics](#finding-topics) and [posts](#posting) what you approve.
 
 Website and install guide: [jauntcut.com](https://jauntcut.com)  
 How the whole tool fits together: [docs/blueprint.md](docs/blueprint.md)
+
+For footage reels:
 
 - **Edits are code.** Each reel is one `reel.ts` file: clips, lengths in beats, speed,
   transitions, grade and title style. A Zod schema validates it before anything renders.
@@ -49,7 +58,7 @@ Read [install.sh](install.sh) first if you prefer.
 
 - macOS 14 (Sonoma) or newer; Apple silicon recommended (Intel works, the vision steps are slower)
 - The Xcode command-line tools (`swiftc`), for the analysis steps
-- Node 20 or newer
+- Node 20 or newer; `voice`, `photos`, `post` and `accounts` need 22.9 or newer
 - ffmpeg and ffprobe (`brew install ffmpeg`)
 - Python 3 with NumPy and Pillow (`pip3 install numpy pillow`)
 
@@ -142,6 +151,23 @@ reel. The check also wants:
 - **one idea of each kind** in the list.
 
 Set `decision` to `picked`, `later` or `no`; ideas picked or turned down are refused in later weeks.
+
+## Stories
+
+A narrated video about a real place, with no footage. You write `topics/<slug>/story.ts` (the
+words, their sources, the questions a viewer will ask) and `scenes.tsx` (the picture).
+
+```bash
+npm run script <slug>    # is it 75 to 120 s, are 5 questions answered, does every number have a source?
+npm run voice <slug>     # records the narrator; uses ElevenLabs credits, needs ELEVENLABS_API_KEY in .env
+npm run map <slug>       # the coastline it needs
+npm run frames <slug>    # stills, no video
+npm run sound <slug>     # waves, wind and effects under the voice
+npm run studio           # watch it live
+npm run render <slug>    # checks, then makes the video
+```
+
+Every step, and the parts for building scenes: [docs/blueprint.md](docs/blueprint.md).
 
 ## Carousels
 
@@ -261,6 +287,9 @@ still automatically (no room to zoom without upscaling); use `grade: "none"` if
 it's already graded.
 
 ## Quick checks while editing
+
+Run one of these at a time: `peek`, `frames`, `carousel` and `render` share one work folder
+(`.cache/bundle`), and a second one started meanwhile can break the first.
 
 - `npm run peek <slug> 7.5 12.2 | 5.6-7.9 | clip:4 [text]`: labelled frames of any moments
   in a few seconds (out/qa/<slug>-peek.jpg), instead of a full render.

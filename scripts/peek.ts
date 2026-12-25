@@ -17,7 +17,8 @@ import { FPS, clipStarts, totalFrames } from "../src/lib";
 (async () => {
   const [slug, ...rest] = process.argv.slice(2);
   const t = topics.find((x) => x.slug === slug);
-  if (!t) throw new Error(`no topic ${slug}`);
+  if (!t) throw new Error(`no footage reel "${slug ?? ""}". For a story: npm run frames <slug>. For a carousel: npm run carousel <slug> look`);
+  if (!t.clips.length) throw new Error(`topics/${slug}/reel.ts has no clips yet`);
   const withText = rest.includes("--text") || rest.includes("text");
   const reel = reelSchema.parse({ ...t, hideText: !withText });
   const starts = clipStarts(reel);
@@ -50,4 +51,7 @@ import { FPS, clipStarts, totalFrames } from "../src/lib";
   mkdirSync("out/qa", { recursive: true });
   const sheet = join("out/qa", `${slug}-peek.jpg`);
   execFileSync("python3", ["scripts/peek_sheet.py", sheet, String(FPS), ...files], { stdio: "inherit" });
-})();
+})().catch((e) => {
+  console.error(e.message);
+  process.exit(1);
+});

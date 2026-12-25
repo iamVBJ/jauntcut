@@ -289,6 +289,31 @@
     });
   });
 
+  // ---------- Carousel: one slide at a time; swipe, arrows, dots and arrow keys ----------
+  $$('[data-swipe]').forEach(function (box) {
+    var track = $('.swipe-track', box), n = track.children.length, at = -1;
+    var count = $('.swipe-count', box), prev = $('.prev', box), next = $('.next', box), dots = $('.swipe-dots', box);
+    for (var k = 0; k < n; k++) dots.appendChild(document.createElement('i'));
+    var show = function () {
+      var i = Math.max(0, Math.min(n - 1, Math.round(track.scrollLeft / (track.clientWidth || 1))));
+      if (i === at) return;
+      at = i; count.hidden = false; count.textContent = (i + 1) + '/' + n;
+      if ((i === 0 && document.activeElement === prev) || (i === n - 1 && document.activeElement === next)) track.focus({ preventScroll: true });
+      prev.hidden = i === 0; next.hidden = i === n - 1;
+      $$('i', dots).forEach(function (d, j) { d.classList.toggle('on', j === i); });
+    };
+    var go = function (i) { track.scrollTo({ left: Math.max(0, Math.min(n - 1, i)) * track.clientWidth, behavior: calm ? 'auto' : 'smooth' }); };
+    prev.addEventListener('click', function () { go(at - 1); });
+    next.addEventListener('click', function () { go(at + 1); });
+    track.addEventListener('keydown', function (e) {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault(); go(at + (e.key === 'ArrowRight' ? 1 : -1));
+    });
+    track.addEventListener('scroll', show, { passive: true });
+    window.addEventListener('resize', function () { track.scrollLeft = at * track.clientWidth; });
+    show();
+  });
+
   // ---------- Spotlight cards ----------
   if (!calm) {
     $$('.card').forEach(function (c) {

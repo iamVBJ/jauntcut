@@ -19,7 +19,8 @@ import {
 const target = process.argv[2] ?? "all";
 const chosen = topics.filter((t) => target === "all" || t.slug === target);
 if (chosen.length === 0) {
-  console.log(`FAIL no topic "${target}" with a reel.ts. Topics: ${topics.map((t) => t.slug).join(", ")}`);
+  console.log(topics.length ? `FAIL no topic "${target}" with a reel.ts. Topics: ${topics.map((t) => t.slug).join(", ")}` : "FAIL there are no footage reels to check. Start one: npm run new <name>");
+  console.log("Stories and carousels have their own checks: npm run script <slug>, npm run carousel <slug> check");
   process.exit(1);
 }
 
