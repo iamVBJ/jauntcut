@@ -24,6 +24,12 @@ if (name === "script") {
 }
 if (name === "carousel" && slug === "wrong") { console.log("carousel check: 1 problems"); console.error("FAIL  no source for \\"40 minutes\\""); process.exit(1); }
 if (name === "carousel" && rest[0] !== "check" && slug !== "undrawn") { mkdirSync("out/carousels/" + slug, { recursive: true }); copyFileSync("red.jpg", "out/carousels/" + slug + "/look.jpg"); writeFileSync("out/carousels/" + slug + "/1.jpg", String(Date.now())); }
+if (name === "frames") {
+  const count = 3, asked = rest[0] === "first" ? [1, 2, 3].slice(0, Number(rest[1])) : rest.map(Number);
+  console.log(slug + ": " + count + " lines, about 30 s. ESTIMATED TIMES: no voice is recorded yet.");
+  mkdirSync("out/stories/" + slug, { recursive: true });
+  for (const n of asked) if (n <= count) { copyFileSync("red.jpg", "out/stories/" + slug + "/" + n + ".png"); console.log(n + ". 1.0s  Words"); }
+}
 if (name === "photos" && rest[1] === "found") {
   const photo = (n) => ({ id: "commons-" + n, title: "Tower", by: "Ana", licence: "CC BY 4.0", people: true, page: "https://example.org/" + n });
   mkdirSync(".cache/photos", { recursive: true });
@@ -244,6 +250,17 @@ test("the picture is the new one, made smaller, or said to be missing", async ()
   const old = await s.call("look", { slug: "undrawn" });
   assert.equal(old.images.length, 0);
   assert.match(old.said, /was not made this time/);
+});
+
+test("a story is shown before its voice is recorded, and the times are said to be estimated", async () => {
+  const s = await setup();
+  const all = await s.call("look", { slug: "tide" });
+  assert.ok(!all.failed, all.said);
+  assert.equal(all.images.length, 3);
+  assert.match(all.said, /ESTIMATED TIMES: no voice is recorded yet/);
+  const one = await s.call("look", { slug: "tide", lines: [2] });
+  assert.equal(one.images.length, 1);
+  assert.deepEqual(s.calls(), [["frames", "tide", "first", "6"], ["frames", "tide", "2"]]);
 });
 
 test("an export keeps the one before it", async () => {

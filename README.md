@@ -159,10 +159,10 @@ words, their sources, the questions a viewer will ask) and `scenes.tsx` (the pic
 
 ```bash
 npm run script <slug>    # is it 75 to 120 s, are 5 questions answered, does every number have a source?
-npm run voice <slug>     # records the narrator; uses ElevenLabs credits, needs ELEVENLABS_API_KEY in .env
 npm run map <slug>       # the coastline it needs
 npm run photos <slug> find "words"   # real photos and old pictures, with their licences
-npm run frames <slug>    # stills, no video
+npm run frames <slug>    # stills, no video; before there is a voice, on estimated times
+npm run voice <slug>     # records the narrator; uses ElevenLabs credits, needs ELEVENLABS_API_KEY in .env
 npm run sound <slug>     # waves, wind and effects under the voice
 npm run studio           # watch it live
 npm run render <slug>    # checks, then makes the video

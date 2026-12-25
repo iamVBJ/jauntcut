@@ -10,21 +10,25 @@ const slugs = readdirSync(dir, { withFileTypes: true })
   .map((d) => d.name)
   .sort();
 
-// Narrated stories: a story.ts with its recorded voice and its own scenes.
+// Whether a topic has the map its drawing asks for. One that does not is left out, by name.
+const mapped = (kind: string, s: string, file: string) => {
+  const ready = existsSync(join(dir, s, "map.json")) || !readFileSync(join(dir, s, file), "utf8").includes("./map.json");
+  if (!ready) console.log(`${kind} ${s} left out: its ${file.replace(".tsx", "")} need a map: npm run map ${s}`);
+  return ready;
+};
+
+// Narrated stories: a story.ts and its own scenes. Without a recorded voice its times are estimated.
 const stories = readdirSync(dir, { withFileTypes: true })
-  .filter((d) => d.isDirectory() && !d.name.startsWith("_") && ["story.ts", "voice.json", "map.json", "scenes.tsx"].every((f) => existsSync(join(dir, d.name, f))))
+  .filter((d) => d.isDirectory() && !d.name.startsWith("_") && ["story.ts", "scenes.tsx"].every((f) => existsSync(join(dir, d.name, f))))
   .map((d) => d.name)
+  .filter((s) => mapped("story", s, "scenes.tsx"))
   .sort();
 
 // Carousels: a carousel.ts and its own slides, and the map those slides draw, if they do.
 const carousels = readdirSync(dir, { withFileTypes: true })
   .filter((d) => d.isDirectory() && !d.name.startsWith("_") && ["carousel.ts", "slides.tsx"].every((f) => existsSync(join(dir, d.name, f))))
   .map((d) => d.name)
-  .filter((s) => {
-    const ready = existsSync(join(dir, s, "map.json")) || !readFileSync(join(dir, s, "slides.tsx"), "utf8").includes("./map.json");
-    if (!ready) console.log(`carousel ${s} left out: its slides need a map: npm run map ${s}`);
-    return ready;
-  })
+  .filter((s) => mapped("carousel", s, "slides.tsx"))
   .sort();
 
 for (const s of slugs) {
@@ -42,7 +46,7 @@ const lines = [
   ...carousels.flatMap((s, i) => [`import { carousel as carousel${i} } from "../topics/${s}/carousel";`, `import { Slide as Slide${i} } from "../topics/${s}/slides";`]),
   ...stories.flatMap((s, i) => [
     `import { story as story${i} } from "../topics/${s}/story";`,
-    `import voice${i} from "../topics/${s}/voice.json";`,
+    existsSync(join(dir, s, "voice.json")) ? `import voice${i} from "../topics/${s}/voice.json";` : `const voice${i} = undefined;`,
     `import { Scene as Scene${i} } from "../topics/${s}/scenes";`,
     existsSync(join(dir, s, "sound.json")) ? `import mix${i} from "../topics/${s}/sound.json";` : `const mix${i} = undefined;`,
     existsSync(join(dir, s, "photos.json")) ? `import photos${i} from "../topics/${s}/photos.json";` : `const photos${i} = undefined;`,

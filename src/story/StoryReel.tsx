@@ -1,18 +1,27 @@
 import React, { useLayoutEffect, useRef } from "react";
-import { AbsoluteFill, Audio, cancelRender, continueRender, delayRender, Sequence, staticFile, useCurrentFrame } from "remotion";
+import { AbsoluteFill, Audio, cancelRender, continueRender, delayRender, getRemotionEnvironment, Sequence, staticFile, useCurrentFrame } from "remotion";
 import { FPS, WIDTH } from "../lib";
 import { photosIn, photosWaiting, textsIn } from "../measure";
 import { type Photo, photoProblems } from "../photos";
+import { videoProblem } from "./draft";
 import { Photos } from "./kit";
 import type { Story } from "./schema";
 import { isFresh } from "./sound";
-import { type Alignment, cueTime, type LineTime, sceneLines } from "./timing";
+import { cueTime, type LineTime, sceneLines, type Voice, voiceFor } from "./timing";
 
 // One narrated story: its own scenes, each holding one spoken line or several, cut to the voice.
 // `cue(words)` is the frame, counted from the scene's start, where the voice says them.
 export type SceneLine = { caption: string; from: number; frames: number }; // from: counted from the scene's start
 export type SceneProps = { scene: number; lines: SceneLine[]; cue: (words: string) => number };
-export type StoryTopic = { story: Story; voice: { lines: LineTime[]; alignment: Alignment }; mix?: unknown; photos?: Record<string, Photo>; Scene: React.FC<SceneProps> };
+export type StoryTopic = { story: Story; voice?: Voice; mix?: unknown; photos?: Record<string, Photo>; Scene: React.FC<SceneProps> };
+
+// Its recording, or estimated times until there is one. Worked out once: every frame asks.
+const voices = new WeakMap<StoryTopic, ReturnType<typeof voiceFor>>();
+export const voiceOf = (t: StoryTopic) => {
+  const v = voices.get(t) ?? voiceFor(t.story.lines, t.voice);
+  voices.set(t, v);
+  return v;
+};
 
 const TAIL = 0.6; // seconds the last scene holds after the last word
 const frame = (s: number) => Math.round(s * FPS);
@@ -51,8 +60,13 @@ const BARE = `[data-story] *:not([data-halo], [data-halo] *) { color: transparen
 [data-story] text:not([data-halo]), [data-story] text:not([data-halo]) * { fill: transparent !important; stroke: transparent !important; }`;
 const NONE: Record<string, Photo> = {};
 
-export const StoryReel: React.FC<{ topic: StoryTopic; bare?: boolean; report?: boolean }> = ({ topic: { story, voice, mix, photos = NONE, Scene }, bare, report }) => {
-  if (story.sound && !isFresh(mix, story.sound, voice.lines)) throw new Error(`the music and effects are not mixed for this story as it is now: npm run sound ${story.slug}`);
+// `stills` is for `npm run frames` alone: only it may draw a story that has no voice yet.
+export const StoryReel: React.FC<{ topic: StoryTopic; bare?: boolean; report?: boolean; stills?: boolean }> = ({ topic, bare, report, stills = false }) => {
+  const { story, mix, photos = NONE, Scene } = topic, voice = voiceOf(topic);
+  const { isRendering, isStudio } = getRemotionEnvironment();
+  const problem = videoProblem(story.slug, voice.estimated, { isRendering, stills });
+  if (problem) throw new Error(problem);
+  if (story.sound && !voice.estimated && !isFresh(mix, story.sound, voice.lines)) throw new Error(`the music and effects are not mixed for this story as it is now: npm run sound ${story.slug}`);
   const starts = [...lineStarts(voice.lines), storyFrames(voice.lines)];
   return (
     <AbsoluteFill data-story>
@@ -69,8 +83,9 @@ export const StoryReel: React.FC<{ topic: StoryTopic; bare?: boolean; report?: b
         })}
       </Photos.Provider>
       <Watch slug={story.slug} onFile={photos} report={report} />
-      <Audio src={staticFile(`${story.slug}/voice.mp3`)} />
-      {story.sound ? <Audio src={staticFile(`${story.slug}/bed.wav`)} /> : null}
+      {!voice.estimated && <Audio src={staticFile(`${story.slug}/voice.mp3`)} />}
+      {!voice.estimated && story.sound ? <Audio src={staticFile(`${story.slug}/bed.wav`)} /> : null}
+      {voice.estimated && isStudio && <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: 24, background: "#000", color: "#fff", font: "36px system-ui", textAlign: "center" }}>Silent, with estimated times: {voice.estimated}</div>}
     </AbsoluteFill>
   );
 };

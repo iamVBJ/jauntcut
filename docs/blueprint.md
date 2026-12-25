@@ -25,8 +25,8 @@ guide, [carousels.md](carousels.md).
 ## Making a story
 
 ```
-ideas -> you pick -> script -> script check -> you approve -> voice + map -> scenes -> stills
-      -> you approve -> live preview -> you approve -> render -> checks -> post
+ideas -> you pick -> script -> script check -> you approve -> map -> scenes -> stills
+      -> you approve -> voice -> live preview -> you approve -> render -> checks -> post
 ```
 
 | Step | Do this | You get |
@@ -35,11 +35,12 @@ ideas -> you pick -> script -> script check -> you approve -> voice + map -> sce
 | 2. Shortlist | write `ideas/<date>/shortlist.json`, then `npm run ideas -- check` | 8 to 10 ideas, at least one of each kind, scored and ranked |
 | 3. Pick | set `decision` to `picked`, `later` or `no` | the same idea is not offered twice |
 | 4. Script | write `topics/<slug>/story.ts`, then `npm run script <slug>` | the script by scene, each viewer question beside its answer, and anything missing |
-| 5. Voice | `npm run voice <slug>` | `public/<slug>/voice.mp3` and `topics/<slug>/voice.json` (the time of every letter, matched to the pauses heard in the recording) |
-| 6. Map | `npm run map <slug>` | `topics/<slug>/map.json`: the coastline this story needs |
-| 7. Photos | `npm run photos <slug> find "words"`, then `take <id> <name>` | real photos and old pictures with their licences, if the story wants them: [below](#real-photos-and-old-pictures) |
-| 8. Scenes | write `topics/<slug>/scenes.tsx` | one scene for each line, or for several lines that share it |
-| 9. Look | `npm run frames <slug>`, or `strip` to judge movement | stills in `out/stories/<slug>/` |
+| 5. Map | `npm run map <slug>` | `topics/<slug>/map.json`: the coastline this story needs |
+| 6. Photos | `npm run photos <slug> find "words"`, then `take <id> <name>` | real photos and old pictures with their licences, if the story wants them: [below](#real-photos-and-old-pictures) |
+| 7. Scenes | write `topics/<slug>/scenes.tsx` | one scene for each line, or for several lines that share it |
+| 8. Look | `npm run frames <slug>`, or `strip` to judge movement | stills in `out/stories/<slug>/`, on [estimated times](#before-the-voice) until there is a voice |
+| 9. Voice | `npm run voice <slug>` | `public/<slug>/voice.mp3` and `topics/<slug>/voice.json` (the time of every letter, matched to the pauses heard in the recording) |
+| | `npm run frames <slug>` once more | the same stills on the real times |
 | 10. Sound | add `sound` to `story.ts`, then `npm run sound <slug>` | the sounds of the place, effects and any music mixed under the voice, and `out/stories/<slug>/sound.m4a` to listen to |
 | 11. Watch | `npm run studio` | live preview with sound, no file made |
 | 12. Render | `npm run render <slug>` | master, upload copy and the final checks |
@@ -53,7 +54,7 @@ Worth knowing:
   reason. The check only proves the words are there; you judge whether they answer it.
 - **One scene can hold several lines.** Mark a line `stay: true` and it plays in the scene of
   the line before it. Inside the scene, `<Lines>` shows each line's words while it is spoken.
-- **Approve the script before the voice.** A script that fails the check is not recorded.
+- **Approve the script and the look before the voice.** A script that fails the check is not recorded.
   Recording uses ElevenLabs credits. Unchanged words are never charged twice;
   `npm run voice <slug> again` records a new take on purpose.
 - **Movement follows the voice.** A scene calls `cue("some words")` to get the frame where
@@ -62,8 +63,19 @@ Worth knowing:
   from a template.
 - **Words must stay in view.** Text from the kit, or using `useSafeWords`, stops the render if it
   sits where the app draws its own buttons, or on top of other such text.
-- **A story appears in the studio only when it is complete:** `story.ts`, `voice.json`,
-  `map.json` and `scenes.tsx` must all exist.
+- **A story appears in the studio once it has `story.ts` and `scenes.tsx`,** and `map.json` if the
+  scenes draw a map. One that lacks its map is left out, and `npm run frames` says so.
+
+### Before the voice
+
+Until the voice is recorded, `npm run frames` and the live preview work on estimated times: 135 words
+a minute, with rests after commas and full stops as long as in the first recordings. On those two
+recordings, every line started within 1.2 seconds of where the narrator says it. So the look, the words on screen
+and the order of the movement can be judged before anything is paid for. The exact moment cannot, so look
+at the stills again once the voice is there. The preview is silent and says so along the bottom.
+
+If the words change after recording, the times are estimated again, and it says so. Estimated times are
+never used for anything else: `npm run render` and `npm run sound` refuse until there is a voice for these words.
 
 ### The scene kit
 

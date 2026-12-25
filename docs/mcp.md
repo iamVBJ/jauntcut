@@ -51,7 +51,8 @@ those files is marked as risky, so an app that asks only about risky tools asks 
 - One command runs at a time. One that takes longer than 45 seconds goes on by itself, and the
   assistant asks about it with `job`.
 - Closing the app stops what is running, a render included.
-- `look` draws stills, never a video. Pictures are made smaller before they are handed over; the full
+- `look` draws stills, never a video. A story can be looked at before its voice is recorded, so approve the
+  words and the look first and pay for the voice last. Pictures are made smaller before they are handed over; the full
   ones are in `out/`.
 - Pictures, files and check results go to the assistant you use, and so to whoever runs it.
 

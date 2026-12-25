@@ -1,8 +1,10 @@
 // Draws one still per line of a story: the way to look at a design without rendering video.
 //   npm run frames <slug>          every line
 //   npm run frames <slug> 3 5      only these lines
+//   npm run frames <slug> first 6  the first six, or all if there are fewer
 //   npm run frames <slug> strip    small stills three times a second, to judge the movement
 //   npm run frames <slug> strip 5  the same, for one line
+// Works before the voice is recorded: the times are then estimated from the words, and it says so.
 // A line whose words leave the safe area is reported, the rest are still drawn, and it exits 1. So is
 // one whose words can't be read over a photo; words over a drawing are not measured.
 // Writes out/stories/<slug>/<n>.png at full size, or strip-<n>.jpg, and
@@ -16,7 +18,7 @@ import type { DrawnText } from "../src/carousel/words";
 import { HEIGHT, WIDTH } from "../src/lib";
 import { creditLine } from "../src/photos";
 import { sec } from "../src/story/motion";
-import { lineStarts, REPORT, storyFrames } from "../src/story/StoryReel";
+import { lineStarts, REPORT, storyFrames, voiceOf } from "../src/story/StoryReel";
 import { stories } from "../src/topics.generated";
 import { makeBundle } from "./bundle";
 import { hardToRead, pixelsOf } from "./over-photo";
@@ -26,16 +28,19 @@ import { hardToRead, pixelsOf } from "./over-photo";
   const strip = rest[0] === "strip";
   const only = strip ? rest.slice(1) : rest;
   const t = stories.find((s) => s.story.slug === slug);
-  if (!t) throw new Error(`no story ${slug}: it needs story.ts, voice.json, map.json and scenes.tsx, then npx tsx scripts/topics.ts`);
-  const starts = lineStarts(t.voice.lines);
-  const lines = only.length ? only.map(Number) : starts.map((_, i) => i + 1);
+  if (!t) throw new Error(`no story ${slug}: it needs story.ts and scenes.tsx, and map.json if the scenes draw a map`);
+  const { lines: times, estimated } = voiceOf(t);
+  const starts = lineStarts(times), all = starts.map((_, i) => i + 1);
+  if (only[0] === "first" && !(Number(only[1]) >= 1)) throw new Error("first how many? npm run frames <slug> first 6");
+  const lines = only[0] === "first" ? all.slice(0, Number(only[1])) : only.length ? only.map(Number) : all;
   const bad = lines.filter((n) => !(n >= 1 && n <= starts.length));
   if (bad.length) throw new Error(`no line ${bad.join(", ")}: the story has ${starts.length}`);
+  console.log(`${slug}: ${starts.length} lines, ${estimated ? `about ${Math.round(storyFrames(times) / 60)} s. ESTIMATED TIMES: ${estimated}. Look at the stills again once it is recorded` : `${(storyFrames(times) / 60).toFixed(1)} s`}`);
   const dir = join("out/stories", slug);
   mkdirSync(dir, { recursive: true });
   const serveUrl = await makeBundle();
   let browser = await openBrowser("chrome");
-  const composition = await selectComposition({ serveUrl, id: slug, puppeteerInstance: browser });
+  const composition = await selectComposition({ serveUrl, id: slug, puppeteerInstance: browser, inputProps: { stills: true } });
   const failed: string[] = [];
   // Closing the browser of a stopped drawing rejects whatever it still had open. Only that, and
   // only after a failure that is already going to be reported, is let past.
@@ -45,7 +50,8 @@ import { hardToRead, pixelsOf } from "./over-photo";
     process.exit(1);
   });
   type Seen = { f: number; texts: DrawnText[]; photos: string[] };
-  const still = async (frame: number, output: string, inputProps: { bare?: boolean; report?: boolean }): Promise<Seen | undefined> => {
+  const still = async (frame: number, output: string, how: { bare?: boolean; report?: boolean }): Promise<Seen | undefined> => {
+    const inputProps = { ...how, stills: true };
     let seen: Seen | undefined;
     await renderStill({
       composition: { ...composition, props: { ...composition.props, ...inputProps } }, serveUrl, output, frame, puppeteerInstance: browser, inputProps,
@@ -53,7 +59,7 @@ import { hardToRead, pixelsOf } from "./over-photo";
         if (text.startsWith(REPORT)) seen = JSON.parse(text.slice(REPORT.length)) as Seen;
       },
     });
-    if (inputProps.report && seen?.f !== frame) throw new Error("the page did not say what it drew");
+    if (how.report && seen?.f !== frame) throw new Error("the page did not say what it drew");
     return seen;
   };
   const shown = new Map<string, number[]>(); // photo: the lines it is seen in
@@ -78,13 +84,13 @@ import { hardToRead, pixelsOf } from "./over-photo";
     }
   };
   const draw = async (n: number) => {
-    const next = starts[n] ?? storyFrames(t.voice.lines);
+    const next = starts[n] ?? storyFrames(times);
     if (strip) {
       const tmp = mkdtempSync(join(tmpdir(), "strip-"));
       const began = Date.now();
       let count = 0;
       await renderFrames({
-        composition, serveUrl, puppeteerInstance: browser, outputDir: tmp, inputProps: {}, imageFormat: "jpeg", jpegQuality: 85, scale: 0.3, concurrency: 2,
+        composition, serveUrl, puppeteerInstance: browser, outputDir: tmp, inputProps: { stills: true }, imageFormat: "jpeg", jpegQuality: 85, scale: 0.3, concurrency: 2,
         frameRange: [starts[n - 1], next - 1], everyNthFrame: 20, onStart: () => undefined, onFrameUpdate: () => void count++, imageSequencePattern: "[frame].[ext]",
       });
       execFileSync("ffmpeg", ["-v", "error", "-y", "-pattern_type", "glob", "-i", join(tmp, "*.jpeg"), "-vf", "tile=8x3:padding=8:color=white", "-frames:v", "1", "-update", "1", join(dir, `strip-${n}.jpg`)]);

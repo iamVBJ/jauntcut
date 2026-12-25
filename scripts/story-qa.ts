@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { FPS, HEIGHT, WIDTH } from "../src/lib";
-import { lineStarts, storyFrames } from "../src/story/StoryReel";
+import { lineStarts, storyFrames, voiceOf } from "../src/story/StoryReel";
 import { sceneLines } from "../src/story/timing";
 import { stories } from "../src/topics.generated";
 import { readMono } from "./audio";
@@ -13,6 +13,8 @@ import { sameSound } from "./mix-rules";
 const slug = process.argv[2];
 const t = stories.find((s) => s.story.slug === slug);
 if (!t) throw new Error(`no story ${slug}`);
+const { lines, estimated } = voiceOf(t);
+if (estimated) throw new Error(`${slug}: ${estimated}, so there is nothing to check the video against: npm run voice ${slug}`);
 let fails = 0;
 const say = (ok: boolean, what: string) => {
   if (!ok) fails++;
@@ -25,10 +27,10 @@ const tool = (cmd: string, args: string[]) => {
 };
 const ff = (args: string[]) => tool("ffmpeg", ["-hide_banner", "-nostats", ...args]);
 
-const frames = storyFrames(t.voice.lines);
+const frames = storyFrames(lines);
 const voice = readMono(join("public", slug, "voice.mp3"), 8000);
 const under = t.story.sound && readMono(join("public", slug, "bed.wav"), 8000);
-const starts = sceneLines(t.story.lines).map(([first]) => lineStarts(t.voice.lines)[first]);
+const starts = sceneLines(t.story.lines).map(([first]) => lineStarts(lines)[first]);
 for (const file of [`out/${slug}.mp4`, `out/instagram/${slug}.mp4`]) {
   console.log(file);
   if (!existsSync(file)) {

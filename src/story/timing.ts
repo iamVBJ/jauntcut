@@ -10,6 +10,7 @@ export type Alignment = {
   character_end_times_seconds: number[];
 };
 export type LineTime = { from: number; to: number }; // seconds
+export type Voice = { lines: LineTime[]; alignment: Alignment };
 
 const said = (l: StoryLine) => l.say ?? l.caption;
 export const spokenText = (lines: StoryLine[]) => lines.map(said).join(" ");
@@ -25,6 +26,28 @@ export const lineTimes = (lines: StoryLine[], a: Alignment): LineTime[] => {
     at += text.length + 1;
     return time;
   });
+};
+
+// ---- before there is a recording ----
+export const WORDS_A_MINUTE = 135; // measured on the first two recorded stories: 131 and 138
+export const wordCount = (s: string) => s.replace(/\[[^\]]*\]/g, " ").trim().split(/\s+/).filter(Boolean).length; // without delivery tags
+// How long each character takes beside a letter, measured on the same two recordings. A digit
+// stands for a few letters: "1700" is said "seventeen hundred".
+const REST = { digit: 4, space: 2.5, comma: 4, stop: 6 };
+export const estimateVoice = (lines: StoryLine[]): Voice => {
+  const text = spokenText(lines), characters = text.split("");
+  const silent = new Set([...text.matchAll(/\[[^\]]*\]\s*/g)].flatMap((m) => Array.from(m[0], (_, i) => m.index + i)));
+  const long = characters.map((c, i) => (silent.has(i) ? 0 : /\d/.test(c) ? REST.digit : /\s/.test(c) ? REST.space : /[,;:]/.test(c) ? REST.comma : /[.!?]/.test(c) ? REST.stop : 1));
+  const second = ((wordCount(text) / WORDS_A_MINUTE) * 60) / long.reduce((a, b) => a + b, 0);
+  let at = 0;
+  const ends = long.map((l) => (at += l) * second);
+  const alignment = { characters, character_start_times_seconds: ends.map((_, i) => (i ? ends[i - 1] : 0)), character_end_times_seconds: ends };
+  return { lines: lineTimes(lines, alignment), alignment };
+};
+// The recording if it is of these words, or estimated times and why they had to be.
+export const voiceFor = (lines: StoryLine[], recorded: Voice | undefined): Voice & { estimated?: string } => {
+  if (recorded && recorded.alignment.characters.join("") === spokenText(lines)) return recorded;
+  return { ...estimateVoice(lines), estimated: recorded ? "the words have changed since the voice was recorded" : "no voice is recorded yet" };
 };
 
 // The voice service's letter times can run up to half a second behind the sound. Pauses heard in
