@@ -42,6 +42,7 @@ ideas -> you pick -> script -> script check -> you approve -> voice + map -> sce
 | 9. Sound | add `sound` to `story.ts`, then `npm run sound <slug>` | the sounds of the place, effects and any music mixed under the voice, and `out/stories/<slug>/sound.m4a` to listen to |
 | 10. Watch | `npm run studio` | live preview with sound, no file made |
 | 11. Render | `npm run render <slug>` | master, upload copy and the final checks |
+| 12. Post | write `post.ts`, `npm run post <slug>`, approve, then `send <code>` | it goes out at its time: [posting.md](posting.md) |
 
 Worth knowing:
 
@@ -134,7 +135,8 @@ inbox -> sort -> media -> review -> write reel.ts -> studio -> render -> post
 | 4. Edit | write `topics/<slug>/reel.ts` | the cut: clips, lengths in beats, transitions, title |
 | 5. Watch | `npm run studio`, `npm run peek <slug> 7.5` | live preview, or a few frames |
 | 6. Render | `npm run render <slug>` | the finished files, if every check passes |
-| 7. File away | `npm run post-topic <slug>` | everything moved to `posted/<slug>/` |
+| 7. Post | `npm run post <slug>`, approve, then `send <code>`: [posting.md](posting.md) | it goes out at its time |
+| 8. File away | `npm run post-topic <slug>` | everything moved to `posted/<slug>/` |
 
 `npm run render` does this, and stops at the first failure:
 
@@ -171,13 +173,17 @@ derive -> layout -> check -> qa --pre -> render -> upload copy -> qa --post
 | Vision tools | `scripts/*.swift` | faces, cutouts, depth, steadying, on this Mac only |
 | Render | `scripts/render.sh` | runs the steps above in order |
 | Export | `scripts/export-ig.sh` | upload copy at Instagram's loudness, no metadata |
+| Posting | `scripts/post.ts`, `post-steps.ts`, `post-rules.ts`, `post-files.ts`, `post-page.ts` | checks a post, shows it, and sends only the approved one |
+| Accounts | `scripts/accounts.ts`, `account-file.ts` | which accounts there are, and their keys |
+| YouTube | `scripts/youtube.ts` | signs in, uploads with a publishing time, cancels |
+| Instagram | `scripts/instagram.ts`, `poster/` | hands posts to a small service in your Cloudflare account, which posts them on time |
 | Website | `site/`, `wrangler.jsonc` | jauntcut.com, separate from the tool |
 
 ## Where files live
 
 | Folder | Holds | In git |
 | --- | --- | --- |
-| `src/`, `scripts/`, `docs/`, `site/` | the tool itself | yes |
+| `src/`, `scripts/`, `poster/`, `docs/`, `site/` | the tool itself | yes |
 | `topics/_template/` | the starting point for a new reel | yes |
 | `topics/<slug>/` | your stories and edits | **no** |
 | `ideas/` | found topics and shortlists | **no** |
@@ -186,6 +192,8 @@ derive -> layout -> check -> qa --pre -> render -> upload copy -> qa --post
 | `review/`, `.cache/` | working files, can be made again | **no** |
 | `out/` | masters; upload copies are in `out/instagram/` | **no** |
 | `posted/` | reels you have finished with | **no** |
+| `accounts.json`, `.env` | your accounts and keys | **no** |
+| `posts/` | what was sent where | **no** |
 
 The repository is public, so your own work is left out on purpose. That also means **git does
 not back it up**. Keep a copy of `topics/`, `ideas/`, `public/`, `music/` and `out/` elsewhere.
@@ -196,9 +204,11 @@ not back it up**. Keep a copy of `topics/`, `ideas/`, `public/`, `music/` and `o
 | --- | --- | --- | --- |
 | Wikipedia, Google Trends | topic finder | dates, countries, page names | none |
 | ElevenLabs | story voice | the script | `ELEVENLABS_API_KEY` |
+| YouTube | posting | the approved video and its words | your Google app, and a sign-in for each channel |
+| Cloudflare, then Instagram | posting | the approved files and words | your Cloudflare account, and a key for each Instagram account |
 | Apple iTunes search | finding a song | the search words | none |
 
-Footage is never uploaded: all picture analysis runs on this Mac.
+Raw footage is never uploaded: all picture analysis runs on this Mac.
 
 ## Rules the tool keeps
 
@@ -206,7 +216,8 @@ Footage is never uploaded: all picture analysis runs on this Mac.
 - A failed check stops the render, and the command exits with an error.
 - Original footage in `raw/` is never changed.
 - Every claim in a story has a source in its `story.ts`.
-- Nothing is posted by the tool. A person approves the script, the look and the final video.
+- Nothing is posted without a yes to that exact post. A person approves the script, the look, the final
+  video, and the post itself: one changed letter and the yes no longer counts.
 - Test a design with stills or the live preview. Render video only for the finished piece.
 
 ## Changing something
@@ -216,6 +227,7 @@ Footage is never uploaded: all picture analysis runs on this Mac.
 | How ideas are found or scored | `scripts/ideas.ts`, `scripts/travel.ts` and their rules in `scripts/idea-rules.ts`, `scripts/travel-rules.ts` | `npm run ideas-test` |
 | Voice timing, sound, the scene kit, the script check or the map | `src/story/`, `scripts/script-rules.ts`, `scripts/mix-rules.ts` | `npm run story-test` |
 | What a carousel may contain, or its checks | `src/carousel/`, `scripts/carousel-rules.ts`, `scripts/photo-rules.ts` | `npm run carousel-test` |
+| Posting, accounts or their checks | `scripts/post-*.ts`, `scripts/youtube.ts`, `poster/` | `npm run posting-test`, and `npm run poster-live-test` for `poster/` |
 | A title, transition or colour look | `src/schema.ts`, then `src/Reel.tsx` or `src/Media.tsx` | `npm run regress -- compare` |
 | Speed, ramps or slow motion | `src/lib.ts` | `npm run timing-test` |
 | A quality rule | `scripts/check.ts`, `scripts/qa.py`, `src/config.ts` | `npm run gates-test` |
@@ -229,7 +241,7 @@ compare with. It covers footage reels only, not stories.
 
 ## Not built yet
 
-- **Scheduled making and posting** to YouTube and Instagram. Posting is by hand.
+- **Scheduled making.** Posting at a chosen time works; finding and making the next post is started by hand.
 - **Learning from results:** recording how each video did, and using it to choose topics.
 - **Trending videos as an idea source.** This needs a YouTube key.
 - **City maps** for carousels and stories. The map data has coastlines only.

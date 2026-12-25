@@ -155,6 +155,19 @@ npm run carousel <slug>         # slides, caption, descriptions and sources, if 
 Up to 10 still slides for an itinerary or a set of tips, designed for the place in
 `topics/<slug>/slides.tsx`. What is checked, and why: [docs/carousels.md](docs/carousels.md)
 
+## Posting
+
+```bash
+npm run accounts                    # your Instagram and YouTube accounts, and whether their keys work
+npm run post <slug>                 # shows exactly what would go out, and its code. Sends nothing
+npm run post <slug> send <code>     # sends the post you approved, and only that one
+npm run posts                       # what is waiting, what went out, what went wrong
+```
+
+Reels and stories go to Instagram and YouTube Shorts, carousels to Instagram, each at the time in
+`topics/<slug>/post.ts`, with the laptop off if need be. Setting up the accounts, and what is
+refused: [docs/posting.md](docs/posting.md)
+
 ## Trending / Instagram audio
 
 You add the real sound in Instagram; the reel is cut to a guide copy of it.

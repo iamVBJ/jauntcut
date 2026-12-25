@@ -33,6 +33,11 @@
     "carousel-test": "tsx --test scripts/carousel_test.ts scripts/photo_test.ts",
     "ideas": "tsx scripts/ideas.ts",
     "ideas-test": "tsx --test scripts/ideas_test.ts scripts/travel_test.ts",
+    "post": "node --env-file-if-exists=.env --import tsx scripts/post.ts",
+    "posts": "node --env-file-if-exists=.env --import tsx scripts/post.ts",
+    "accounts": "node --env-file-if-exists=.env --import tsx scripts/accounts.ts",
+    "posting-test": "tsx --test scripts/post_test.ts scripts/youtube_test.ts scripts/poster_test.ts scripts/accounts_test.ts scripts/post_command_test.ts",
+    "poster-live-test": "tsx --test scripts/poster_live_test.ts",
     "post-topic": "bash scripts/post-topic.sh",
     "postinstall": "tsx scripts/topics.ts"
   },

@@ -1,0 +1,135 @@
+# Posting
+
+Sends a finished reel, story or carousel to Instagram and YouTube at a time you choose. Nothing goes
+out until you have seen the exact post and said yes to it.
+
+## How it works
+
+```
+post.ts -> npm run post <slug> -> you look -> you approve -> npm run post <slug> send <code> -> goes out by itself
+```
+
+| Step | Do this | You get |
+| --- | --- | --- |
+| 1. Write | `topics/<slug>/post.ts` | when, where to, and the words |
+| 2. Look | `npm run post <slug>` | `out/posts/<slug>/look.html`: the files, words, time and accounts, and a code. Nothing is sent |
+| 3. Approve | say yes to that page | |
+| 4. Send | `npm run post <slug> send <code>` | both services hold it until its time |
+| 5. Follow | `npm run posts` | what is waiting, what went out, with links, and what went wrong |
+| Change your mind | `npm run post <slug> cancel` | it no longer goes out |
+
+**The code is the approval.** It is worked out from every byte of every file, every word, the time,
+the labels and the accounts. Change any of them and the code is a different one, so an old yes can
+never send a new post.
+
+```ts
+import type { Post } from "../../scripts/post-rules";
+
+export const post: Post = {
+  at: "2027-01-26T18:30:00+05:30", // always with its time zone
+  to: ["places-ig", "places-yt"], // nicknames of your accounts
+  caption: "Japan solved an American earthquake...\n\n#history #japan", // a carousel brings its own
+  youtube: { title: "The wave with no earthquake", category: "education" }, // the caption is the description
+  generated: { instagram: true, youtube: false }, // label it as computer-made there?
+  paidVoiceSince: "2027-01-05", // the day the paid voice plan started
+};
+```
+
+## Who holds the post
+
+| | YouTube | Instagram |
+| --- | --- | --- |
+| Until its time | YouTube, as a private video with a publishing time | `poster/`, a small service in your own Cloudflare account |
+| Why | it can do this itself | its publishing service has no scheduling, and fetches files only from a public address |
+| Laptop needed | only while sending | only while sending |
+| Takes | videos up to 3 minutes | videos and carousels |
+
+`poster/` is one Cloudflare Worker with one Durable Object. It keeps the files, wakes up ten minutes
+early, hands them to Instagram, and publishes on time. A file can be opened from outside only in that
+short time, at an address nobody can guess, and is deleted afterwards.
+
+## Your accounts
+
+```
+npm run accounts                             every account, and whether its key still works
+npm run accounts add youtube <nickname>
+npm run accounts add instagram <nickname>
+npm run accounts remove <nickname>
+```
+
+Add as many as you like, and name the ones a post goes to in its `to`. Adding one again under the same
+nickname gives it a new key. An Instagram account with a post waiting can't be removed until that post
+is cancelled.
+
+| | You give | How often |
+| --- | --- | --- |
+| YouTube | a Google app of your own (an ID and a secret), then one sign-in for each channel | once |
+| Instagram | a Meta app of your own, then one key for each account from its dashboard | once: the service renews the key every week |
+
+Keys never go into git, onto the screen or into a post. Google's are in `.env` and `accounts.json`,
+readable by you alone. Instagram's are kept only by your posting service, which never gives them back.
+
+### YouTube, once
+
+1. In [Google Cloud](https://console.cloud.google.com/), make a project and turn on **YouTube Data API v3**.
+2. Under **Google Auth Platform**, fill in the app's name, choose **External**, then **Publish app**.
+   Left in "Testing", every sign-in runs out after 7 days.
+3. Under **Clients**, make one of the kind **Desktop app**.
+4. `npm run accounts google`, and paste its ID and secret.
+5. `npm run accounts add youtube <nickname>`. Google warns that it has not checked the app: it is your
+   own. Pick the channel and allow it.
+
+### Instagram, once
+
+The account has to be public, and a creator or business one (Instagram, Settings, Account type).
+
+1. `npm run accounts service`. It opens Cloudflare's sign-in if needed and puts `poster/` in your
+   account. The free plan is enough.
+2. In [Meta for Developers](https://developers.facebook.com/apps/), make an app of the type **Business**
+   and add **Instagram**, with Instagram login.
+3. There, under **Generate access tokens**, add your account and press **Generate token**. It needs
+   `instagram_business_basic` and `instagram_business_content_publish`.
+4. `npm run accounts add instagram <nickname>`, and paste it.
+
+For your own accounts Meta asks for no review of the app.
+
+## What it refuses
+
+- **Anything but the approved post.** Every file is read again before it is sent.
+- **A video or slides older than what they were made from:** the script, scenes, voice or photos.
+- **A carousel whose facts will be too old on the day it goes out.** Its sources are checked for that day.
+- **A story voice recorded before the paid plan began.** ElevenLabs' free plan allows no commercial use.
+- **A story not labelled as computer-made on Instagram,** because its voice is.
+- **Borrowed music or sounds with no credit in the caption.**
+- **What a service would turn down:** too long, too large, wrong shape, too many hashtags.
+- **A reel whose song is added in Instagram.** That can only be done by hand in the app.
+- **A time without its zone, less than 20 minutes away, or more than 90 days.**
+- **The same topic twice on one account.** Cancel the first, or it stays.
+
+## When something goes wrong
+
+| `npm run posts` says | Means | Do |
+| --- | --- | --- |
+| `unfinished` | sending stopped halfway | send it again: it carries on where it stopped |
+| `failed` | it did not go out, with the reason | put it right and look at it again |
+| `unsure` | Instagram never said whether it went out | look on Instagram. If it is not there, cancel it and send it again |
+| `stopped` | the video is on YouTube, private, with no time | YouTube Studio |
+| `gone` | the service no longer has it | look at the account |
+| `unknown` | the service could not be asked | `npm run accounts` |
+
+Trouble with Instagram is tried again for an hour. After that the post is given up, not posted at a
+time you did not choose. It is never sent twice to be safe: without an answer, the service first looks
+at what is on the account. It exits 1 if anything is wrong, but **nothing tells you by itself**: run it
+after a post was due.
+
+## Changing it
+
+`npm run posting-test` checks it all with stand-ins for the services. `npm run poster-live-test` runs
+`poster/` in Cloudflare's own runtime on this Mac. Neither needs an account or sends anything. After
+changing `poster/`, run `npm run accounts service` again; the key and the waiting posts stay.
+
+## Not covered
+
+- Stories that disappear after a day, cover pictures, places, tags of people, and first comments.
+- A message when something fails.
+- How a post did afterwards.

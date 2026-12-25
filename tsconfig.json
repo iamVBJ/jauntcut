@@ -12,5 +12,5 @@
     "forceConsistentCasingInFileNames": true,
     "lib": ["DOM", "ES2022"]
   },
-  "include": ["src", "scripts", "topics", "remotion.config.ts"]
+  "include": ["src", "scripts", "poster", "topics", "remotion.config.ts"]
 }

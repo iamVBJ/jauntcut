@@ -18,6 +18,10 @@ topics/*
 !topics/_template
 places.json
 ideas
+accounts.json*
+posts
+.env.new
+.wrangler
 inbox
 music
 *.mp4

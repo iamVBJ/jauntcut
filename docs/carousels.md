@@ -6,7 +6,7 @@ Every one is designed for its place. The tool brings the checks, the maps and th
 ## Making one
 
 ```
-carousel.ts -> check -> slides.tsx -> look -> you approve -> export -> post by hand
+carousel.ts -> check -> slides.tsx -> look -> you approve -> export -> post
 ```
 
 | Step | Do this | You get |
