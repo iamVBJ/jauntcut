@@ -1,24 +1,44 @@
 // The topic finder's rules: which days we can post on, what counts as an anniversary or a jump
 // in interest, and what an idea needs before it is shown. No network here; see ideas.ts.
+import { day, VISA } from "../src/carousel/words";
+import { type Advice, comingMonths, MONTHS } from "./travel-rules";
 
 export type Place = { name: string; lat: number; lon: number; url: string };
 export type DatedEvent = { date: string; year: number; years: number; round: boolean; text: string; places: Place[] };
 export type Score = 0 | 1 | 2;
-export type Idea = {
+type AnyIdea = {
   title: string;
   place: string;
-  hook: string; // the first spoken line
-  turn: string; // what the viewer didn't expect, at the end
-  questions: string[]; // what a viewer will ask, and the story will answer
+  hook: string; // the first spoken line, or the words on the cover
+  questions: string[]; // what a viewer will ask, and the post will answer
   now: { why: string; date?: string }; // no date: good at any time
-  scores: { surprise: Score; map: Score; now: Score; fresh: Score };
   sources: { claim: string; url: string }[];
+  // An official page, and the day it was read. A tip needs one, and so does any visa rule.
+  official?: { url: string; checked: string };
+  passport?: string; // whose passport a visa rule is for
   decision?: "picked" | "later" | "no";
 };
+export type StoryIdea = AnyIdea & {
+  kind?: "story";
+  turn: string; // what the viewer didn't expect, at the end
+  scores: { surprise: Score; map: Score; now: Score; fresh: Score };
+};
+export type TravelIdea = AnyIdea & {
+  kind: "seasonal" | "offbeat" | "trip" | "tip";
+  format: "carousel" | "reel";
+  gives: string; // what the viewer can do afterwards
+  scores: { surprise: Score; useful: Score; now: Score; fresh: Score };
+  months?: number[]; // when to go, 1 is January
+  countries?: string[]; // as in gov.uk/foreign-travel-advice/<country>; every one a trip crosses
+  safe?: string; // where part of a country has a warning: why this place is outside it
+};
+export type Idea = StoryIdea | TravelIdea;
+export const KINDS = ["story", "seasonal", "offbeat", "trip", "tip"] as const;
 
 const DAY = 86_400_000;
 export const HOOK_WORDS = 12;
 const QUESTIONS = 4;
+const STALE = 14; // days since an official page was read
 
 export const postingDays = (today: string, from = 14, to = 42) =>
   Array.from({ length: to - from + 1 }, (_, i) => new Date(Date.parse(today) + (from + i) * DAY).toISOString().slice(0, 10));
@@ -55,7 +75,7 @@ export const lookupJump = (views: (number | null)[], recent = 7, needed = 20) =>
   return { peak, usual, times: Math.round((peak / usual) * 10) / 10 };
 };
 
-const plain = (s: string) =>
+export const plain = (s: string) =>
   s.replace(/&(lt|gt|quot|apos|#39);/g, (_, e: string) => ({ lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" })[e]!).replace(/&amp;/g, "&").trim();
 
 export const trendTitles = (xml: string) =>
@@ -72,24 +92,76 @@ const site = (url: string) => {
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-export const checkShortlist = (ideas: Idea[], days: string[], earlier: Idea[]) => {
+// Pages that report a rule rather than make it. Whether any other page is the official one is
+// for a person to judge; the check prints its address.
+const REPORTS = /(^|\.)(google\.com|wikipedia\.org|wikivoyage\.org|wikidata\.org|reddit\.com|youtube\.com)$/;
+
+type Known = { today: string; advice: Record<string, Advice> };
+
+const checkTravel = (idea: TravelIdea, { today, advice }: Known) => {
+  const problems: string[] = [];
+  if (!idea.gives?.trim()) problems.push("does not say what it gives the viewer");
+  if (idea.format !== "carousel" && idea.format !== "reel") problems.push(`"${idea.format}" is not a carousel or a reel`);
+  const coming = comingMonths(today), months = idea.months ?? [];
+  if ((idea.kind === "seasonal" || idea.kind === "trip") && !months.length) problems.push("does not say when to go");
+  if (months.length && !months.some((m) => coming.includes(m))) problems.push(`none of its months is ${coming.map((m) => MONTHS[m - 1]).join(", ")}`);
+  if (idea.kind === "tip") return problems;
+  if (!idea.countries?.length) problems.push("does not say which country it is in");
+  for (const country of idea.countries ?? []) {
+    const level = advice[country] ?? "unknown";
+    if (level === "unknown") problems.push(`travel advice for ${country} could not be read`);
+    if (level === "whole") problems.push(`the UK or German government advised against travel to ${country}`);
+    if (level === "part" && !idea.safe?.trim()) problems.push(`part of ${country} has a travel warning: say in "safe" why this place is outside it`);
+  }
+  return problems;
+};
+
+const checkOfficial = (idea: Idea, today: string) => {
+  const problems: string[] = [];
+  const claims = [idea.title, idea.hook, idea.now.why, "gives" in idea ? idea.gives : idea.turn, ...idea.sources.map((s) => s.claim)].join(" ");
+  const visa = VISA.test(claims);
+  if (idea.kind !== "tip" && !visa) return problems;
+  const { official } = idea;
+  if (!official) problems.push("needs an official page");
+  else {
+    const checked = day(official.checked), now = day(today)!;
+    if (!URL.canParse(official.url) || REPORTS.test(new URL(official.url).hostname)) problems.push(`${official.url} is not an official page`);
+    if (checked === undefined || checked > now) problems.push(`"${official.checked}" is not a day its official page can have been read`);
+    else if (now - checked > STALE) problems.push(`its official page was read ${now - checked} days ago, ${STALE} at most`);
+  }
+  if (visa && !idea.passport?.trim()) problems.push("does not say whose passport its visa rule is for");
+  return problems;
+};
+
+const isTravel = (idea: Idea): idea is TravelIdea => idea.kind !== undefined && idea.kind !== "story";
+
+export const missingKinds = (ideas: Idea[]) => KINDS.filter((k) => !ideas.some((i) => (i.kind ?? "story") === k));
+
+export const checkShortlist = (ideas: Idea[], days: string[], earlier: Idea[], known?: Known) => {
   const problems: string[] = [];
   const ranked = ideas.map((idea) => {
     const say = (what: string) => problems.push(`${idea.title}: ${what}`);
-    for (const [test, score] of Object.entries(idea.scores)) if (score !== 1 && score !== 2) say(`${test} scores ${score}, needs 1 or 2`);
+    const scores = idea.scores as Record<string, Score | undefined>, tests = ["surprise", isTravel(idea) ? "useful" : "map", "now", "fresh"];
+    if (!KINDS.includes(idea.kind ?? "story")) say(`"${idea.kind}" is not a kind of idea`);
+    for (const test of tests) if (scores[test] !== 1 && scores[test] !== 2) say(`${test} scores ${scores[test] ?? "nothing"}, needs 1 or 2`);
+    if (isTravel(idea)) {
+      if (!known) throw new Error("travel ideas are checked against today and the travel advice: pass both");
+      checkTravel(idea, known).forEach(say);
+    }
     const sites = new Set(idea.sources.map((s) => site(s.url))).size;
     if (sites < 2) say(`sources come from ${sites} site, needs 2`);
     const { date } = idea.now;
     if (date && !days.includes(date)) say(`${date} is outside ${days[0]} to ${days.at(-1)}`);
-    if (!date && idea.scores.now === 2) say("good at any time, so now can score 1 at most");
+    const season = isTravel(idea) && idea.months?.length;
+    if (!date && !season && idea.scores.now === 2) say("good at any time, so now can score 1 at most");
     const words = idea.hook.trim().split(/\s+/).length;
     if (words > HOOK_WORDS) say(`hook is ${words} words, ${HOOK_WORDS} at most`);
     const asked = idea.questions?.length ?? 0;
     if (asked < QUESTIONS) say(`${asked} viewer questions, needs ${QUESTIONS}`);
     const before = earlier.find((e) => same(e.title, idea.title) && (e.decision === "picked" || e.decision === "no"));
     if (before) say(`already decided: ${before.decision}`);
-    const { surprise, map, now, fresh } = idea.scores;
-    return { ...idea, total: surprise + map + now + fresh + (sites > 2 ? 2 : sites > 1 ? 1 : 0) };
+    if (known) checkOfficial(idea, known.today).forEach(say);
+    return { ...idea, total: tests.reduce((sum, t) => sum + (scores[t] ?? 0), 0) + (sites > 2 ? 2 : sites > 1 ? 1 : 0) };
   });
   return { problems, ranked: ranked.sort((a, b) => b.total - a.total) };
 };

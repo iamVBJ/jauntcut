@@ -1,57 +1,28 @@
-// Finds story topics worth making in the next weeks.
+// Finds topics worth making in the next weeks: stories, places in season, offbeat places, trips, tips.
 //   npm run ideas            gathers candidates into ideas/<today>/found.json
 //   npm run ideas -- check   checks and ranks ideas/<latest>/shortlist.json
 // Looks at three places: dates coming up 2 to 6 weeks from now (Wikipedia, "on this day"),
 // places looked up far more than usual this week (Wikipedia page views), and today's
-// trending searches that are a place (Google Trends). No account or key needed.
+// trending searches that are a place (Google Trends); and, for travel, at what travel.ts gathers.
+// No account or key needed.
 // Asks slowly: Wikipedia answers about 10 page questions a minute, so a first run takes a few
 // minutes. Anything it could not read is listed and the script
 // exits 1; run it again and it asks only for what is missing.
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { checkShortlist, type DatedEvent, eventsWithPlace, type FeedEvent, type Idea, lookupJump, postingDays, trendTitles } from "./idea-rules";
+import { get, today, unread } from "./ask";
+import { checkShortlist, type DatedEvent, eventsWithPlace, type FeedEvent, type Idea, lookupJump, missingKinds, postingDays, trendTitles } from "./idea-rules";
+import { type Found, gatherTravel, readAdvice } from "./travel";
+import { MONTHS } from "./travel-rules";
 
 const DIR = "ideas";
 const COUNTRIES = ["IN", "US", "GB"];
 const TOP_DAYS = 7;
 const STEADY_DAYS = [21, 35]; // most-read on both of these days: always popular, so not a jump
 const JUMP = 2; // times the usual, to be printed; every one is in found.json
-const PAUSE = 1000;
-const LONGEST_WAIT = 60;
+const SHOWN = 25; // of each travel list, to be printed; every one is in found.json
 
-const today = new Date().toISOString().slice(0, 10);
 const daysAgo = (n: number) => new Date(Date.parse(today) - n * 86_400_000).toISOString().slice(0, 10);
-const unread: string[] = [];
-
-const get = async (what: string, url: string): Promise<string | null> => {
-  const cache = join(".cache", "ideas", today);
-  const file = join(cache, createHash("sha1").update(url).digest("hex"));
-  if (existsSync(file)) return readFileSync(file, "utf8");
-  let said = "";
-  for (let attempt = 0; attempt < 3; attempt++) {
-    await new Promise((r) => setTimeout(r, PAUSE));
-    let wait = 5;
-    try {
-      const res = await fetch(url, { headers: { "User-Agent": "topic-research/0.1" }, signal: AbortSignal.timeout(20_000) });
-      const body = await res.text();
-      // Wikipedia's query API reports some failures inside a normal answer.
-      if (res.ok && !body.startsWith('{"error"')) {
-        mkdirSync(cache, { recursive: true });
-        writeFileSync(file, body);
-        return body;
-      }
-      said = res.ok ? body.slice(0, 120) : `HTTP ${res.status}`;
-      wait = Number(res.headers.get("retry-after")) || 5;
-      if (res.status === 404 || wait > LONGEST_WAIT) break;
-    } catch (e) {
-      said = (e as Error).message;
-    }
-    if (attempt < 2) await new Promise((r) => setTimeout(r, wait * 1000));
-  }
-  unread.push(`${what} (${said})`);
-  return null;
-};
 
 type WikiPage = { title: string; description?: string; coordinates?: { lat: number; lon: number }[]; pageviews?: Record<string, number | null> };
 type Renamed = { from: string; to: string }[];
@@ -133,13 +104,41 @@ const trendingSearches = async () => {
   });
 };
 
+const short = (months: number[]) => months.map((m) => MONTHS[m - 1].slice(0, 3)).join(" ");
+const list = (rows: string[]) => {
+  for (const r of rows.slice(0, SHOWN)) console.log(`  ${r}`);
+  if (rows.length > SHOWN) console.log(`  and ${rows.length - SHOWN} more in found.json`);
+};
+const warned = { none: "", part: "; part of the country has a warning", whole: "", unknown: "; travel advice not known" };
+
+const showTravel = ({ coming, spots, trips, yearly, questions, news }: Awaited<ReturnType<typeof gatherTravel>>) => {
+  const line = (f: Found) => `${f.name}${f.country ? `, ${f.country}` : ""}: good in ${short(f.good!)}${f.km === undefined ? warned[f.advice] : `; ${f.km} km across, check the travel advice`}`;
+  const show = (what: string, all: Found[], others: string) => {
+    const safe = all.filter((f) => f.advice !== "whole"), now = safe.filter((f) => f.season);
+    console.log(`\n${what}: ${all.length} judged, ${now.length} in season in ${short(coming)}; ${safe.filter((f) => f.now.length && !f.season).length} good now and most of the year, ${all.length - safe.length} where a government advises against all travel, ${all.filter((f) => !f.good).length} with no climate record${others}`);
+    list(now.map(line));
+  };
+  show("OFFBEAT", spots.found.filter((f) => f.list === "offbeat"), "");
+  show("WELL KNOWN", spots.found.filter((f) => f.list === "known"), "");
+  if (spots.left.length) console.log(`  not judged: ${spots.left.join("; ")}`);
+  show("TRIPS", trips.found, `; of ${trips.pages} routes, ${trips.long.length} are too long for one season and ${trips.left.length} give fewer than two positions`);
+  const open = yearly.events.filter((e) => e.advice !== "whole");
+  console.log(`\nFESTIVALS: ${open.length} in ${short(coming)}; left out ${yearly.film} film festivals, ${yearly.noCountry} with no country, ${yearly.events.length - open.length} where a government advises against all travel`);
+  list(open.map((e) => `${short(e.months)}  ${e.name}, ${e.country}${warned[e.advice]}`));
+  console.log(`\nQUESTIONS people type into Google`);
+  for (const q of questions) console.log(`  ${q.start}: ${q.questions.map((s) => s.replace(q.start, "").trim()).join(", ") || "none"}`);
+  console.log(`\nNEWS, leads only: ${news.length} in two weeks`);
+  list(news.map((n) => `${n.day}  ${n.title} (${n.from})`));
+};
+
 const gather = async () => {
   // Dates come from another part of Wikipedia with its own limit, so they can be read meanwhile.
-  const [{ events, noPlace }, { looked, steady, places, jumps, unknown }] = await Promise.all([comingDates(), placesLookedUp()]);
+  // So do the travel sources.
+  const [{ events, noPlace }, { looked, steady, places, jumps, unknown }, travel] = await Promise.all([comingDates(), placesLookedUp(), gatherTravel()]);
   const trending = await trendingSearches();
 
   mkdirSync(join(DIR, today), { recursive: true });
-  writeFileSync(join(DIR, today, "found.json"), JSON.stringify({ made: today, events, jumps, unknown, trending, unread }, null, 1) + "\n");
+  writeFileSync(join(DIR, today, "found.json"), JSON.stringify({ made: today, events, jumps, unknown, trending, travel, unread }, null, 1) + "\n");
 
   const round = events.filter((e) => e.round);
   console.log(`DATES: ${events.length} events with a place, ${round.length} of them round anniversaries; ${noPlace} have no place and were left out`);
@@ -151,6 +150,7 @@ const gather = async () => {
   const spots = trending.filter((t) => t.place);
   console.log(`\nSEARCHES: ${trending.length} trending, ${spots.length} are places; the rest are in found.json`);
   for (const t of spots) console.log(`  ${t.country}  ${t.search} -> ${t.place} (${t.size}): ${t.news}`);
+  showTravel(travel);
   console.log(`\nideas: wrote ${join(DIR, today, "found.json")}`);
   if (unread.length) {
     console.error(`ideas: ${unread.length} not read, run again to fill in:\n${unread.map((u) => `  ${u}`).join("\n")}`);
@@ -158,16 +158,21 @@ const gather = async () => {
   }
 };
 
-const check = () => {
+const check = async () => {
   const dates = existsSync(DIR) ? readdirSync(DIR).filter((d) => existsSync(join(DIR, d, "shortlist.json"))).sort() : [];
   const latest = dates.at(-1);
   if (!latest) throw new Error("no shortlist yet: write ideas/<date>/shortlist.json");
   const read = (d: string) => JSON.parse(readFileSync(join(DIR, d, "shortlist.json"), "utf8")) as Idea[];
-  const { problems, ranked } = checkShortlist(read(latest), postingDays(latest), dates.slice(0, -1).flatMap(read));
+  const ideas = read(latest);
+  const { advice, says } = await readAdvice(ideas.flatMap((i) => ("countries" in i && i.countries) || []));
+  const { problems, ranked } = checkShortlist(ideas, postingDays(latest), dates.slice(0, -1).flatMap(read), { today, advice });
+  problems.push(...missingKinds(ideas).map((k) => `no ${k} idea in this list`), ...unread.map((u) => `not read: ${u}`));
   ranked.forEach((i, n) => {
-    const { surprise, map, now, fresh } = i.scores;
-    console.log(`${n + 1}. ${i.total}/10  ${i.title}: "${i.hook}"\n   ${i.now.date ?? "any time"}, ${i.now.why}\n   surprise ${surprise}, map ${map}, now ${now}, fresh ${fresh}, sources ${i.total - surprise - map - now - fresh}${i.decision ? `; ${i.decision}` : ""}`);
+    const scores = Object.entries(i.scores), kind = i.kind ?? "story";
+    const when = i.now.date ?? ("months" in i && i.months?.length ? `go in ${short(i.months)}` : "any time");
+    console.log(`${n + 1}. ${i.total}/10  ${kind}, ${"format" in i ? i.format : "reel"}  ${i.title}: "${i.hook}"\n   ${when}, ${i.now.why}\n   ${scores.map(([k, v]) => `${k} ${v}`).join(", ")}, sources ${i.total - scores.reduce((sum, [, v]) => sum + v, 0)}${i.official ? `; official page ${i.official.url}, read ${i.official.checked}` : ""}${i.decision ? `; ${i.decision}` : ""}`);
   });
+  for (const [country, warnings] of Object.entries(says)) if (warnings.length) console.log(`READ  Germany on ${country}:\n${warnings.map((w) => `        ${w}`).join("\n")}`);
   for (const p of problems) console.error(`FAIL  ${p}`);
   console.log(`ideas: ${ranked.length} checked, ${problems.length} problems`);
   if (problems.length) process.exitCode = 1;

@@ -1,7 +1,7 @@
 // Checks the topic finder's rules against hand-worked cases. No network.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { anniversary, checkShortlist, eventsWithPlace, type Idea, lookupJump, postingDays, trendTitles } from "./idea-rules";
+import { anniversary, checkShortlist, eventsWithPlace, type Idea, lookupJump, postingDays, type StoryIdea, trendTitles } from "./idea-rules";
 
 test("posting days run from two to six weeks ahead, across the new year", () => {
   const days = postingDays("2026-12-25");
@@ -56,7 +56,7 @@ test("trending searches are read from the feed with their size", () => {
   assert.deepEqual(trendTitles(xml), [{ search: "greenland & denmark", size: "2000+", news: "News" }, { search: "tonga", size: "500+", news: "" }]);
 });
 
-const good: Idea = {
+const good: StoryIdea = {
   title: "Vermont", place: "Vermont, USA", hook: "Vermont was once its own country.", turn: "It gave up independence to join.",
   questions: ["Why did it leave New York?", "Who ran it?", "Did anyone recognise it?", "Why did it join?"],
   now: { why: "250 years", date: "2027-01-15" },
@@ -64,7 +64,7 @@ const good: Idea = {
   sources: [{ claim: "declared 1777", url: "https://en.wikipedia.org/wiki/Vermont_Republic" }, { claim: "joined 1791", url: "https://www.britannica.com/place/Vermont" }],
 };
 const days = postingDays("2026-12-25");
-const problems = (change: Partial<Idea>, earlier: Idea[] = []) => checkShortlist([{ ...good, ...change }], days, earlier).problems;
+const problems = (change: Partial<StoryIdea>, earlier: Idea[] = []) => checkShortlist([{ ...good, ...change }], days, earlier).problems;
 
 test("a sound idea passes; two different sites score 1 and three score 2", () => {
   const { problems, ranked } = checkShortlist([good], days, []);

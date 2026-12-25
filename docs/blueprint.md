@@ -31,8 +31,8 @@ ideas -> you pick -> script -> script check -> you approve -> voice + map -> sce
 
 | Step | Do this | You get |
 | --- | --- | --- |
-| 1. Find | `npm run ideas` | `ideas/<date>/found.json`: raw candidates |
-| 2. Shortlist | write `ideas/<date>/shortlist.json`, then `npm run ideas -- check` | about 8 ideas, scored and ranked |
+| 1. Find | `npm run ideas` | `ideas/<date>/found.json`: raw candidates for stories, places in season, offbeat places, trips and tips |
+| 2. Shortlist | write `ideas/<date>/shortlist.json`, then `npm run ideas -- check` | 8 to 10 ideas, at least one of each kind, scored and ranked |
 | 3. Pick | set `decision` to `picked`, `later` or `no` | the same idea is not offered twice |
 | 4. Script | write `topics/<slug>/story.ts`, then `npm run script <slug>` | the script by scene, each viewer question beside its answer, and anything missing |
 | 5. Voice | `npm run voice <slug>` | `public/<slug>/voice.mp3` and `topics/<slug>/voice.json` (the time of every letter, matched to the pauses heard in the recording) |
@@ -213,7 +213,7 @@ Footage is never uploaded: all picture analysis runs on this Mac.
 
 | To change | Go to | Then run |
 | --- | --- | --- |
-| How ideas are found or scored | `scripts/ideas.ts`, `scripts/idea-rules.ts` | `npm run ideas-test` |
+| How ideas are found or scored | `scripts/ideas.ts`, `scripts/travel.ts` and their rules in `scripts/idea-rules.ts`, `scripts/travel-rules.ts` | `npm run ideas-test` |
 | Voice timing, sound, the scene kit, the script check or the map | `src/story/`, `scripts/script-rules.ts`, `scripts/mix-rules.ts` | `npm run story-test` |
 | What a carousel may contain, or its checks | `src/carousel/`, `scripts/carousel-rules.ts`, `scripts/photo-rules.ts` | `npm run carousel-test` |
 | A title, transition or colour look | `src/schema.ts`, then `src/Reel.tsx` or `src/Media.tsx` | `npm run regress -- compare` |

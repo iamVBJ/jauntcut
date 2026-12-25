@@ -32,7 +32,7 @@
     "photos": "node --env-file-if-exists=.env --import tsx scripts/photos.ts",
     "carousel-test": "tsx --test scripts/carousel_test.ts scripts/photo_test.ts",
     "ideas": "tsx scripts/ideas.ts",
-    "ideas-test": "tsx --test scripts/ideas_test.ts",
+    "ideas-test": "tsx --test scripts/ideas_test.ts scripts/travel_test.ts",
     "post-topic": "bash scripts/post-topic.sh",
     "postinstall": "tsx scripts/topics.ts"
   },

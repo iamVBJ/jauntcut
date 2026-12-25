@@ -102,22 +102,46 @@ Once a reel is posted: `npm run post-topic <slug>` moves its topic, raw footage,
 review, delivered files, earlier versions, QA sheets and regression frames to
 `posted/<slug>/` (nothing is deleted); it no longer renders or regresses.
 
-## Finding story topics
+## Finding topics
 
 ```bash
-npm run ideas                 # candidates for posts 2 to 6 weeks ahead -> ideas/<date>/found.json
+npm run ideas                 # candidates for the next weeks -> ideas/<date>/found.json
 npm run ideas -- check        # checks and ranks ideas/<date>/shortlist.json
 ```
 
-The first command collects anniversaries that have a place on the map, places being looked
-up far more than usual on Wikipedia, and trending Google searches that are places. It needs
-no key. Wikipedia limits how fast it can be asked, so a first run takes a few minutes; it
-exits 1 and lists anything it could not read, and running it again asks only for that.
+One list holds five kinds of idea:
 
-You write the shortlist from what it found: a hook, the turn at the end, at least four
-questions viewers will ask, a reason to post now and sources (the `Idea` type in `scripts/idea-rules.ts`). Each idea scores 0 to 2 for
-surprise, map, now, fresh and sources; a 0 on any of them fails the check. Set `decision`
-to `picked`, `later` or `no`; ideas picked or turned down are refused in later weeks.
+| Kind | Where candidates come from |
+| --- | --- |
+| `story` | anniversaries with a place on the map, 2 to 6 weeks ahead; places looked up far more than usual on Wikipedia; trending Google searches that are places |
+| `seasonal` | Wikivoyage's featured places for the next three months, judged on NASA's 25-year climate averages; yearly festivals on Wikidata |
+| `offbeat` | Wikivoyage's lesser-known picks, judged the same way |
+| `trip` | Wikivoyage's routes up to 800 km across, judged at the middle of their stops |
+| `tip` | what people type into Google, and two weeks of news on visas and new flights: leads only |
+
+A month is good when it averages 15 to 28 °C with under 90 mm of rain. That misses snow and
+northern lights, which come from the festivals instead.
+
+It needs no key. Each site is asked once a second at most, so a first run takes a few minutes; it
+exits 1 and lists anything it could not read, and running it again asks only for that. Google's
+suggestions and news feed are not official services, and may stop working.
+
+You write the shortlist from what it found (the `Idea` type in `scripts/idea-rules.ts`): a hook, at
+least four questions viewers will ask, a reason to post now and sources. A story also has its turn
+at the end; the other kinds say what they give the viewer, and whether they are a carousel or a
+reel. The check also wants:
+
+- **a score of 1 or 2** for surprise, map (stories) or useful (the rest), now and fresh, and sources
+  from two sites. A 0 on any of them fails;
+- **when to go**, for places in season and trips: at least one of the next three months;
+- **travel advice** from the UK and Germany, taking the stricter: a country either advises against is
+  refused. Where part of it has a warning, `safe` says why this place is outside it, and the check
+  prints what Germany says about it. No warning is not proof: search the place itself for news too;
+- **an official page read in the last 14 days**, for every tip and every visa rule, and whose
+  passport the rule is for. Whether the page really is the official one is for you to judge;
+- **one idea of each kind** in the list.
+
+Set `decision` to `picked`, `later` or `no`; ideas picked or turned down are refused in later weeks.
 
 ## Carousels
 
