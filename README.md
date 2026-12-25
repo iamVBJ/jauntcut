@@ -5,7 +5,7 @@ Make travel posts that look hand-made, not templated. Three kinds:
 | | Starts from | You get | Guide |
 | --- | --- | --- | --- |
 | **Footage reel** | your photos, clips and a song | a beat-cut vertical video, 1080x1920, 60 fps | this page |
-| **Story** | an idea about a real place | a narrated video with a moving map | [below](#stories), and [docs/blueprint.md](docs/blueprint.md) |
+| **Story** | an idea about a real place | a narrated video with maps, drawings and real photos | [below](#stories), and [docs/blueprint.md](docs/blueprint.md) |
 | **Carousel** | a trip or a set of tips | 2 to 10 still slides with sourced facts | [docs/carousels.md](docs/carousels.md) |
 
 It also [finds topics](#finding-topics) and [posts](#posting) what you approve.
@@ -161,6 +161,7 @@ words, their sources, the questions a viewer will ask) and `scenes.tsx` (the pic
 npm run script <slug>    # is it 75 to 120 s, are 5 questions answered, does every number have a source?
 npm run voice <slug>     # records the narrator; uses ElevenLabs credits, needs ELEVENLABS_API_KEY in .env
 npm run map <slug>       # the coastline it needs
+npm run photos <slug> find "words"   # real photos and old pictures, with their licences
 npm run frames <slug>    # stills, no video
 npm run sound <slug>     # waves, wind and effects under the voice
 npm run studio           # watch it live

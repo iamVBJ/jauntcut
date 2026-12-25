@@ -2,11 +2,13 @@
 // and where words may sit. They have no look of their own: each story passes its own type,
 // colours and lines, so two stories built from them need not resemble each other.
 // `look` takes any style React takes; what a part draws is moved by `share`, from 0 to 1.
-import React from "react";
-import { Easing, useCurrentFrame, useVideoConfig } from "remotion";
+import React, { createContext, useContext } from "react";
+import { Easing, Img, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { HEIGHT, WIDTH } from "../lib";
+import type { Photo as OnFile } from "../photos";
 import { go, sec } from "./motion";
 import { along, axis, type Axis, type CountStyle, countTo, curve, svgPath, type XY } from "./path";
+import { type Look, movePicture } from "./picture";
 import { useSafeWords } from "./safe";
 
 type Line = React.SVGProps<SVGPathElement>;
@@ -15,6 +17,23 @@ type Type = React.CSSProperties;
 export const Svg: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} width={WIDTH} height={HEIGHT} style={{ position: "absolute", inset: 0 }}>{children}</svg>
 );
+
+// ---- photos ----
+// A real photo or an old picture, taken with `npm run photos <slug> take`. It fills its box, the
+// whole frame unless told, and moves from one view to another by `share`: { at: [0.5, 0.3], zoom: 1.2 }
+// keeps the point half-way across and a third down in the middle, a little closer. The story stops
+// if it has no licence on file or is drawn larger than it is.
+export const Photos = createContext<{ slug: string; onFile: Record<string, OnFile> }>({ slug: "", onFile: {} });
+export const Photo: React.FC<{ name: string; from: Look; to?: Look; share?: number; x?: number; y?: number; w?: number; h?: number; look?: Type }> = ({ name, from, to = from, share = 0, x = 0, y = 0, w = WIDTH, h = HEIGHT, look }) => {
+  const { slug, onFile } = useContext(Photos);
+  const file = Object.hasOwn(onFile, name) ? onFile[name] : undefined;
+  if (!file) throw new Error(`no photo "${name}" on file for ${slug}: npm run photos ${slug} take <id> ${name}`);
+  return (
+    <div style={{ position: "absolute", left: x, top: y, width: w, height: h, overflow: "hidden", ...look }}>
+      <Img src={staticFile(`${slug}/photos/${name}.jpg`)} style={{ position: "absolute", maxWidth: "none", ...movePicture([file.width, file.height], [w, h], from, to, share) }} />
+    </div>
+  );
+};
 
 // ---- sentences ----
 // What the narrator says, in a box. It clears before the scene ends unless it is told to stay.
@@ -27,7 +46,7 @@ export const Words: React.FC<{ x?: number; y: number; w: number; look: Type; hal
   const box: Type = { position: "absolute", left: x, top: y, width: w, opacity, textWrap: "balance", ...look };
   return (
     <>
-      {halo && <div style={{ ...box, color: halo, WebkitTextStroke: `${spread}px ${halo}`, strokeLinejoin: "round" }}>{children}</div>}
+      {halo && <div data-halo style={{ ...box, color: halo, WebkitTextStroke: `${spread}px ${halo}`, strokeLinejoin: "round" }}>{children}</div>}
       <div ref={ref} style={box}>{children}</div>
     </>
   );
@@ -40,7 +59,7 @@ type Anchor = "start" | "middle" | "end";
 type TextProps = { at: XY; look: Type; anchor?: Anchor; halo?: string; spread?: number; opacity?: number; loose?: boolean };
 const Text: React.FC<TextProps & { children: string }> = ({ at: [x, y], look, anchor = "start", halo, spread = 14, opacity = 1, loose, children }) => {
   const ref = useSafeWords<SVGTextElement>([Math.round(x), Math.round(y), children], loose);
-  const text = (style: Type, own?: React.Ref<SVGTextElement>) => <text ref={own} x={x} y={y} textAnchor={anchor} dominantBaseline="central" style={style}>{children}</text>;
+  const text = (style: Type, own?: React.Ref<SVGTextElement>) => <text ref={own} data-halo={own ? undefined : true} x={x} y={y} textAnchor={anchor} dominantBaseline="central" style={style}>{children}</text>;
   return (
     <g opacity={opacity}>
       {halo && text({ ...look, fill: halo, stroke: halo, strokeWidth: spread, strokeLinejoin: "round" })}

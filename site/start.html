@@ -8,10 +8,10 @@
   <link rel="canonical" href="https://jauntcut.com/start" />
   <meta name="theme-color" content="#0b080a" />
   <meta property="og:title" content="Get started with Jauntcut" />
-  <meta property="og:description" content="One command installs Jauntcut on a Mac. Then make your first reel in six steps." />
+  <meta property="og:description" content="One command installs Jauntcut on a Mac. Then make your first reel in seven steps." />
   <meta property="og:type" content="article" />
   <meta property="og:url" content="https://jauntcut.com/start" />
-  <meta property="og:image" content="https://jauntcut.com/assets/media/og.jpg?v=2" />
+  <meta property="og:image" content="https://jauntcut.com/assets/media/og.jpg?v=4" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <link rel="icon" href="/favicon.svg?v=8" type="image/svg+xml" />
@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=JetBrains+Mono:wght@400;500&display=swap" />
-  <link rel="stylesheet" href="assets/css/site.css?v=49" />
+  <link rel="stylesheet" href="assets/css/site.css?v=50" />
 </head>
 <body>
 
@@ -31,9 +31,10 @@
         <span class="brand-tag">v0.1</span>
       </a>
       <ul class="nav-links">
-        <li><a href="/#what">What it is</a></li>
-        <li><a href="/#how">How</a></li>
-        <li><a href="/#scene">Effects</a></li>
+        <li><a href="/#what">What it makes</a></li>
+        <li><a href="/#how">How it works</a></li>
+        <li><a href="/#makes">Examples</a></li>
+        <li><a href="/effects">Reel effects</a></li>
         <li class="keep"><a class="gh" href="https://github.com/iamVBJ/jauntcut" aria-label="Jauntcut on GitHub"><svg class="gh-ico" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a></li>
         <li class="keep nav-install"><a class="btn btn-rec" href="/start">Install</a></li>
       </ul>
@@ -44,9 +45,10 @@
     <div class="wrap narrow">
       <span class="chip"><span class="dot"></span>Install guide</span>
       <h1>Install Jauntcut, <span class="it">make your first reel.</span></h1>
-      <p>Jauntcut runs from Terminal today: you put footage in a folder, describe the edit in a
-      small file, and render. Installing takes a few minutes, longer on a Mac that doesn't have
-      Apple's developer tools yet. A Mac app that needs no Terminal is next on the
+      <p>Jauntcut runs from Terminal: you describe a post in small code files and run commands. This guide
+      installs it and makes a reel, which needs only one file.
+      <a href="#more">Narrated videos and carousels</a> have their own guides. Installing takes a few minutes, longer on a
+      Mac that doesn't have Apple's developer tools yet. A Mac app that needs no Terminal is next on the
       <a href="./#road-title">roadmap</a>.</p>
 
       <ul class="toc">
@@ -54,7 +56,7 @@
         <li><a href="#install">Install</a></li>
         <li><a href="#first-reel">Your first reel</a></li>
         <li><a href="#rules">What a reel must pass</a></li>
-        <li><a href="#more">Stories and carousels</a></li>
+        <li><a href="#more">Narrated videos and carousels</a></li>
         <li><a href="#commands">Commands</a></li>
         <li><a href="#update">Update or remove</a></li>
         <li><a href="#trouble">Troubleshooting</a></li>
@@ -152,10 +154,10 @@ npm run new night-market</code></pre>
         </table>
       </div>
 
-      <h2 id="more">Stories and carousels</h2>
+      <h2 id="more">Narrated videos and carousels</h2>
       <p>Neither needs footage. Each has its own guide, with every step and rule.</p>
       <ul>
-        <li><strong>Narrated stories.</strong> You write the script and the scenes; Jauntcut checks the script, records the voice and times the movement to it. The voice needs an ElevenLabs account: put its key in a file called <code>.env</code>, and check that your plan allows how you will use the recording. The script's words are sent to ElevenLabs. <a href="https://github.com/iamVBJ/jauntcut/blob/main/docs/blueprint.md">Read the story guide</a>.</li>
+        <li><strong>Narrated videos</strong> (called stories in the commands and guides). You write the script and the scenes; Jauntcut checks the script, records the voice and times the movement to it. The voice needs an ElevenLabs account: put its key in a file called <code>.env</code>, and check that your plan allows how you will use the recording. The script's words are sent to ElevenLabs. <a href="https://github.com/iamVBJ/jauntcut/blob/main/docs/blueprint.md">Read the story guide</a>.</li>
         <li><strong>Carousels.</strong> Itineraries and tips as still slides, exported with a caption, picture descriptions and a list of sources. No account needed. <a href="https://github.com/iamVBJ/jauntcut/blob/main/docs/carousels.md">Read the carousel guide</a>.</li>
         <li><strong>Posting.</strong> Sends an approved post to YouTube or Instagram at a set time, through your own accounts. It is new and has not been tried on a live account yet. <a href="https://github.com/iamVBJ/jauntcut/blob/main/docs/posting.md">Read the posting guide</a>.</li>
       </ul>
@@ -208,6 +210,7 @@ npm run new night-market</code></pre>
       <span class="big">Jauntcut</span>
       <nav aria-label="Footer">
         <a href="/">Home</a>
+        <a href="/effects">Reel effects</a>
         <a href="https://github.com/iamVBJ/jauntcut">Source on GitHub</a>
         <a href="https://github.com/iamVBJ/jauntcut/issues">Report an issue</a>
         <a href="https://vaibhav.cc/">Built by Vaibhav Jadhav</a>
@@ -215,6 +218,6 @@ npm run new night-market</code></pre>
     </div>
   </footer>
 
-  <script src="assets/js/site.js?v=21" defer></script>
+  <script src="assets/js/site.js?v=22" defer></script>
 </body>
 </html>

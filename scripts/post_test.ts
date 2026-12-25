@@ -149,11 +149,12 @@ test("a video is measured from the file itself", () => {
   assert.equal(videoFacts(late).faststart, false);
 });
 
-const story = async (change: { post?: string; story?: string; voice?: Date; scenes?: Date } = {}) => {
+const story = async (change: { post?: string; story?: string; voice?: Date; scenes?: Date; photos?: string; photosAt?: Date } = {}) => {
   const root = mkdtempSync(join(tmpdir(), "post-"));
   put(root, "topics/tide/story.ts", `export const story = ${change.story ?? `{ slug: "tide", title: "The wave" }`};`);
   put(root, "topics/tide/scenes.tsx", "", change.scenes);
   put(root, "public/tide/voice.mp3", "voice", change.voice);
+  if (change.photos) put(root, "topics/tide/photos.json", change.photos, change.photosAt);
   put(root, "topics/tide/post.ts", postFile(change.post ?? `to: ["places", "channel"], caption: "A wave.", youtube: { title: "The wave", category: "education" }, paidVoiceSince: "2026-12-19"`), later);
   put(root, "out/instagram/tide.mp4", execFileSync("cat", [flat]), later);
   return gather("tide", root, now);
@@ -183,6 +184,20 @@ test("borrowed music has to be credited in the caption", async () => {
   const says = (caption: string) => story({ story: withMusic, post: `to: ["places"], caption: ${JSON.stringify(caption)}, paidVoiceSince: "2026-12-19"` });
   assert.match((await says("A wave.")).problems.join(), /credit "Plaint"/);
   assert.deepEqual((await says("A wave.\nMusic: Plaint by Kevin MacLeod, CC BY 4.0, https://x.org/p")).problems, []);
+});
+
+test("every photo in a story has to be credited in the caption, one of your own does not", async () => {
+  const harbour = { id: "commons-7", title: "Harbour", by: "Ann", from: "Wikimedia Commons", page: "https://c.example/7", licence: "CC BY 4.0", licenceUrl: "https://l.example/by", width: 4000, height: 3000, people: false };
+  const says = (caption: string, photos: object = { harbour }) => story({ photos: JSON.stringify(photos), post: `to: ["places"], caption: ${JSON.stringify(caption)}, paidVoiceSince: "2026-12-19"` });
+  const { problems } = await says("A wave.");
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /credit.*"Harbour" by Ann, CC BY 4\.0/);
+  assert.deepEqual((await says('A wave.\n"Harbour" by Ann, CC BY 4.0 (https://l.example/by), cropped. https://c.example/7')).problems, []);
+  assert.deepEqual((await says("A wave.", { harbour: { ...harbour, from: "own", title: "", by: "", page: "", licence: "own", licenceUrl: "" } })).problems, []);
+});
+
+test("a story video older than its photos is refused", async () => {
+  assert.match((await story({ photos: "{}", photosAt: new Date("2026-12-22T10:00:00Z") })).problems.join(), /photos\.json changed after/);
 });
 
 test("a reel whose song is added in the app can't be sent from here", async () => {

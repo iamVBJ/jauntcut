@@ -37,12 +37,13 @@ ideas -> you pick -> script -> script check -> you approve -> voice + map -> sce
 | 4. Script | write `topics/<slug>/story.ts`, then `npm run script <slug>` | the script by scene, each viewer question beside its answer, and anything missing |
 | 5. Voice | `npm run voice <slug>` | `public/<slug>/voice.mp3` and `topics/<slug>/voice.json` (the time of every letter, matched to the pauses heard in the recording) |
 | 6. Map | `npm run map <slug>` | `topics/<slug>/map.json`: the coastline this story needs |
-| 7. Scenes | write `topics/<slug>/scenes.tsx` | one scene for each line, or for several lines that share it |
-| 8. Look | `npm run frames <slug>`, or `strip` to judge movement | stills in `out/stories/<slug>/` |
-| 9. Sound | add `sound` to `story.ts`, then `npm run sound <slug>` | the sounds of the place, effects and any music mixed under the voice, and `out/stories/<slug>/sound.m4a` to listen to |
-| 10. Watch | `npm run studio` | live preview with sound, no file made |
-| 11. Render | `npm run render <slug>` | master, upload copy and the final checks |
-| 12. Post | write `post.ts`, `npm run post <slug>`, approve, then `send <code>` | it goes out at its time: [posting.md](posting.md) |
+| 7. Photos | `npm run photos <slug> find "words"`, then `take <id> <name>` | real photos and old pictures with their licences, if the story wants them: [below](#real-photos-and-old-pictures) |
+| 8. Scenes | write `topics/<slug>/scenes.tsx` | one scene for each line, or for several lines that share it |
+| 9. Look | `npm run frames <slug>`, or `strip` to judge movement | stills in `out/stories/<slug>/` |
+| 10. Sound | add `sound` to `story.ts`, then `npm run sound <slug>` | the sounds of the place, effects and any music mixed under the voice, and `out/stories/<slug>/sound.m4a` to listen to |
+| 11. Watch | `npm run studio` | live preview with sound, no file made |
+| 12. Render | `npm run render <slug>` | master, upload copy and the final checks |
+| 13. Post | write `post.ts`, `npm run post <slug>`, approve, then `send <code>` | it goes out at its time: [posting.md](posting.md) |
 
 Worth knowing:
 
@@ -71,6 +72,7 @@ no look: you pass the type, colours and lines, so two stories built from them ca
 
 | Part | Draws | Moved by |
 | --- | --- | --- |
+| `<Photo>` | a real photo or an old picture, moving slowly from one view to another | `share` |
 | `<Words>`, `<Say>` | a sentence, phrase by phrase as it is spoken | `cue("...")` |
 | `<Route>` | a journey through places, with a traveller at its head | `share`, 0 to 1 |
 | `<Timeline>` | years on a line in any direction; each mark appears as it is reached | `now`, a year |
@@ -80,6 +82,39 @@ no look: you pass the type, colours and lines, so two stories built from them ca
 `share={between(f, cue("it took"), cue("to cross"))}` ties a part to the words, from
 `src/story/motion.ts`. For places on a map, pass them through `view(camera)` first. `loose` turns
 the word checks off for a label the camera carries out of view.
+
+### Real photos and old pictures
+
+A map explains where. A photo shows that the place is real, and an old print or chart shows how it was
+seen then. Use a map only where it explains something.
+
+```
+npm run photos <slug> near 39.65,141.97          taken within 1.5 km of that latitude,longitude
+npm run photos <slug> category "Jōdogahama"      a category on Wikimedia Commons
+npm run photos <slug> find "words"               search Commons, and Pexels if there is a key
+npm run photos <slug> take <id> <name>           download the one you picked
+```
+
+Searching downloads nothing: it fills `out/stories/<slug>/photos.html`. Where photos may come from, and
+why, is in [carousels.md](carousels.md#real-photos). In a scene:
+
+```tsx
+<Photo name="bay" from={{ at: [0.5, 0.4] }} to={{ at: [0.6, 0.4], zoom: 1.2 }} share={f / lines[0].frames} />
+```
+
+`at` is the point of the photo kept in the middle, each way from 0 to 1. `zoom` 1 just fills the frame. Give
+`x`, `y`, `w` and `h` to put it in a smaller box.
+
+- **A picture that is not the thing itself says so on screen.** A print from the 1830s is not a photo of
+  1700, and a dead forest in Alaska is not the one in Washington. Nothing can check this for you:
+  `frames` lists each photo beside its line, for you to judge.
+- **The drawing stops** at a picture with no licence on file, or one drawn larger than it is. That holds for
+  the stills, the live preview and the render.
+- **Words over a photo have to be readable.** `frames` measures them in each still and again just before
+  they clear. A `halo`, a darker photo through `look`, or a quieter part of it are the ways out. In between,
+  and over drawings, it does not measure.
+- **Every photo on file is credited.** `frames` writes `out/stories/<slug>/credits.txt`. Those lines go under
+  the post word for word, or `npm run post` refuses it.
 
 ### Sound
 
@@ -164,7 +199,8 @@ derive -> layout -> check -> qa --pre -> render -> upload copy -> qa --post
 | Story timing | `src/story/timing.ts` | when each line and phrase is spoken, and which lines share a scene |
 | Script rules | `scripts/script-rules.ts` | what a script needs before its voice is recorded |
 | Sound | `scripts/sound.ts`, `mix-rules.ts`, `effects.ts`, `audio.ts` | makes and mixes the sounds under the voice, and measures them |
-| Scene kit | `src/story/kit.tsx`, `motion.ts`, `path.ts` | routes, timelines, counters, labels and words |
+| Scene kit | `src/story/kit.tsx`, `motion.ts`, `path.ts`, `picture.ts` | photos, routes, timelines, counters, labels and words |
+| Photos | `src/photos.ts`, `src/measure.ts` | the licence and credit of each photo, and what the page really drew |
 | Word checks | `src/story/safe.ts` | stops words that leave the safe area or sit on other words |
 | Map maths | `src/story/geo.ts` | places to pixels, camera moves, coastlines |
 | Carousels | `src/carousel/`, `scripts/carousel.ts`, `carousel-rules.ts` | checks the facts, days and slides of a carousel, draws and exports it |
@@ -226,6 +262,7 @@ Raw footage is never uploaded: all picture analysis runs on this Mac.
 | --- | --- | --- |
 | How ideas are found or scored | `scripts/ideas.ts`, `scripts/travel.ts` and their rules in `scripts/idea-rules.ts`, `scripts/travel-rules.ts` | `npm run ideas-test` |
 | Voice timing, sound, the scene kit, the script check or the map | `src/story/`, `scripts/script-rules.ts`, `scripts/mix-rules.ts` | `npm run story-test` |
+| Photos: where from, which licences, credits | `scripts/photos.ts`, `scripts/photo-rules.ts`, `src/photos.ts` | `npm run story-test` and `npm run carousel-test` |
 | What a carousel may contain, or its checks | `src/carousel/`, `scripts/carousel-rules.ts`, `scripts/photo-rules.ts` | `npm run carousel-test` |
 | Posting, accounts or their checks | `scripts/post-*.ts`, `scripts/youtube.ts`, `poster/` | `npm run posting-test`, and `npm run poster-live-test` for `poster/` |
 | A title, transition or colour look | `src/schema.ts`, then `src/Reel.tsx` or `src/Media.tsx` | `npm run regress -- compare` |

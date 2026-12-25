@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import type { Carousel } from "../src/carousel/schema";
 import type { Story } from "../src/story/schema";
 import { borrowed } from "../src/story/sound";
+import { creditLine, type Photo } from "../src/photos";
 import { checkCarousel } from "./carousel-rules";
 import { jpegProblems } from "./jpeg";
 import type { Media, Post, Ready, VideoFacts } from "./post-rules";
@@ -85,9 +86,14 @@ export const gather = async (slug: string, root: string, now: Date): Promise<{ r
   if (kind === "story") {
     const { story } = (await load("story.ts")) as { story: Story };
     const voice = resolve(root, "public", slug, "voice.mp3");
-    newer(file, [...["story.ts", "scenes.tsx", "voice.json", "sound.json", "map.json"].map((f) => join(topic, f)), voice]);
+    newer(file, [...["story.ts", "scenes.tsx", "voice.json", "sound.json", "map.json", "photos.json"].map((f) => join(topic, f)), voice]);
     for (const b of story.sound ? borrowed(story.sound) : [])
       if (![b.title, b.by, b.licence, b.url].every((w) => caption.includes(w))) problems.push(`the caption has to credit "${b.title}" by ${b.by}, ${b.licence}, ${b.url}`);
+    const photos = has("photos.json") ? (JSON.parse(readFileSync(join(topic, "photos.json"), "utf8")) as Record<string, Photo>) : {};
+    for (const p of Object.values(photos)) {
+      const credit = creditLine(p);
+      if (credit && !caption.includes(credit)) problems.push(`the caption has to credit a photo, word for word: ${credit}`);
+    }
     const since = post.paidVoiceSince;
     if (!since || !/^\d{4}-\d\d-\d\d$/.test(since)) problems.push("the free voice plan allows no commercial use: give paidVoiceSince, the day the paid plan started");
     else if (since > dayOf(now)) problems.push(`paidVoiceSince ${since} has not come yet`);

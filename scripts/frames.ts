@@ -3,16 +3,23 @@
 //   npm run frames <slug> 3 5      only these lines
 //   npm run frames <slug> strip    small stills three times a second, to judge the movement
 //   npm run frames <slug> strip 5  the same, for one line
-// A line whose words leave the safe area is reported, the rest are still drawn, and it exits 1.
-// Writes out/stories/<slug>/<n>.png at full size, or strip-<n>.jpg.
+// A line whose words leave the safe area is reported, the rest are still drawn, and it exits 1. So is
+// one whose words can't be read over a photo; words over a drawing are not measured.
+// Writes out/stories/<slug>/<n>.png at full size, or strip-<n>.jpg, and
+// credits.txt with the credit of every photo, to go under the post.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openBrowser, renderFrames, renderStill, selectComposition } from "@remotion/renderer";
-import { lineStarts, storyFrames } from "../src/story/StoryReel";
+import type { DrawnText } from "../src/carousel/words";
+import { HEIGHT, WIDTH } from "../src/lib";
+import { creditLine } from "../src/photos";
+import { sec } from "../src/story/motion";
+import { lineStarts, REPORT, storyFrames } from "../src/story/StoryReel";
 import { stories } from "../src/topics.generated";
 import { makeBundle } from "./bundle";
+import { hardToRead, pixelsOf } from "./over-photo";
 
 (async () => {
   const [slug, ...rest] = process.argv.slice(2);
@@ -37,6 +44,39 @@ import { makeBundle } from "./bundle";
     console.error(e);
     process.exit(1);
   });
+  type Seen = { f: number; texts: DrawnText[]; photos: string[] };
+  const still = async (frame: number, output: string, inputProps: { bare?: boolean; report?: boolean }): Promise<Seen | undefined> => {
+    let seen: Seen | undefined;
+    await renderStill({
+      composition: { ...composition, props: { ...composition.props, ...inputProps } }, serveUrl, output, frame, puppeteerInstance: browser, inputProps,
+      onBrowserLog: ({ text }) => {
+        if (text.startsWith(REPORT)) seen = JSON.parse(text.slice(REPORT.length)) as Seen;
+      },
+    });
+    if (inputProps.report && seen?.f !== frame) throw new Error("the page did not say what it drew");
+    return seen;
+  };
+  const shown = new Map<string, number[]>(); // photo: the lines it is seen in
+  // The words of a line over its photos, in the still and just before they clear.
+  const overPhotos = async (first: Seen, last: number) => {
+    const tmp = mkdtempSync(join(tmpdir(), "over-"));
+    try {
+      const end = last > first.f ? (await still(last, join(tmp, "end.png"), { report: true }))! : first, hard = new Set<string>();
+      for (const at of end === first ? [first] : [first, end]) {
+        if (!at.photos.length) continue;
+        await still(at.f, join(tmp, "bare.png"), { bare: true });
+        // Words still fading in are judged at the end, when they are there.
+        const texts = at.texts.map((t) => {
+          const later = at === end ? undefined : end.texts.find((u) => u.text === t.text);
+          return { ...t, inks: t.inks?.filter((ink, i) => !((later?.inks?.[i]?.colour[3] ?? 0) > ink.colour[3] + 0.01)) };
+        });
+        for (const h of hardToRead(texts, pixelsOf(join(tmp, "bare.png"), WIDTH, HEIGHT))) hard.add(h);
+      }
+      return [...hard];
+    } finally {
+      rmSync(tmp, { recursive: true });
+    }
+  };
   const draw = async (n: number) => {
     const next = starts[n] ?? storyFrames(t.voice.lines);
     if (strip) {
@@ -53,8 +93,10 @@ import { makeBundle } from "./bundle";
       return;
     }
     const frame = Math.round(starts[n - 1] + (next - starts[n - 1]) * 0.8); // late enough that the scene has settled
-    await renderStill({ composition, serveUrl, output: join(dir, `${n}.png`), frame, puppeteerInstance: browser });
-    console.log(`${n}. ${(frame / 60).toFixed(1)}s  ${t.story.lines[n - 1].caption}`);
+    const seen = (await still(frame, join(dir, `${n}.png`), { report: true }))!;
+    console.log(`${n}. ${(frame / 60).toFixed(1)}s  ${t.story.lines[n - 1].caption}${seen.photos.map((p) => `\n     photo ${p}: "${t.photos![p].title}"${t.photos![p].people ? ", shows people who can be recognised" : ""}`).join("")}`);
+    for (const p of seen.photos) shown.set(p, [...(shown.get(p) ?? []), n]);
+    if (seen.photos.length) for (const h of await overPhotos(seen, next - 1 - sec(0.25))) failed.push(`${n}. ${h}`);
   };
   for (const n of lines) {
     try {
@@ -67,6 +109,13 @@ import { makeBundle } from "./bundle";
     }
   }
   await browser.close({ silent: true });
+  const onFile = Object.entries(t.photos ?? {});
+  if (onFile.length) {
+    writeFileSync(join(dir, "credits.txt"), onFile.flatMap(([, p]) => creditLine(p) ?? []).map((c) => `${c}\n`).join(""));
+    console.log(`credits for the post: ${join(dir, "credits.txt")}\nDoes each photo really show what its line says? Only a person can tell.`);
+    const unseen = onFile.filter(([name]) => !shown.has(name)).map(([name]) => name);
+    if (!strip && !only.length && unseen.length) console.log(`on file but in none of these stills: ${unseen.join(", ")}. If the story does not use one, take it out of topics/${slug}/photos.json, or it is credited all the same`);
+  }
   for (const f of failed) console.error(`FAIL ${f}`);
   process.exit(failed.length ? 1 : 0); // a stopped drawing may leave something open that would wait for ever
 })().catch((e) => {

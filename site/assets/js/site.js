@@ -1,7 +1,7 @@
 // Jauntcut site. No dependencies.
 // - nav turns solid after the hero starts scrolling
 // - headings split into words that rise in; [data-reveal] blocks fade up
-// - the hero reel drives the timeline: playhead, active shot, timecode, beat counter,
+// - the reel in "Inside a reel" drives the timeline: playhead, active shot, timecode, beat counter,
 //   pulse and audio meters, all at the song's 128 BPM
 // - pinned layer scenes separate in 3D as you scroll through them
 // - vision readings cycle; reels play on tap; render log, terminal
@@ -88,12 +88,12 @@
       if (v === reel) {
         new IntersectionObserver(function (es) {
           es.forEach(function (e) { if (e.isIntersecting) play(v); else v.pause(); });
-        }, { threshold: 0.02 }).observe(v.closest('.hero'));
+        }, { threshold: 0.02 }).observe(v.closest('#edit'));
       } else vio.observe(v);
     });
   }
 
-  // ---------- The timeline, driven by the hero reel ----------
+  // ---------- The timeline, driven by the reel above it ----------
   var head = $('#playhead'), tl = $('.timeline');
   var segs = $$('#track .seg');
   var files = $$('.bin .file');
@@ -313,16 +313,6 @@
     window.addEventListener('resize', function () { track.scrollLeft = at * track.clientWidth; });
     show();
   });
-
-  // ---------- Spotlight cards ----------
-  if (!calm) {
-    $$('.card').forEach(function (c) {
-      c.addEventListener('pointermove', function (e) {
-        var r = c.getBoundingClientRect();
-        c.style.setProperty('--mx', (e.clientX - r.left) + 'px'); c.style.setProperty('--my', (e.clientY - r.top) + 'px');
-      });
-    });
-  }
 
   // ---------- Footer wordmark: the neon fill follows the cursor; touch screens fill it once in view ----------
   var mark = $('.footer .big');

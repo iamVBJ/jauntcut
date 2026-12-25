@@ -1,11 +1,13 @@
-// Finds real photos for a carousel, and takes the ones you pick with their licence and credit.
+// Finds real photos for a story or a carousel, and takes the ones you pick with their licence and credit.
 //   npm run photos <slug> near ["Galle Fort"]       taken at that stop, or at every stop
+//   npm run photos <slug> near 39.65,141.97         taken near a latitude,longitude
 //   npm run photos <slug> category "Stilt fishing"  a category on Wikimedia Commons
 //   npm run photos <slug> find "words"              Commons, and Pexels with PEXELS_API_KEY in .env
-//   npm run photos <slug> take <id> <name>          downloads one; draw it with <Photo name="...">
+//   npm run photos <slug> take <id> <name>          downloads one; draw it with <Photo name="...">, from
+//                                                   src/story/kit.tsx or src/carousel/Photo.tsx
 //   npm run photos <slug> own <file> <name>         one of your own
-// Searching saves no photo. It adds to a page of all that was found, out/carousels/<slug>/photos.html,
-// to open in a browser that is online.
+// Searching saves no photo. It adds to a page of all that was found, photos.html in out/stories/<slug>/
+// or out/carousels/<slug>/, to open in a browser that is online.
 // Why Unsplash and Pixabay are left out: docs/carousels.md.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -14,9 +16,9 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Carousel } from "../src/carousel/schema";
 import { pinsOf } from "../src/carousel/words";
-import { type Found, fromCommons, fromPexels, type Photo } from "./photo-rules";
+import { type Found, fromCommons, fromPexels, type Photo, placeOf } from "./photo-rules";
 
-const LONGEST = 2700; // px kept: twice a slide, room to move in close
+const LONGEST = { carousel: 2700, story: 4000 }; // px kept: a wide photo has to fill a slide or a tall frame, with room to move in
 const HEAVIEST = 40_000_000; // bytes
 const NEAR = 1500; // m
 const EACH = 30; // photos a search
@@ -41,6 +43,7 @@ const ask = async (url: string, headers: Record<string, string> = {}): Promise<o
 };
 const commons = async (how: Record<string, string>) =>
   fromCommons(await ask(`https://commons.wikimedia.org/w/api.php?${new URLSearchParams({ action: "query", format: "json", prop: "imageinfo", iiprop: "url|size|mime|extmetadata", iiurlwidth: "640", ...how })}`));
+const nearby = ([lon, lat]: [lon: number, lat: number]) => commons({ generator: "geosearch", ggsnamespace: "6", ggslimit: "50", ggscoord: `${lat}|${lon}`, ggsradius: String(NEAR) });
 const pexels = async (words: string, key: string) => fromPexels(await ask(`https://api.pexels.com/v1/search?${new URLSearchParams({ query: words, per_page: String(EACH) })}`, { Authorization: key }));
 
 const html = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -51,8 +54,10 @@ ${searches.map(({ title, found }) => `<h2>${html(title)}</h2><section>${found.ma
 
 (async () => {
   const [slug, mode, ...rest] = process.argv.slice(2);
-  const usage = 'usage: npm run photos <slug> near ["stop"] | category "name" | find "words" | take <id> <name> | own <file> <name>';
-  if (!slug || !/^[a-z0-9-]+$/.test(slug) || !existsSync(join("topics", slug, "carousel.ts"))) throw new Error(`${usage}\n(topics/<slug>/carousel.ts has to exist)`);
+  const usage = 'usage: npm run photos <slug> near ["stop" or latitude,longitude] | category "name" | find "words" | take <id> <name> | own <file> <name>';
+  const has = (file: string) => existsSync(join("topics", slug, file));
+  if (!slug || !/^[a-z0-9-]+$/.test(slug) || !(has("carousel.ts") || has("story.ts"))) throw new Error(`${usage}\n(topics/<slug>/story.ts or carousel.ts has to exist)`);
+  const kind = has("story.ts") ? "story" : "carousel", longest = LONGEST[kind];
   const seenFile = join(".cache", "photos", `${slug}.json`), creditFile = join("topics", slug, "photos.json");
   const read = <T,>(file: string, none: T) => (existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as T) : none);
 
@@ -60,7 +65,7 @@ ${searches.map(({ title, found }) => `<h2>${html(title)}</h2><section>${found.ma
     const [what, name] = rest;
     if (!what || !name || !/^[a-z0-9-]+$/.test(name)) throw new Error(`${usage}\n(a name is small letters, numbers and dashes)`);
     const onFile = read<Record<string, Photo>>(creditFile, {});
-    if (onFile[name]) throw new Error(`${name} is already a photo of this carousel (${onFile[name].id}): pick another name`);
+    if (onFile[name]) throw new Error(`${name} is already a photo of this ${kind} (${onFile[name].id}): pick another name`);
     const picked = mode === "take" ? Object.values(read<Record<string, Found[]>>(seenFile, {})).flat().find((p) => p.id === what) : undefined;
     if (mode === "take" && !picked) throw new Error(`no ${what} in the searches made so far for ${slug}`);
     if (mode === "own" && !existsSync(what)) throw new Error(`no file ${what}`);
@@ -91,7 +96,7 @@ ${searches.map(({ title, found }) => `<h2>${html(title)}</h2><section>${found.ma
         return [w, h];
       };
       const kept = join(tmp, "kept.jpg");
-      execFileSync("sips", ["-s", "format", "jpeg", "-s", "formatOptions", "92", "--matchTo", SRGB, ...(Math.max(...sizeOf(from)) > LONGEST ? ["-Z", String(LONGEST)] : []), from, "--out", kept], { stdio: "ignore" });
+      execFileSync("sips", ["-s", "format", "jpeg", "-s", "formatOptions", "92", "--matchTo", SRGB, ...(Math.max(...sizeOf(from)) > longest ? ["-Z", String(longest)] : []), from, "--out", kept], { stdio: "ignore" });
       const [width, height] = sizeOf(kept);
       const dir = join("public", slug, "photos");
       mkdirSync(dir, { recursive: true });
@@ -118,11 +123,16 @@ ${searches.map(({ title, found }) => `<h2>${html(title)}</h2><section>${found.ma
     }
   };
   if (mode === "near") {
-    const { carousel } = (await import(pathToFileURL(resolve("topics", slug, "carousel.ts")).href)) as { carousel: Carousel };
-    const all = new Map(carousel.slides.flatMap(pinsOf).map((p) => [p.name, p.at]));
-    const stops = rest[0] ? [...all].filter(([name]) => name === rest[0]) : [...all];
-    if (!stops.length) throw new Error(`no stop ${rest[0] ?? ""}; there are: ${[...all.keys()].join(", ") || "none"}`);
-    for (const [name, [lon, lat]] of stops) await look(`Near ${name}`, () => commons({ generator: "geosearch", ggsnamespace: "6", ggslimit: "50", ggscoord: `${lat}|${lon}`, ggsradius: String(NEAR) }));
+    const place = placeOf(rest[0] ?? "");
+    if (!place && !has("carousel.ts")) throw new Error("a story has no stops: give a place as latitude,longitude, as in: near 39.65,141.97");
+    if (place) await look(`Near ${rest[0]}`, () => nearby(place));
+    else {
+      const { carousel } = (await import(pathToFileURL(resolve("topics", slug, "carousel.ts")).href)) as { carousel: Carousel };
+      const all = new Map(carousel.slides.flatMap(pinsOf).map((p) => [p.name, p.at]));
+      const stops = rest[0] ? [...all].filter(([name]) => name === rest[0]) : [...all];
+      if (!stops.length) throw new Error(`no stop ${rest[0] ?? ""}; there are: ${[...all.keys()].join(", ") || "none"}`);
+      for (const [name, at] of stops) await look(`Near ${name}`, () => nearby(at));
+    }
   } else if (mode === "category" && rest[0]) {
     await look(`Category ${rest[0]}`, () => commons({ generator: "categorymembers", gcmtitle: `Category:${rest[0]}`, gcmtype: "file", gcmlimit: "50" }));
   } else if (mode === "find" && rest[0]) {
@@ -137,8 +147,8 @@ ${searches.map(({ title, found }) => `<h2>${html(title)}</h2><section>${found.ma
   const seen: Record<string, Found[]> = Object.fromEntries(searches.map((s) => [s.title, s.found]));
   for (const [title, found] of Object.entries(read<Record<string, Found[]>>(seenFile, {}))) seen[title] ??= found; // the newest first
   writeFileSync(seenFile, JSON.stringify(seen));
-  const page = join("out", "carousels", slug, "photos.html");
-  mkdirSync(join("out", "carousels", slug), { recursive: true });
+  const dir = join("out", kind === "story" ? "stories" : "carousels", slug), page = join(dir, "photos.html");
+  mkdirSync(dir, { recursive: true });
   writeFileSync(page, sheet(slug, Object.entries(seen).map(([title, found]) => ({ title, found }))));
   console.log(`photos: ${searches.reduce((n, s) => n + s.found.length, 0)} found, ${new Set(Object.values(seen).flat().map((p) => p.id)).size} to look at in ${page}`);
   for (const f of failed) console.error(`FAIL  ${f}`);

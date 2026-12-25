@@ -9,21 +9,13 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { openBrowser, renderStill, selectComposition } from "@remotion/renderer";
 import { type Carousel, HEIGHT, WIDTH } from "../src/carousel/schema";
-import { type Drawn, type DrawnText, REPORT } from "../src/carousel/words";
+import { type Drawn, REPORT } from "../src/carousel/words";
 import { outsideFonts } from "../src/fonts";
 import { makeBundle } from "./bundle";
 import { checkCarousel, slideProblems } from "./carousel-rules";
 import { jpegProblems } from "./jpeg";
-import { creditLine, lostPart, type Photo, photoProblems, readable, type RGB } from "./photo-rules";
-
-type Edges = DrawnText["boxes"][number];
-// The colours of a slide drawn without its letters, where a line of them stands.
-const behind = (pixels: Buffer, { left, top, right, bottom }: Edges): RGB[] => {
-  const found: RGB[] = [], rise = (bottom - top) * 0.2; // empty space above and below the letters
-  for (let y = Math.max(0, Math.round(top + rise)); y < Math.min(HEIGHT, bottom - rise); y += 3)
-    for (let x = Math.max(0, Math.round(left)); x < Math.min(WIDTH, right); x += 3) found.push([...pixels.subarray((y * WIDTH + x) * 3, (y * WIDTH + x) * 3 + 3)] as RGB);
-  return found;
-};
+import { hardToRead, pixelsOf } from "./over-photo";
+import { creditLine, type Photo, photoProblems } from "./photo-rules";
 
 (async () => {
   const [slug, mode = "export"] = process.argv.slice(2);
@@ -91,20 +83,7 @@ const behind = (pixels: Buffer, { left, top, right, bottom }: Edges): RGB[] => {
         // Drawn once more without its letters, to see what is behind them.
         const under = join(tmp, `${n}-bare.png`);
         await renderStill({ composition: bare, serveUrl, output: under, frame: n - 1, puppeteerInstance: browser, imageFormat: "png", inputProps: { bare: true }, logLevel: "error" });
-        const pixels = execFileSync("ffmpeg", ["-v", "error", "-i", under, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { maxBuffer: WIDTH * HEIGHT * 4 });
-        if (pixels.length !== WIDTH * HEIGHT * 3) throw new Error(`slide ${n} without its letters is the wrong size`);
-        for (const t of measured.texts) {
-          if (t.hidden || t.loose) continue;
-          for (const { colour: [r, g, b, solid], size, boxes } of t.inks ?? []) {
-            // A letter is about half as wide as it is tall.
-            const letters = boxes.flatMap((box) => {
-              const count = Math.max(1, Math.round((box.right - box.left) / (size / 2))), wide = (box.right - box.left) / count;
-              return Array.from({ length: count }, (_, i) => behind(pixels, { ...box, left: box.left + i * wide, right: box.left + (i + 1) * wide }));
-            });
-            const hard = readable([r, g, b], letters.flat(), size, solid) ?? lostPart([r, g, b], letters, size, solid);
-            if (hard) problems.push(`slide ${n}: "${t.text.trim()}" ${hard}`);
-          }
-        }
+        for (const hard of hardToRead(measured.texts, pixelsOf(under, WIDTH, HEIGHT))) problems.push(`slide ${n}: ${hard}`);
       }
       for (const t of measured?.texts ?? []) {
         if (t.loose) loose.push(`slide ${n}: ${t.text.trim()}`);

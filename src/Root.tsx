@@ -11,7 +11,7 @@ import { FPS, HEIGHT, WIDTH, totalFrames } from "./lib";
 
 // One composition per folder in topics/. Add topics with `npm run new <slug>`.
 // One fixed component per story, so it is not remade on every render.
-const storyReels = stories.map((t) => ({ ...t, Reel: () => <StoryReel topic={t} /> }));
+const storyReels = stories.map((t) => ({ ...t, Reel: ({ bare, report }: { bare?: boolean; report?: boolean }) => <StoryReel topic={t} bare={bare} report={report} /> }));
 // One composition per carousel, a frame a slide. Named apart, as a place may have a video too.
 const decks = carousels.map((t) => ({ ...t, Deck: ({ bare }: { bare?: boolean }) => <Deck topic={t} bare={bare} /> }));
 
@@ -19,7 +19,7 @@ export const RemotionRoot: React.FC = () => (
   <>
   <Folder name="Stories">
     {storyReels.map((t) => (
-      <Composition key={t.story.slug} id={t.story.slug} component={t.Reel} fps={FPS} width={WIDTH} height={HEIGHT} durationInFrames={storyFrames(t.voice.lines)} />
+      <Composition key={t.story.slug} id={t.story.slug} component={t.Reel} fps={FPS} width={WIDTH} height={HEIGHT} durationInFrames={storyFrames(t.voice.lines)} defaultProps={{ bare: false, report: false }} />
     ))}
   </Folder>
   <Folder name="Carousels">

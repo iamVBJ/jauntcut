@@ -100,7 +100,8 @@ For your own accounts Meta asks for no review of the app.
 - **A carousel whose facts will be too old on the day it goes out.** Its sources are checked for that day.
 - **A story voice recorded before the paid plan began.** ElevenLabs' free plan allows no commercial use.
 - **A story not labelled as computer-made on Instagram,** because its voice is.
-- **Borrowed music or sounds with no credit in the caption.**
+- **Borrowed music, sounds or a story's photos with no credit in the caption.** Copy the photo lines from
+  `out/stories/<slug>/credits.txt`.
 - **What a service would turn down:** too long, too large, wrong shape, too many hashtags.
 - **A reel whose song is added in Instagram.** That can only be done by hand in the app.
 - **A time without its zone, less than 20 minutes away, or more than 90 days.**
