@@ -195,6 +195,15 @@ Reels and stories go to Instagram and YouTube Shorts, carousels to Instagram, ea
 `topics/<slug>/post.ts`, with the laptop off if need be. Setting up the accounts, and what is
 refused: [docs/posting.md](docs/posting.md)
 
+## From an assistant app
+
+```bash
+npm run mcp -- setup                # prints what to paste into the app's MCP settings
+```
+
+An app that speaks MCP can then write the files, run the checks and look at the stills for you. It
+asks before it spends voice credits or renders, and it can't send a post: [docs/mcp.md](docs/mcp.md)
+
 ## Trending / Instagram audio
 
 You add the real sound in Instagram; the reel is cut to a guide copy of it.

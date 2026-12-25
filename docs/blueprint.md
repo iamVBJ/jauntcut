@@ -213,6 +213,7 @@ derive -> layout -> check -> qa --pre -> render -> upload copy -> qa --post
 | Accounts | `scripts/accounts.ts`, `account-file.ts` | which accounts there are, and their keys |
 | YouTube | `scripts/youtube.ts` | signs in, uploads with a publishing time, cancels |
 | Instagram | `scripts/instagram.ts`, `poster/` | hands posts to a small service in your Cloudflare account, which posts them on time |
+| Assistant apps | `scripts/mcp.ts`, `mcp-files.ts`, `mcp-jobs.ts` | lets an app use the commands above, within limits: [mcp.md](mcp.md) |
 | Website | `site/`, `wrangler.jsonc` | jauntcut.com, separate from the tool |
 
 ## Where files live
@@ -265,6 +266,7 @@ Raw footage is never uploaded: all picture analysis runs on this Mac.
 | Photos: where from, which licences, credits | `scripts/photos.ts`, `scripts/photo-rules.ts`, `src/photos.ts` | `npm run story-test` and `npm run carousel-test` |
 | What a carousel may contain, or its checks | `src/carousel/`, `scripts/carousel-rules.ts`, `scripts/photo-rules.ts` | `npm run carousel-test` |
 | Posting, accounts or their checks | `scripts/post-*.ts`, `scripts/youtube.ts`, `poster/` | `npm run posting-test`, and `npm run poster-live-test` for `poster/` |
+| What an assistant app may do | `scripts/mcp*.ts` | `npm run mcp-test` |
 | A title, transition or colour look | `src/schema.ts`, then `src/Reel.tsx` or `src/Media.tsx` | `npm run regress -- compare` |
 | Speed, ramps or slow motion | `src/lib.ts` | `npm run timing-test` |
 | A quality rule | `scripts/check.ts`, `scripts/qa.py`, `src/config.ts` | `npm run gates-test` |

@@ -38,10 +38,13 @@
     "accounts": "node --env-file-if-exists=.env --import tsx scripts/accounts.ts",
     "posting-test": "tsx --test scripts/post_test.ts scripts/youtube_test.ts scripts/poster_test.ts scripts/accounts_test.ts scripts/post_command_test.ts",
     "poster-live-test": "tsx --test scripts/poster_live_test.ts",
+    "mcp": "tsx scripts/mcp.ts",
+    "mcp-test": "tsx --test scripts/mcp_test.ts",
     "post-topic": "bash scripts/post-topic.sh",
     "postinstall": "tsx scripts/topics.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
     "@remotion/cli": "4.0.534",
     "@remotion/google-fonts": "4.0.534",
     "@remotion/media-utils": "4.0.534",
@@ -53,6 +56,7 @@
     "zod": "4.5.4"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
     "@types/react": "19.3.0",
     "tsx": "4.23.15",
     "typescript": "7.0.2"

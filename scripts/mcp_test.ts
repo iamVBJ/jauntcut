@@ -1,0 +1,282 @@
+// Drives the real server over stdin and stdout, as an app does. The commands it runs are stand-ins
+// that write down what they were asked, so nothing is paid for, rendered or posted.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { after, test } from "node:test";
+import { type CallToolResult, Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+
+const repo = resolve(__dirname, ".."), tsx = join(repo, "node_modules/tsx/dist/cli.mjs");
+type Answer = { action: "accept"; content: { yes: boolean } } | { action: "decline" | "cancel" };
+
+// What each command is swapped for. `long` starts a helper in a process group of its own, as render.sh does.
+const STAND_IN = `
+const { appendFileSync, existsSync, mkdirSync, copyFileSync, writeFileSync } = require("node:fs");
+const { spawn } = require("node:child_process");
+const [name, slug, ...rest] = process.argv.slice(2);
+appendFileSync("calls.log", JSON.stringify([name, slug, ...rest].filter((x) => x !== undefined)) + "\\n");
+if (name === "script") {
+  if (slug === "unready") { console.error("FAIL  2 viewer questions answered, needs 5"); process.exit(1); }
+  console.log("90 spoken words, about 40 s, 6 scenes, about 512 voice credits");
+}
+if (name === "carousel" && slug === "wrong") { console.log("carousel check: 1 problems"); console.error("FAIL  no source for \\"40 minutes\\""); process.exit(1); }
+if (name === "carousel" && rest[0] !== "check" && slug !== "undrawn") { mkdirSync("out/carousels/" + slug, { recursive: true }); copyFileSync("red.jpg", "out/carousels/" + slug + "/look.jpg"); writeFileSync("out/carousels/" + slug + "/1.jpg", String(Date.now())); }
+if (name === "photos" && rest[1] === "found") {
+  const photo = (n) => ({ id: "commons-" + n, title: "Tower", by: "Ana", licence: "CC BY 4.0", people: true, page: "https://example.org/" + n });
+  mkdirSync(".cache/photos", { recursive: true });
+  writeFileSync(".cache/photos/coast.json", JSON.stringify({ 'Commons, "found"': [photo(7)], 'Commons, "earlier"': [photo(8)] }));
+  console.log('Commons, "found": 1 usable');
+}
+if (name === "render" && slug === "long") {
+  const helper = spawn("sleep", ["60"], { detached: true, stdio: "ignore" });
+  writeFileSync("helper.pid", String(helper.pid));
+  console.log("rendering");
+  setTimeout(() => {}, 60000);
+}
+if (name === "render" && slug === "slow") setTimeout(() => console.log("rendered"), 2500);
+`;
+const COMMANDS = ["new", "media", "review", "check", "peek", "script", "voice", "map", "frames", "sound", "carousel", "photos", "ideas", "render", "post", "posts", "accounts", "typecheck"];
+
+const open: Client[] = [], roots: string[] = [];
+after(async () => {
+  for (const c of open) await c.close();
+  for (const r of roots) rmSync(r, { recursive: true, force: true });
+});
+
+const setup = async (o: { answer?: Answer | (() => Answer); modern?: boolean } = {}) => {
+  const root = mkdtempSync(join(tmpdir(), "mcp-"));
+  roots.push(root);
+  writeFileSync(join(root, "stand-in.js"), STAND_IN);
+  writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: Object.fromEntries(COMMANDS.map((c) => [c, `node stand-in.js ${c}`])) }));
+  writeFileSync(join(root, "start.ts"), `import { serve } from ${JSON.stringify(join(repo, "scripts/mcp"))};\nserve(${JSON.stringify(root)}, 1200);\n`);
+  writeFileSync(join(root, ".env"), "ELEVENLABS_API_KEY=not-for-anyone\n");
+  writeFileSync(join(root, "accounts.json"), "{}");
+  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=red:s=2400x1200", "-frames:v", "1", "-update", "1", join(root, "red.jpg")]);
+  const topic = (slug: string, files: Record<string, string>) => {
+    mkdirSync(join(root, "topics", slug), { recursive: true });
+    for (const [f, body] of Object.entries(files)) writeFileSync(join(root, "topics", slug, f), body);
+  };
+  topic("tide", { "story.ts": "export const story = 1;\n" });
+  topic("coast", { "carousel.ts": "export const carousel = 1;\n" });
+  const asked: string[] = [];
+  const client = new Client({ name: "test", version: "1" }, { capabilities: o.answer ? { elicitation: { form: {} } } : {}, versionNegotiation: { mode: o.modern ? { pin: "2026-07-28" } : "legacy" } });
+  if (o.answer) client.setRequestHandler("elicitation/create", async (r) => {
+    asked.push(r.params.message);
+    return typeof o.answer === "function" ? o.answer() : o.answer!;
+  });
+  const transport = new StdioClientTransport({ command: process.execPath, args: [tsx, join(root, "start.ts")], cwd: root, stderr: "pipe" });
+  await client.connect(transport);
+  open.push(client);
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const r = (await client.callTool({ name, arguments: args })) as CallToolResult;
+    return { failed: r.isError === true, said: r.content.map((c) => (c.type === "text" ? c.text : `<${c.type}>`)).join("\n"), images: r.content.filter((c) => c.type === "image") };
+  };
+  const calls = () => (existsSync(join(root, "calls.log")) ? readFileSync(join(root, "calls.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]) : []);
+  return { root, topic, client, call, calls, asked, file: (...p: string[]) => readFileSync(join(root, ...p), "utf8") };
+};
+const alive = (pid: number) => {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+};
+const until = async (what: () => boolean, ms = 8000) => {
+  for (const t = Date.now(); Date.now() - t < ms; await new Promise((ok) => setTimeout(ok, 50))) if (what()) return true;
+  return what();
+};
+
+test("starts the way an app starts it: from the printed settings, another folder, and hardly any PATH", async () => {
+  const { mcpServers: { jauntcut: s } } = JSON.parse(execFileSync(process.execPath, [tsx, join(repo, "scripts/mcp.ts"), "setup"], { encoding: "utf8", cwd: repo }));
+  const client = new Client({ name: "test", version: "1" });
+  await client.connect(new StdioClientTransport({ command: s.command, args: s.args, cwd: tmpdir(), env: { PATH: "/usr/bin:/bin", HOME: process.env.HOME! }, stderr: "pipe" }));
+  open.push(client);
+  const { tools } = await client.listTools();
+  assert.ok(tools.length > 15, `${tools.length} tools`);
+  assert.match(client.getInstructions() ?? "", /You can't send a post/);
+  for (const name of (tools.find((t) => t.name === "read_guide")!.inputSchema.properties!.name as { enum: string[] }).enum) {
+    const r = (await client.callTool({ name: "read_guide", arguments: { name } })) as CallToolResult;
+    assert.ok(!r.isError && r.content.length, `guide ${name}: ${JSON.stringify(r.content).slice(0, 200)}`);
+  }
+  // A real command, which needs npm, found without the PATH of a Terminal.
+  const r = (await client.callTool({ name: "check", arguments: { slug: "no-such-topic" } })) as CallToolResult;
+  assert.equal(r.isError, true);
+  const types = (await client.callTool({ name: "check_types", arguments: {} }, { timeout: 120_000 })) as CallToolResult;
+  assert.ok(!types.isError, JSON.stringify(types.content));
+});
+
+test("no tool can send a post, cancel one or touch the accounts", async () => {
+  const { client, call, calls } = await setup({ answer: { action: "accept", content: { yes: true } } });
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.map((t) => t.name).filter((n) => /send|cancel|account|publish/.test(n)), []);
+  await call("prepare_post", { slug: "coast", what: "send", code: "abcd" });
+  assert.deepEqual(calls(), [["post", "coast"]]);
+  for (const slug of ["coast send abcd", "coast;send", "--send", ""]) assert.ok((await call("prepare_post", { slug })).failed, slug);
+  assert.deepEqual(calls(), [["post", "coast"]]);
+});
+
+test("a tool that runs a topic's files never says it is harmless", async () => {
+  const { client } = await setup();
+  const { tools } = await client.listTools();
+  const harmless = tools.filter((t) => t.annotations?.readOnlyHint !== false || t.annotations.destructiveHint !== true || t.annotations.openWorldHint !== true).map((t) => t.name).sort();
+  // None of these loads a topic's code. A new tool has to be looked at before it joins them.
+  assert.deepEqual(harmless, ["check_types", "edit_topic_file", "find_ideas", "job", "list_posts", "list_topics", "look_at_clip", "new_reel", "read_guide", "read_topic_file", "stop_job", "write_topic_file"]);
+});
+
+test("only a topic's own files can be read or written", async () => {
+  const { root, call, file } = await setup();
+  const before = readdirSync(root, { recursive: true }).sort();
+  for (const [slug, f] of [["..", "accounts.json"], ["../..", "story.ts"], ["tide/..", "story.ts"], ["_template", "reel.ts"], ["/etc", "story.ts"], ["tide", "../../.env"], ["tide", ".env"], ["tide", "package.json"], ["tide", "voice.json"]]) {
+    assert.ok((await call("read_topic_file", { slug, file: f })).failed, `read ${slug} ${f}`);
+    assert.ok((await call("write_topic_file", { slug, file: f, content: "x" })).failed, `write ${slug} ${f}`);
+  }
+  assert.ok((await call("write_topic_file", { slug: "tide", file: "photos.json", content: "{}" })).failed);
+  assert.deepEqual(readdirSync(root, { recursive: true }).sort(), before);
+  assert.equal(file(".env"), "ELEVENLABS_API_KEY=not-for-anyone\n");
+});
+
+test("a file is never replaced unread, and the old one is kept", async () => {
+  const { root, call, file } = await setup();
+  assert.ok(!(await call("write_topic_file", { slug: "fresh", file: "carousel.ts", content: "one" })).failed);
+  assert.equal(file("topics/fresh/carousel.ts"), "one");
+  assert.match((await call("write_topic_file", { slug: "fresh", file: "carousel.ts", content: "two" })).said, /already there: read it first/);
+  const version = /version (\w+)/.exec((await call("read_topic_file", { slug: "fresh", file: "carousel.ts" })).said)![1];
+  writeFileSync(join(root, "topics/fresh/carousel.ts"), "the person's own change");
+  const late = await call("write_topic_file", { slug: "fresh", file: "carousel.ts", content: "two", version });
+  assert.ok(late.failed);
+  assert.match(late.said, /has changed since/);
+  assert.equal(file("topics/fresh/carousel.ts"), "the person's own change");
+  assert.ok(!(await call("edit_topic_file", { slug: "fresh", file: "carousel.ts", find: "own", replace: "$& $1" })).failed);
+  assert.equal(file("topics/fresh/carousel.ts"), "the person's $& $1 change");
+  const kept = readdirSync(join(root, ".cache/mcp/fresh"));
+  assert.equal(kept.length, 1);
+  assert.equal(file(".cache/mcp/fresh", kept[0]), "the person's own change");
+  assert.match((await call("edit_topic_file", { slug: "fresh", file: "carousel.ts", find: "e", replace: "" })).said, /times, and has to be there once/);
+});
+
+for (const modern of [false, true]) {
+  const about = modern ? "a 2026 app" : "an older app";
+  test(`${about}: a voice or a render starts only on the person's yes`, async () => {
+    const yes = await setup({ modern, answer: { action: "accept", content: { yes: true } } });
+    assert.ok(!(await yes.call("record_voice", { slug: "tide" })).failed);
+    assert.ok(!(await yes.call("record_voice", { slug: "tide", again: true })).failed);
+    assert.ok(!(await yes.call("render_video", { slug: "tide" })).failed);
+    assert.deepEqual(yes.calls().filter(([c]) => c !== "script"), [["voice", "tide"], ["voice", "tide", "again"], ["render", "tide"]]);
+    assert.equal(yes.asked.length, 3);
+    assert.match(yes.asked[0], /512 ElevenLabs credits/);
+    assert.match(yes.asked[1], /charged even if the words are the same/);
+    for (const answer of [{ action: "accept", content: { yes: false } }, { action: "decline" }, { action: "cancel" }] as Answer[]) {
+      const no = await setup({ modern, answer });
+      for (const tool of ["record_voice", "render_video"]) assert.ok((await no.call(tool, { slug: "tide" })).failed, `${tool} ${JSON.stringify(answer)}`);
+      assert.deepEqual(no.calls().filter(([c]) => c !== "script"), []);
+      assert.equal(no.asked.length, 2);
+    }
+  });
+
+  test(`${about} that can't ask: nothing starts, and the command to run by hand is given`, async () => {
+    const { call, calls } = await setup({ modern });
+    for (const [tool, command] of [["record_voice", "npm run voice tide"], ["render_video", "npm run render tide"]]) {
+      const r = await call(tool, { slug: "tide" });
+      assert.ok(r.failed);
+      assert.ok(r.said.includes(command), r.said);
+    }
+    assert.deepEqual(calls().filter(([c]) => c !== "script"), []);
+  });
+
+  test(`${about}: a yes to one script is not a yes to another`, async () => {
+    let times = 0;
+    const s: Awaited<ReturnType<typeof setup>> = await setup({ modern, answer: () => {
+      if (++times === 1) writeFileSync(join(s.root, "topics/tide/story.ts"), "export const story = 2;\n"); // changed while the question is open
+      return times === 1 ? { action: "accept", content: { yes: true } } : { action: "decline" };
+    } });
+    assert.ok((await s.call("record_voice", { slug: "tide" })).failed);
+    assert.deepEqual(s.calls().filter(([c]) => c === "voice"), []);
+    assert.equal(times, 2);
+  });
+}
+
+test("a script that is not ready is not even asked about", async () => {
+  const s = await setup({ answer: { action: "accept", content: { yes: true } } });
+  s.topic("unready", { "story.ts": "" });
+  const r = await s.call("record_voice", { slug: "unready" });
+  assert.ok(r.failed);
+  assert.match(r.said, /needs 5/);
+  assert.equal(s.asked.length, 0);
+  assert.deepEqual(s.calls(), [["script", "unready"]]);
+});
+
+test("a check that fails is a failure, with its own words", async () => {
+  const s = await setup();
+  s.topic("wrong", { "carousel.ts": "" });
+  const r = await s.call("check", { slug: "wrong" });
+  assert.ok(r.failed);
+  assert.match(r.said, /FAILED \(exit 1\)/);
+  assert.match(r.said, /no source for "40 minutes"/);
+  assert.ok(!(await s.call("check", { slug: "coast" })).failed);
+});
+
+test("words reach a command as they are, never through a shell", async () => {
+  const s = await setup();
+  const what = `a "b" $(touch gone) \`touch gone\` ; touch gone 'c'`;
+  await s.call("find_photos", { slug: "coast", by: "words", what });
+  assert.deepEqual(s.calls(), [["photos", "coast", "find", what]]);
+  assert.ok(!existsSync(join(s.root, "gone")));
+});
+
+test("photos that were found are listed with their id, maker and licence", async () => {
+  const s = await setup();
+  const r = await s.call("find_photos", { slug: "coast", by: "words", what: "found" });
+  assert.match(r.said, /1 found\. /);
+  assert.match(r.said, /commons-7 \| Tower \| Ana \| CC BY 4\.0 \| shows people who can be recognised \| https:\/\/example\.org\/7/);
+  assert.ok(!r.said.includes("commons-8"), "from an earlier search");
+});
+
+test("the picture is the new one, made smaller, or said to be missing", async () => {
+  const s = await setup();
+  const r = await s.call("look", { slug: "coast" });
+  assert.equal(r.images.length, 1);
+  const file = join(s.root, "seen.jpg");
+  writeFileSync(file, Buffer.from((r.images[0] as { data: string }).data, "base64"));
+  assert.equal(execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0", file], { encoding: "utf8" }).trim(), "1800,900");
+  s.topic("undrawn", { "carousel.ts": "" });
+  mkdirSync(join(s.root, "out/carousels/undrawn"), { recursive: true });
+  writeFileSync(join(s.root, "out/carousels/undrawn/look.jpg"), readFileSync(join(s.root, "red.jpg")));
+  await new Promise((ok) => setTimeout(ok, 20));
+  const old = await s.call("look", { slug: "undrawn" });
+  assert.equal(old.images.length, 0);
+  assert.match(old.said, /was not made this time/);
+});
+
+test("an export keeps the one before it", async () => {
+  const s = await setup();
+  await s.call("export_carousel", { slug: "coast" });
+  const first = s.file("out/carousels/coast/1.jpg");
+  const r = await s.call("export_carousel", { slug: "coast" });
+  assert.notEqual(s.file("out/carousels/coast/1.jpg"), first);
+  assert.equal(s.file(/The export before is in (\S+)/.exec(r.said)![1], "1.jpg"), first);
+});
+
+test("a long command goes on, is asked about again, and keeps others waiting", async () => {
+  const s = await setup({ answer: { action: "accept", content: { yes: true } } });
+  s.topic("slow", { "story.ts": "" });
+  const first = await s.call("render_video", { slug: "slow" });
+  assert.match(first.said, /Job 1 is still going/);
+  assert.match((await s.call("check", { slug: "coast" })).said, /still busy with job 1/);
+  assert.match((await s.call("write_topic_file", { slug: "slow", file: "scenes.tsx", content: "x" })).said, /is using slow/);
+  let last = await s.call("job", { id: 1 });
+  for (let i = 0; i < 5 && /still going/.test(last.said); i++) last = await s.call("job", { id: 1 });
+  assert.match(last.said, /Job 1 went well[\s\S]*rendered/);
+  assert.ok(!(await s.call("check", { slug: "coast" })).failed);
+});
+
+test("stopping a render, or closing the app, ends everything it started", async () => {
+  for (const how of ["stop", "close"]) {
+    const s = await setup({ answer: { action: "accept", content: { yes: true } } });
+    s.topic("long", { "story.ts": "" });
+    assert.match((await s.call("render_video", { slug: "long" })).said, /still going/);
+    const helper = Number(s.file("helper.pid"));
+    assert.ok(alive(helper));
+    if (how === "stop") assert.match((await s.call("stop_job")).said, /Job 1 stopped/);
+    else await s.client.close();
+    assert.ok(await until(() => !alive(helper)), `${how}: the helper is still running`);
+  }
+});
