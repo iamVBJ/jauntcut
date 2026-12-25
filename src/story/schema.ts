@@ -1,6 +1,11 @@
 import type { Box } from "./geo";
 import type { StoryLine } from "./timing";
 
+// What a viewer will ask, and the words of the script that answer it. One left open says why.
+export type Question = { ask: string; answer: string } | { ask: string; leftOpen: string };
+// `backs`: the words of the script a source stands behind. Without it, a source for the picture.
+export type Source = { claim: string; url: string; backs?: string[] };
+
 // A narrated story: the words, who says them, and where every claim comes from.
 export type Story = {
   slug: string;
@@ -8,5 +13,6 @@ export type Story = {
   voice: { id: string; name: string };
   map: Box; // the part of the world the story needs, with room to spare
   lines: StoryLine[];
-  sources: { claim: string; url: string }[];
+  questions?: Question[]; // the script check needs them; stories recorded before it have none
+  sources: Source[];
 };

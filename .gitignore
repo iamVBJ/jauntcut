@@ -17,6 +17,7 @@ src/topics.generated.ts
 topics/*
 !topics/_template
 places.json
+ideas
 inbox
 music
 *.mp4

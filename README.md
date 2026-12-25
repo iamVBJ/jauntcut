@@ -3,7 +3,8 @@
 Turn raw phone footage into beat-cut travel reels (1080x1920, 60 fps) that look
 hand-edited, not templated.
 
-Website and install guide: [jauntcut.com](https://jauntcut.com)
+Website and install guide: [jauntcut.com](https://jauntcut.com)  
+How the whole tool fits together: [docs/blueprint.md](docs/blueprint.md)
 
 - **Edits are code.** Each reel is one `reel.ts` file: clips, lengths in beats, speed,
   transitions, grade and title style. A Zod schema validates it before anything renders.
@@ -100,6 +101,23 @@ npm run render night-market   # checks, then renders out/night-market.mp4
 Once a reel is posted: `npm run post-topic <slug>` moves its topic, raw footage, media,
 review, delivered files, earlier versions, QA sheets and regression frames to
 `posted/<slug>/` (nothing is deleted); it no longer renders or regresses.
+
+## Finding story topics
+
+```bash
+npm run ideas                 # candidates for posts 2 to 6 weeks ahead -> ideas/<date>/found.json
+npm run ideas -- check        # checks and ranks ideas/<date>/shortlist.json
+```
+
+The first command collects anniversaries that have a place on the map, places being looked
+up far more than usual on Wikipedia, and trending Google searches that are places. It needs
+no key. Wikipedia limits how fast it can be asked, so a first run takes a few minutes; it
+exits 1 and lists anything it could not read, and running it again asks only for that.
+
+You write the shortlist from what it found: a hook, the turn at the end, at least four
+questions viewers will ask, a reason to post now and sources (the `Idea` type in `scripts/idea-rules.ts`). Each idea scores 0 to 2 for
+surprise, map, now, fresh and sources; a 0 on any of them fails the check. Set `decision`
+to `picked`, `later` or `no`; ideas picked or turned down are refused in later weeks.
 
 ## Trending / Instagram audio
 

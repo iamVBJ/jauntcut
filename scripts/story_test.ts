@@ -2,7 +2,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Camera, cameraBetween, cameraTransform, clipRing, landFor, kmBetween, unwrap, view } from "../src/story/geo";
-import { lineTimes, phraseTime, spokenText } from "../src/story/timing";
+import type { Story } from "../src/story/schema";
+import { cueTime, lineTimes, matchSound, sceneLines, spokenText } from "../src/story/timing";
+import { checkScript } from "./script-rules";
 
 // One character every 0.1 s, so expected times can be read off by counting.
 const align = (text: string) => ({
@@ -34,6 +36,33 @@ test("timings that belong to another script are refused, not guessed", () => {
   assert.throws(() => lineTimes([{ caption: "New line." }], align("Old line.")), /different script/);
 });
 
+test("a phrase starts when its sound starts, not when the letter timings say", () => {
+  // "Ab. Cde, fg." at 0.1 s a letter: "Cde" is listed at 0.4 s and "fg" at 0.9 s.
+  const a = matchSound(align("Ab. Cde, fg."), [[0.2, 0.3], [0.75, 0.8]]);
+  near(a.character_start_times_seconds[0], 0); // the first letter has nothing to match
+  near(a.character_start_times_seconds[4], 0.3);
+  near(a.character_start_times_seconds[9], 0.8);
+  assert.equal(a.characters.join(""), "Ab. Cde, fg.");
+  const t = a.character_start_times_seconds;
+  assert.ok(t.every((x, i) => !i || x >= t[i - 1]), "time never runs backwards");
+  assert.ok(a.character_end_times_seconds.every((x, i) => x >= t[i]), "no letter ends before it starts");
+});
+
+test("a pause too far from any phrase is left alone", () => {
+  const before = align("Ab. Cde, fg.");
+  assert.deepEqual(matchSound(before, [[2.5, 2.9]]), before);
+});
+
+test("a delivery tag between two phrases does not hide where the sound starts", () => {
+  const a = matchSound(align("Ab. [warm] Cde."), [[0.8, 0.9]]);
+  near(a.character_start_times_seconds[11], 0.9);
+});
+
+test("the last word ends where its sound ends", () => {
+  const a = matchSound(align("Ab. Cde."), [[0.2, 0.3], [0.65, 1]]);
+  near(a.character_end_times_seconds[7], 0.65);
+});
+
 test("a view puts its centre in the middle of the frame, north up and east right", () => {
   const v = view({ lon: 50, lat: 0, pxPerDeg: 20 });
   const [x, y] = v([50, 0]);
@@ -62,19 +91,37 @@ test("an island on the date line stays one small island, not a line round the wo
   assert.deepEqual(clipRing(unwrap(fiji), [22, -32, 88, 44]), []);
 });
 
-test("a phrase is timed from the voice, inside its own line", () => {
-  const lines = [{ caption: "Go on." }, { caption: "Go in 1861.", say: "[low] Go in sixty." }];
-  const a = align("Go on. [low] Go in sixty.");
-  near(phraseTime(lines, a, 0, "on"), 0.3);
-  near(phraseTime(lines, a, 1, "Go"), 1.3); // the second line's own "Go", not the first line's
-  near(phraseTime(lines, a, 1, "sixty"), 1.9);
+test("a line that stays plays in the scene of the line before it", () => {
+  const line = (caption: string, stay?: true) => ({ caption, stay });
+  assert.deepEqual(sceneLines([line("a"), line("b"), line("c", true), line("d", true), line("e")]), [[0], [1, 2, 3], [4]]);
+  assert.deepEqual(sceneLines([line("a"), line("b")]), [[0], [1]]);
 });
 
-test("a phrase that is missing, or said twice in a line, is refused", () => {
-  const lines = [{ caption: "One got it. One did not." }];
-  const a = align("One got it. One did not.");
-  assert.throws(() => phraseTime(lines, a, 0, "two"), /not in line 1/);
-  assert.throws(() => phraseTime(lines, a, 0, "One"), /twice/);
+test("a first line has no scene to stay in", () => {
+  assert.throws(() => sceneLines([{ caption: "a", stay: true }]), /first line/);
+});
+
+test("a phrase is timed from the voice, inside its own scene", () => {
+  const lines = [{ caption: "Go on." }, { caption: "Go in 1861.", say: "[low] Go in sixty." }];
+  const a = align("Go on. [low] Go in sixty.");
+  near(cueTime(lines, a, [0], "on"), 0.3);
+  near(cueTime(lines, a, [1], "Go"), 1.3); // the second line's own "Go", not the first line's
+  near(cueTime(lines, a, [1], "sixty"), 1.9);
+});
+
+test("a scene of several lines finds a phrase in any of them", () => {
+  const lines = [{ caption: "Ab." }, { caption: "Cde." }, { caption: "Fg hi." }];
+  const a = align("Ab. Cde. Fg hi.");
+  near(cueTime(lines, a, [1, 2], "Cde"), 0.4);
+  near(cueTime(lines, a, [1, 2], "hi"), 1.2);
+});
+
+test("a phrase that is missing from a scene, or said twice in it, is refused", () => {
+  const lines = [{ caption: "One got it. One did not." }, { caption: "Two." }, { caption: "Two more." }];
+  const a = align("One got it. One did not. Two. Two more.");
+  assert.throws(() => cueTime(lines, a, [0], "Two"), /not in line 1/);
+  assert.throws(() => cueTime(lines, a, [0], "One"), /twice/);
+  assert.throws(() => cueTime(lines, a, [1, 2], "Two"), /twice/);
 });
 
 test("a camera move starts and ends exactly on its two views, and zooms about one fixed point", () => {
@@ -114,4 +161,77 @@ test("only land near the frame is drawn, and never more than half a pixel off", 
   const line = drawn[0].map(v);
   const worst = Math.max(...near0.map(v).map((p) => Math.min(...line.map((a, i) => toLine(p, a, line[(i + 1) % line.length])))));
   assert.ok(worst <= 0.5, `${worst} px off`);
+});
+
+// ---- the script check ----
+const filler = (words: number) => Array(words).fill("word").join(" ");
+const script = (change: Partial<Story> = {}): Story => ({
+  slug: "x", title: "X", voice: { id: "v", name: "V" }, map: [0, 0, 1, 1],
+  lines: [{ caption: "A short hook." }, { caption: "The sea fell in 1700." }, { caption: `Because of a, b, c and d. ${filler(200)}.` }],
+  questions: [{ ask: "When?", answer: "in 1700" }, ...["a", "b", "c", "d"].map((x) => ({ ask: `Why ${x}?`, answer: { a: "of a", b: "b,", c: "c and", d: "and d" }[x]! }))],
+  sources: [{ claim: "the year", url: "https://example.org", backs: ["in 1700"] }],
+  ...change,
+});
+const wrong = (change: Partial<Story>) => checkScript(script(change)).problems;
+
+test("a script that explains itself passes", () => assert.deepEqual(wrong({}), []));
+
+test("a script with no viewer questions, or only a few, is refused", () => {
+  assert.match(wrong({ questions: undefined })[0], /0 viewer questions answered, needs 5/);
+  assert.match(wrong({ questions: script().questions!.slice(0, 3) })[0], /3 viewer questions answered, needs 5/);
+});
+
+test("an answer has to be words the script really says", () => {
+  const questions = [...script().questions!, { ask: "Again?", answer: "every 500 years" }];
+  assert.deepEqual(wrong({ questions }), ['"Again?" points to "every 500 years", which the script does not say']);
+});
+
+test("two questions cannot lean on the same words", () => {
+  const questions = [...script().questions!, { ask: "Which year?", answer: "in 1700" }];
+  assert.match(wrong({ questions })[0], /same words/);
+});
+
+test("a question left open needs a reason, is listed, and does not count as answered", () => {
+  const left = { ask: "Again?", leftOpen: "nobody can say when" };
+  const all = checkScript(script({ questions: [...script().questions!, left] }));
+  assert.deepEqual(all.problems, []);
+  assert.deepEqual(all.open, [left]);
+  assert.match(wrong({ questions: [...script().questions!.slice(1), left] })[0], /4 viewer questions/);
+  assert.match(wrong({ questions: [...script().questions!, { ask: "Again?", leftOpen: " " }] })[0], /no answer and no reason/);
+});
+
+test("a line with a number needs a source; other lines without one are listed", () => {
+  const { problems } = checkScript(script({ sources: [] }));
+  assert.deepEqual(problems, ['line 2 gives a number without a source: "The sea fell in 1700."']);
+  assert.deepEqual(checkScript(script()).unsourced, [1, 3]);
+});
+
+test("a number written as a word is a number too", () => {
+  const lines = [...script().lines, { caption: "About ten hours passed." }];
+  assert.match(wrong({ lines })[0], /line 4 gives a number/);
+});
+
+test("a source has to back words the script really says", () => {
+  const sources = [...script().sources, { claim: "gone", url: "https://example.org", backs: ["cut line"] }];
+  assert.deepEqual(wrong({ sources }), ['a source backs "cut line", which the script does not say']);
+});
+
+test("a script too short to explain, or too long to hold, is refused with its length", () => {
+  const long = (n: number) => wrong({ lines: [...script().lines, { caption: filler(n) }] });
+  const [a, b, c] = script().lines;
+  assert.match(wrong({ lines: [a, b, { caption: "Because of a, b, c and d." }] })[0], /about \d+ s, needs 75 to 120/);
+  assert.match(long(200)[0], /about \d+ s, needs 75 to 120/);
+  assert.deepEqual(long(10), []);
+  assert.ok(c);
+});
+
+test("a first line too long to say in about four seconds is refused", () => {
+  const [, ...rest] = script().lines;
+  assert.match(wrong({ lines: [{ caption: filler(13) }, ...rest] })[0], /first line is 13 words/);
+});
+
+test("length is counted from what the voice says, without its delivery tags", () => {
+  const lines = script().lines;
+  const said = checkScript(script({ lines: [{ caption: "A short hook.", say: "[warm and low] A very short hook." }, ...lines.slice(1)] }));
+  assert.equal(said.words, checkScript(script()).words + 1);
 });

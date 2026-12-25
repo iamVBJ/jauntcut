@@ -4,7 +4,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { FPS, HEIGHT, WIDTH } from "../src/lib";
-import { sceneStarts, storyFrames } from "../src/story/StoryReel";
+import { lineStarts, storyFrames } from "../src/story/StoryReel";
+import { sceneLines } from "../src/story/timing";
 import { stories } from "../src/topics.generated";
 
 const slug = process.argv[2];
@@ -38,7 +39,7 @@ const likeness = (a: number[], b: number[], lag: number) => {
 
 const frames = storyFrames(t.voice.lines);
 const voice = envelope(join("public", slug, "voice.mp3"));
-const starts = sceneStarts(t.voice.lines);
+const starts = sceneLines(t.story.lines).map(([first]) => lineStarts(t.voice.lines)[first]);
 for (const file of [`out/${slug}.mp4`, `out/instagram/${slug}.mp4`]) {
   console.log(file);
   if (!existsSync(file)) {

@@ -1,0 +1,384 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Jauntcut: from idea or footage to a finished reel",
+    "output": "docs/architecture.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "mode": "auto",
+      "entries": {
+        "frontend": {
+          "label": "Made or viewed by you"
+        },
+        "backend": {
+          "label": "Done by the tool"
+        },
+        "security": {
+          "label": "Must pass to go on"
+        },
+        "external": {
+          "label": "Outside the tool"
+        }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "sources",
+      "type": "external",
+      "label": "Idea sources",
+      "sublabel": "Wikipedia, Google Trends",
+      "pos": [
+        40,
+        50
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "eleven",
+      "type": "external",
+      "label": "ElevenLabs",
+      "sublabel": "narration voice",
+      "pos": [
+        540,
+        50
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "finder",
+      "type": "backend",
+      "label": "Topic finder",
+      "sublabel": "npm run ideas",
+      "pos": [
+        40,
+        200
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "script",
+      "type": "frontend",
+      "label": "Story script",
+      "sublabel": "story.ts, with sources",
+      "pos": [
+        290,
+        200
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "voicemap",
+      "type": "backend",
+      "label": "Voice and map",
+      "sublabel": "npm run voice, map",
+      "pos": [
+        540,
+        200
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "scenes",
+      "type": "frontend",
+      "label": "Story scenes",
+      "sublabel": "scenes.tsx, made by hand",
+      "pos": [
+        790,
+        200
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "preview",
+      "type": "frontend",
+      "label": "Preview",
+      "sublabel": "studio, frames, peek",
+      "pos": [
+        540,
+        370
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "engine",
+      "type": "backend",
+      "label": "Render engine",
+      "sublabel": "Remotion, src/",
+      "pos": [
+        790,
+        370
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "export",
+      "type": "backend",
+      "label": "Upload copy",
+      "sublabel": "loudness, no metadata",
+      "pos": [
+        1040,
+        370
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "sort",
+      "type": "backend",
+      "label": "Sort footage",
+      "sublabel": "inbox/ by GPS and time",
+      "pos": [
+        40,
+        540
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "media",
+      "type": "backend",
+      "label": "Prepare and review",
+      "sublabel": "npm run media, review",
+      "pos": [
+        290,
+        540
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "edit",
+      "type": "frontend",
+      "label": "The edit",
+      "sublabel": "reel.ts, cuts in beats",
+      "pos": [
+        540,
+        540
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "derive",
+      "type": "security",
+      "label": "Derive and check",
+      "sublabel": "layout, check, qa --pre",
+      "pos": [
+        790,
+        540
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "gate",
+      "type": "security",
+      "label": "Final checks",
+      "sublabel": "story-qa or qa --post",
+      "pos": [
+        1040,
+        540
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "vision",
+      "type": "backend",
+      "label": "On-device vision",
+      "sublabel": "Apple Vision, Core ML",
+      "pos": [
+        790,
+        690
+      ],
+      "size": [
+        160,
+        60
+      ]
+    },
+    {
+      "id": "post",
+      "type": "external",
+      "label": "Posting",
+      "sublabel": "by hand today",
+      "pos": [
+        1040,
+        690
+      ],
+      "size": [
+        160,
+        60
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "gather",
+      "from": "sources",
+      "to": "finder",
+      "label": "dates, lookups"
+    },
+    {
+      "id": "pick",
+      "from": "finder",
+      "to": "script",
+      "label": "you pick",
+      "variant": "emphasis"
+    },
+    {
+      "id": "narrate",
+      "from": "script",
+      "to": "voicemap",
+      "label": "approved",
+      "variant": "emphasis"
+    },
+    {
+      "id": "speech",
+      "from": "eleven",
+      "to": "voicemap",
+      "label": "speech, timings"
+    },
+    {
+      "id": "cues",
+      "from": "voicemap",
+      "to": "scenes",
+      "label": "cues",
+      "variant": "emphasis"
+    },
+    {
+      "id": "story-render",
+      "from": "scenes",
+      "to": "engine",
+      "label": "story",
+      "variant": "emphasis"
+    },
+    {
+      "id": "look",
+      "from": "engine",
+      "to": "preview",
+      "label": "stills",
+      "variant": "dashed"
+    },
+    {
+      "id": "raw",
+      "from": "sort",
+      "to": "media",
+      "label": "raw/",
+      "variant": "emphasis"
+    },
+    {
+      "id": "moments",
+      "from": "media",
+      "to": "edit",
+      "label": "moments",
+      "variant": "emphasis"
+    },
+    {
+      "id": "cut",
+      "from": "edit",
+      "to": "derive",
+      "label": "clips",
+      "variant": "emphasis"
+    },
+    {
+      "id": "reel-render",
+      "from": "derive",
+      "to": "engine",
+      "label": "if all pass",
+      "variant": "emphasis"
+    },
+    {
+      "id": "see",
+      "from": "vision",
+      "to": "derive",
+      "label": "depth, cutouts"
+    },
+    {
+      "id": "master",
+      "from": "engine",
+      "to": "export",
+      "label": "master",
+      "variant": "emphasis"
+    },
+    {
+      "id": "verify",
+      "from": "export",
+      "to": "gate",
+      "label": "both files",
+      "variant": "emphasis"
+    },
+    {
+      "id": "deliver",
+      "from": "gate",
+      "to": "post",
+      "label": "if all pass",
+      "variant": "emphasis"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Two ways in",
+      "items": [
+        "Stories start from an idea and are cut to a voice",
+        "Footage reels start from your clips and are cut to a beat",
+        "Both use the same engine and upload copy"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Where things live",
+      "items": [
+        "src/ and scripts/ are the public engine",
+        "topics/, ideas/, inbox/ and out/ stay on your Mac"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Not built yet",
+      "items": [
+        "Scheduled making and posting",
+        "Learning from results",
+        "Designed carousels"
+      ]
+    }
+  ]
+}
