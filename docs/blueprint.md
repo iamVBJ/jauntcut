@@ -36,8 +36,9 @@ ideas -> you pick -> script -> script check -> you approve -> voice + map -> sce
 | 6. Map | `npm run map <slug>` | `topics/<slug>/map.json`: the coastline this story needs |
 | 7. Scenes | write `topics/<slug>/scenes.tsx` | one scene for each line, or for several lines that share it |
 | 8. Look | `npm run frames <slug>`, or `strip` to judge movement | stills in `out/stories/<slug>/` |
-| 9. Watch | `npm run studio` | live preview with sound, no file made |
-| 10. Render | `npm run render <slug>` | master, upload copy and the final checks |
+| 9. Sound | add `sound` to `story.ts`, then `npm run sound <slug>` | the sounds of the place, effects and any music mixed under the voice, and `out/stories/<slug>/sound.m4a` to listen to |
+| 10. Watch | `npm run studio` | live preview with sound, no file made |
+| 11. Render | `npm run render <slug>` | master, upload copy and the final checks |
 
 Worth knowing:
 
@@ -75,6 +76,43 @@ no look: you pass the type, colours and lines, so two stories built from them ca
 `share={between(f, cue("it took"), cue("to cross"))}` ties a part to the words, from
 `src/story/motion.ts`. For places on a map, pass them through `view(camera)` first. `loose` turns
 the word checks off for a label the camera carries out of view.
+
+### Sound
+
+A story is a voice and the sounds of where it happens: the sea under a line about the coast, a
+rumble when the ground shakes. Use one where it puts the listener there, and leave the other lines
+to the voice. Music is for when it is asked for. All of it is written next to the words, in
+`story.ts`:
+
+```ts
+sound: {
+  places: [
+    { on: "One midnight in January", play: "waves" },
+    { on: "The dead trees said", until: "but not which day", play: "wind", db: 2 },
+  ],
+  effects: [
+    { on: "the shore had dropped", play: "rumble" },
+    { on: "Japan had the date", play: "bell", db: -3 },
+  ],
+  // only if wanted
+  music: { file: "tide.mp3", start: 4, title: "...", by: "...", licence: "CC BY 4.0", url: "https://..." },
+},
+```
+
+- **Places** last: `waves` and `wind` run from the words in `on` to the end of that line, or
+  `until` other words. They sit 18 dB under the voice and come up in long pauses.
+- **Music** is a file in `music/`. It sits 20 dB under the voice, rises to 12 dB under in a pause
+  of 0.7 s or more, and goes lower under a line that is spoken softly. It has to be as long as the
+  story.
+- **Effects** land on the words in `on`: `rumble`, `thud`, `whoosh`, `surf` (one wave), `tick` and
+  `bell`. These and the places are made by this tool, so nobody else has a claim on them. A file from `music/` works too: give
+  `file`, the credit, and `hit`, the second its loudest moment comes.
+- **Anything borrowed needs a title, a maker, a licence and a link,** and the credit is printed to
+  go with the post. The tool cannot tell whether a licence is true or allows the use: read it.
+- **Every line has to stay easy to follow.** Music needs to be 15 dB under the voice, and the
+  loudest moment of music and effects together 8 dB. A line that fails is named and nothing renders.
+- **Change the words, the voice or the sound, and it has to be mixed again.** An old mix stops the
+  stills and the render. Replacing a music file with another of the same name is not noticed.
 
 First-time setup: put `ELEVENLABS_API_KEY` in `.env`, and save the world map
 (`land-10m.json`, address at the top of `scripts/map.ts`) in `.cache/geo/`.
@@ -120,6 +158,7 @@ derive -> layout -> check -> qa --pre -> render -> upload copy -> qa --post
 | Story format | `src/story/schema.ts` | what `story.ts` contains |
 | Story timing | `src/story/timing.ts` | when each line and phrase is spoken, and which lines share a scene |
 | Script rules | `scripts/script-rules.ts` | what a script needs before its voice is recorded |
+| Sound | `scripts/sound.ts`, `mix-rules.ts`, `effects.ts`, `audio.ts` | makes and mixes the sounds under the voice, and measures them |
 | Scene kit | `src/story/kit.tsx`, `motion.ts`, `path.ts` | routes, timelines, counters, labels and words |
 | Word checks | `src/story/safe.ts` | stops words that leave the safe area or sit on other words |
 | Map maths | `src/story/geo.ts` | places to pixels, camera moves, coastlines |
@@ -170,11 +209,14 @@ Footage is never uploaded: all picture analysis runs on this Mac.
 | To change | Go to | Then run |
 | --- | --- | --- |
 | How ideas are found or scored | `scripts/ideas.ts`, `scripts/idea-rules.ts` | `npm run ideas-test` |
-| Voice timing, the scene kit, the script check or the map | `src/story/`, `scripts/script-rules.ts` | `npm run story-test` |
+| Voice timing, sound, the scene kit, the script check or the map | `src/story/`, `scripts/script-rules.ts`, `scripts/mix-rules.ts` | `npm run story-test` |
 | A title, transition or colour look | `src/schema.ts`, then `src/Reel.tsx` or `src/Media.tsx` | `npm run regress -- compare` |
 | Speed, ramps or slow motion | `src/lib.ts` | `npm run timing-test` |
 | A quality rule | `scripts/check.ts`, `scripts/qa.py`, `src/config.ts` | `npm run gates-test` |
 | Anything in TypeScript | | `npm run typecheck` |
+
+Run `gates-test` and `timing-test` one after the other: both add a test reel to the same list of
+topics, and fail if they overlap.
 
 `npm run regress -- save` first, before changing the footage engine, so there is something to
 compare with. It covers footage reels only, not stories.

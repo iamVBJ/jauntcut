@@ -31,6 +31,7 @@ const lines = [
     `import { story as story${i} } from "../topics/${s}/story";`,
     `import voice${i} from "../topics/${s}/voice.json";`,
     `import { Scene as Scene${i} } from "../topics/${s}/scenes";`,
+    existsSync(join(dir, s, "sound.json")) ? `import mix${i} from "../topics/${s}/sound.json";` : `const mix${i} = undefined;`,
   ]),
   ...slugs.flatMap((s, i) => [
     `import { reel as reel${i} } from "../topics/${s}/reel";`,
@@ -47,7 +48,7 @@ const lines = [
   ]),
   "",
   `export const topics: (ReelInput & { track: unknown; layout: unknown; media: unknown; tracks: unknown })[] = [${slugs.map((_, i) => `{ ...reel${i}, track: track${i}, layout: layout${i}, media: media${i}, tracks: tracks${i} }`).join(", ")}];`,
-  `export const stories: StoryTopic[] = [${stories.map((_, i) => `{ story: story${i}, voice: voice${i}, Scene: Scene${i} }`).join(", ")}];`,
+  `export const stories: StoryTopic[] = [${stories.map((_, i) => `{ story: story${i}, voice: voice${i}, mix: mix${i}, Scene: Scene${i} }`).join(", ")}];`,
   "",
 ];
 writeFileSync("src/topics.generated.ts", lines.join("\n"));

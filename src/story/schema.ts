@@ -1,4 +1,5 @@
 import type { Box } from "./geo";
+import type { StorySound } from "./sound";
 import type { StoryLine } from "./timing";
 
 // What a viewer will ask, and the words of the script that answer it. One left open says why.
@@ -15,4 +16,5 @@ export type Story = {
   lines: StoryLine[];
   questions?: Question[]; // the script check needs them; stories recorded before it have none
   sources: Source[];
+  sound?: StorySound; // music and effects under the voice
 };
