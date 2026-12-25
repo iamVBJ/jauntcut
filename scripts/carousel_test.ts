@@ -55,13 +55,29 @@ test("a source for 250 does not back 1,250 or 2505 or 250.5", () => {
     const found = problems((c) => {
       c.slides[0].words.sub = said;
       c.slides[1].words.sub = "250 steps";
-      c.facts.push({ backs: ["250"], url: "https://b.example", checked: TODAY });
+      c.facts.push({ backs: ["250 steps"], url: "https://b.example", checked: TODAY });
     });
     only(found, new RegExp(`${said}.*no source`));
   }
 });
 test("a visa rule needs a source even without a number", () => {
   only(problems((c) => (c.slides[3].words.more = "Get your visa before the flight")), /slide 4.*before the flight.*no source/);
+});
+test("a source has to back a statement: one word or number alone would vouch for every text it is in", () => {
+  for (const [said, alone] of [["Visa on arrival for all", "Visa"], ["7 working days", "7"], ["It opens 09:00", "09:00"]]) {
+    only(problems((c) => { c.slides[1].words.sub = said; c.facts.push({ backs: [said, alone], url: "https://b.example", checked: TODAY }); }), new RegExp(`"${alone}".*alone`));
+  }
+  const add = (said: string) => (c: Carousel) => { c.slides[1].words.sub = said; c.facts.push({ backs: [said], url: "https://b.example", checked: TODAY }); };
+  for (const said of ["7 days", "Rs 240", "eta.gov.lk"]) assert.deepEqual(problems(add(said)), [], said);
+});
+test("each sentence with a visa rule needs a source, not only one of them", () => {
+  const caption = "The visa is free for 30 days. Airlines never ask for your visa. Go slowly.\n\n#visa #galle";
+  const { problems: p, unsourced } = checkCarousel(make((c) => (c.caption = caption)), TODAY);
+  only(p, /the caption: "Airlines never ask for your visa\." has no source for its visa rule/);
+  assert.ok(unsourced.includes("Go slowly."), "the other sentences are listed one by one");
+});
+test("a source may back words that run over two sentences", () => {
+  assert.deepEqual(problems((c) => { c.caption = "Get the visa. Then get the eVisa printed."; c.facts.push({ backs: ["Get the visa. Then get the eVisa"], url: "https://b.example", checked: TODAY }); }), []);
 });
 test("a picture of a visa is not a rule about visas, but it is listed, and its numbers count", () => {
   const { problems: p, unsourced } = checkCarousel(make((c) => (c.slides[3].alt = "a stamped visa")), TODAY);

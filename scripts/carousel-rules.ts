@@ -25,6 +25,11 @@ const covers = (whole: string, parts: string[]) => {
   return numbersIn(whole).every(([a, b]) => said.some(([from, to]) => from <= a && b <= to));
 };
 
+const ALONE = /^(\p{L}+|[\d.,:]+)$/u; // one word or number: says nothing by itself, and is in texts it was not meant for
+// A text sentence by sentence, each with where it is. Hashtags state nothing.
+const sentencesIn = (text: string) =>
+  [...text.matchAll(/[^\s][\s\S]*?(?:[.!?](?=\s)|(?=\n)|$)/g)].map((m) => ({ said: m[0], from: m.index, to: m.index + m[0].length })).filter((s) => s.said.replace(/#[\p{L}\p{N}_]+/gu, "").trim());
+
 const minutes = (s: string) => {
   const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(s);
   return m ? Number(m[1]) * 60 + Number(m[2]) : undefined;
@@ -91,9 +96,12 @@ export const checkCarousel = (c: Carousel, today: string) => {
   ]), { where: "the caption", text: c.caption, picture: false }];
   for (const { where, text, picture } of said) {
     const claim = text.replace(/^Day \d+\b/i, "");
-    const rule = !picture && VISA.test(claim) && !backs.some((b) => spans(text, b).length);
-    if (!covers(claim, [...backs, ...own]) || rule) problems.push(`${where}: "${text}" has no source for ${rule ? "its visa rule" : "every number in it"}`);
-    else if (claim.trim() && !names.has(text) && !unsourced.includes(text) && !backs.some((b) => spans(text, b).length)) unsourced.push(text);
+    const backed = backs.flatMap((b) => spans(text, b));
+    const bare = sentencesIn(text).filter((s) => !backed.some(([from, to]) => from < s.to && to > s.from)).map((s) => s.said);
+    const rules = picture ? [] : bare.filter((s) => VISA.test(s.replace(/#[\p{L}\p{N}_]+/gu, "")));
+    for (const rule of rules) problems.push(`${where}: "${rule}" has no source for its visa rule`);
+    if (!rules.length && !covers(claim, [...backs, ...own])) problems.push(`${where}: "${text}" has no source for every number in it`);
+    else for (const s of bare) if (claim.trim() && !names.has(text) && !rules.includes(s) && !unsourced.includes(s)) unsourced.push(s);
   }
   const anywhere = (words: string) => [...said.map((s) => s.text), ...c.slides.flatMap((s) => s.passport ?? [])].some((t) => spans(t, words).length);
   for (const f of c.facts) {
@@ -102,6 +110,7 @@ export const checkCarousel = (c: Carousel, today: string) => {
     if (checked === undefined || checked > now) problems.push(`${f.url}: "${f.checked}" is not a day it can have been checked`);
     else if (!f.lasting && now - checked > STALE) problems.push(`${f.url}: checked ${now - checked} days ago, ${STALE} at most: read it again`);
     for (const b of f.backs) {
+      if (ALONE.test(b.trim())) problems.push(`a source backs "${b}" alone: give the words around it, as the slide says them`);
       if (!anywhere(b)) problems.push(`a source backs "${b}", which is said nowhere`);
       if (f.lasting && goesStale(b)) problems.push(`"${b}" is a price or visa rule, so it can't be lasting`);
     }

@@ -22,7 +22,12 @@ carousel.ts -> check -> slides.tsx -> look -> you approve -> export -> post
 
 Slides draw their own words and shapes. `src/story/geo.ts` turns places into pixels and
 `src/story/path.ts` draws smooth lines; the story kit itself is for video and does not fit here.
-A slide with prices or visa rules is handed `checked`, the day to show on it.
+A slide with prices or visa rules is handed `checked`, the day to show on it. It knows a visa rule by
+the word visa, eTA or passport, so use the word: "Get the visa before you leave home", not "Apply
+before you leave home".
+
+Keep a statement in one text, also when part of it is drawn larger. `<div>Visa <b>RM 50</b></div>` is
+read as "Visa RM 50"; two boxes side by side are read as two texts, and the check can't find it.
 
 ## Real photos
 
@@ -53,7 +58,10 @@ it left out and why.
 ## What it refuses
 
 **Facts**
-- A number, price or visa rule with no source. Each number has to be inside words a source backs.
+- A number, price or visa rule with no source. Each number has to be inside words a source backs, and
+  each sentence with a visa rule needs its own, in the caption too.
+- A source that backs one word or number alone, like "7". It would vouch for every text with a 7 in
+  it. Back the statement: "7 working days".
 - A source last checked more than 30 days ago. `lasting: true` is for facts that do not go stale,
   such as the year a fort was built. Prices and visa rules can never be lasting.
 - A visa slide that does not say whose passport it is for.
