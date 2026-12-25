@@ -19,6 +19,9 @@ about any place or subject. There are two ways in:
 
 Both are drawn by the same engine (Remotion) and leave through the same export step.
 
+It also makes **carousels**: posts of still slides, for itineraries and tips. Those have their own
+guide, [carousels.md](carousels.md).
+
 ## Making a story
 
 ```
@@ -162,6 +165,7 @@ derive -> layout -> check -> qa --pre -> render -> upload copy -> qa --post
 | Scene kit | `src/story/kit.tsx`, `motion.ts`, `path.ts` | routes, timelines, counters, labels and words |
 | Word checks | `src/story/safe.ts` | stops words that leave the safe area or sit on other words |
 | Map maths | `src/story/geo.ts` | places to pixels, camera moves, coastlines |
+| Carousels | `src/carousel/`, `scripts/carousel.ts`, `carousel-rules.ts` | checks the facts, days and slides of a carousel, draws and exports it |
 | Idea rules | `scripts/idea-rules.ts` | scoring, dates, spotting sudden interest |
 | Vision tools | `scripts/*.swift` | faces, cutouts, depth, steadying, on this Mac only |
 | Render | `scripts/render.sh` | runs the steps above in order |
@@ -210,6 +214,7 @@ Footage is never uploaded: all picture analysis runs on this Mac.
 | --- | --- | --- |
 | How ideas are found or scored | `scripts/ideas.ts`, `scripts/idea-rules.ts` | `npm run ideas-test` |
 | Voice timing, sound, the scene kit, the script check or the map | `src/story/`, `scripts/script-rules.ts`, `scripts/mix-rules.ts` | `npm run story-test` |
+| What a carousel may contain, or its checks | `src/carousel/`, `scripts/carousel-rules.ts` | `npm run carousel-test` |
 | A title, transition or colour look | `src/schema.ts`, then `src/Reel.tsx` or `src/Media.tsx` | `npm run regress -- compare` |
 | Speed, ramps or slow motion | `src/lib.ts` | `npm run timing-test` |
 | A quality rule | `scripts/check.ts`, `scripts/qa.py`, `src/config.ts` | `npm run gates-test` |
@@ -226,6 +231,6 @@ compare with. It covers footage reels only, not stories.
 - **Scheduled making and posting** to YouTube and Instagram. Posting is by hand.
 - **Learning from results:** recording how each video did, and using it to choose topics.
 - **Trending videos as an idea source.** This needs a YouTube key.
-- **Designed carousels** for itineraries and tips.
+- **City maps** for carousels and stories. The map data has coastlines only.
 - **Filing away a posted story.** `npm run post-topic` accepts footage reels only.
 - **Automatic tests on GitHub.** Tests run on this Mac, by hand.

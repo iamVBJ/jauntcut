@@ -9,7 +9,7 @@ export const QUESTIONS = 5;
 export const SECONDS = [75, 120];
 const WORDS_A_MINUTE = 135; // measured on the first two recorded stories: 131 and 138
 // "One" and "two" are left out: they are mostly not amounts ("one night", "the two").
-const NUMBER = /\d|\b(three|four|five|six|seven|eight|nine|ten|eleven|twelve|(thir|four|fif|six|seven|eigh|nine)teen|(twen|thir|for|fif|six|seven|eigh|nine)ty|hundreds?|thousands?|millions?|billions?|dozens?|half|twice)\b/i;
+export const NUMBER = /\d|\b(three|four|five|six|seven|eight|nine|ten|eleven|twelve|(thir|four|fif|six|seven|eigh|nine)teen|(twen|thir|for|fif|six|seven|eigh|nine)ty|hundreds?|thousands?|millions?|billions?|dozens?|half|twice)\b/i;
 
 const count = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
 

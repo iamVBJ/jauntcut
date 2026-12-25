@@ -119,6 +119,17 @@ questions viewers will ask, a reason to post now and sources (the `Idea` type in
 surprise, map, now, fresh and sources; a 0 on any of them fails the check. Set `decision`
 to `picked`, `later` or `no`; ideas picked or turned down are refused in later weeks.
 
+## Carousels
+
+```bash
+npm run carousel <slug> check   # the words, facts and days in topics/<slug>/carousel.ts
+npm run carousel <slug> look    # every slide side by side -> out/carousels/<slug>/look.jpg
+npm run carousel <slug>         # slides, caption, descriptions and sources, if every check passes
+```
+
+Up to 10 still slides for an itinerary or a set of tips, designed for the place in
+`topics/<slug>/slides.tsx`. What is checked, and why: [docs/carousels.md](docs/carousels.md)
+
 ## Trending / Instagram audio
 
 You add the real sound in Instagram; the reel is cut to a guide copy of it.

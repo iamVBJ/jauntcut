@@ -4,6 +4,11 @@
 import { continueRender, delayRender, staticFile } from "remotion";
 
 const LATIN = "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD";
+// Letters outside this are drawn in the computer's own font instead, which may look out of place.
+export const outsideFonts = (s: string) => [...new Set(s)].filter((ch) => !LATIN.split(", ").some((r) => {
+  const [from, to = from] = r.slice(2).split("-").map((h) => parseInt(h, 16));
+  return ch.codePointAt(0)! >= from && ch.codePointAt(0)! <= to;
+}));
 const FACES: { family: string; file: string; weight: string; style: string }[] = [
   { family: "Anton", file: "anton-400.woff2", weight: "400", style: "normal" },
   { family: "Instrument Serif", file: "instrument-serif-400.woff2", weight: "400", style: "normal" },
