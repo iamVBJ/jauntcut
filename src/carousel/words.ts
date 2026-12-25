@@ -44,6 +44,10 @@ export type DrawnText = {
   size: number; // of the letters, after any scaling
   loose?: boolean; // marked data-loose: decoration that may sit anywhere
   hidden?: boolean; // in the page, but can't be seen
+  // Each colour of letters in it: 0 to 255, and how solid from 0 to 1.
+  inks?: { colour: [number, number, number, number]; size: number; boxes: DrawnText["boxes"] }[];
 };
-export type Drawn = { texts: DrawnText[] };
+// `natural` is the file's own size; 0 when it did not load, or was drawn some other way than <Photo>.
+export type DrawnPhoto = { src: string; width: number; height: number; natural: [number, number] };
+export type Drawn = { texts: DrawnText[]; photos?: DrawnPhoto[] };
 export const REPORT = "carousel slide measured "; // starts the line the page writes on its console

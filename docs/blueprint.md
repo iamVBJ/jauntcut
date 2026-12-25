@@ -166,6 +166,7 @@ derive -> layout -> check -> qa --pre -> render -> upload copy -> qa --post
 | Word checks | `src/story/safe.ts` | stops words that leave the safe area or sit on other words |
 | Map maths | `src/story/geo.ts` | places to pixels, camera moves, coastlines |
 | Carousels | `src/carousel/`, `scripts/carousel.ts`, `carousel-rules.ts` | checks the facts, days and slides of a carousel, draws and exports it |
+| Photos | `scripts/photos.ts`, `photo-rules.ts`, `src/carousel/Photo.tsx` | finds real photos for a carousel, keeps their licence and credit |
 | Idea rules | `scripts/idea-rules.ts` | scoring, dates, spotting sudden interest |
 | Vision tools | `scripts/*.swift` | faces, cutouts, depth, steadying, on this Mac only |
 | Render | `scripts/render.sh` | runs the steps above in order |
@@ -214,7 +215,7 @@ Footage is never uploaded: all picture analysis runs on this Mac.
 | --- | --- | --- |
 | How ideas are found or scored | `scripts/ideas.ts`, `scripts/idea-rules.ts` | `npm run ideas-test` |
 | Voice timing, sound, the scene kit, the script check or the map | `src/story/`, `scripts/script-rules.ts`, `scripts/mix-rules.ts` | `npm run story-test` |
-| What a carousel may contain, or its checks | `src/carousel/`, `scripts/carousel-rules.ts` | `npm run carousel-test` |
+| What a carousel may contain, or its checks | `src/carousel/`, `scripts/carousel-rules.ts`, `scripts/photo-rules.ts` | `npm run carousel-test` |
 | A title, transition or colour look | `src/schema.ts`, then `src/Reel.tsx` or `src/Media.tsx` | `npm run regress -- compare` |
 | Speed, ramps or slow motion | `src/lib.ts` | `npm run timing-test` |
 | A quality rule | `scripts/check.ts`, `scripts/qa.py`, `src/config.ts` | `npm run gates-test` |

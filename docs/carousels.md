@@ -13,15 +13,42 @@ carousel.ts -> check -> slides.tsx -> look -> you approve -> export -> post by h
 | --- | --- | --- |
 | 1. Words | write `topics/<slug>/carousel.ts`, then `npm run carousel <slug> check` | every fact beside its source, and anything missing. Nothing is drawn |
 | 2. Map | give `map` in `carousel.ts`, then `npm run map <slug>` | `topics/<slug>/map.json`: the coastline, if the slides need one |
-| 3. Slides | write `topics/<slug>/slides.tsx` | one component that draws each slide |
-| 4. Look | `npm run carousel <slug> look` | `out/carousels/<slug>/look.jpg`, all slides side by side, even if a check fails |
-| 5. Export | `npm run carousel <slug>` | the slides, caption, picture descriptions and sources, only if every check passes |
+| 3. Photos | `npm run photos <slug> near`, pick, then `take <id> <name>` | real photos taken at each stop, each kept with its licence and credit |
+| 4. Slides | write `topics/<slug>/slides.tsx` | one component that draws each slide |
+| 5. Look | `npm run carousel <slug> look` | `out/carousels/<slug>/look.jpg`, all slides side by side, even if a check fails |
+| 6. Export | `npm run carousel <slug>` | the slides, caption, picture descriptions and sources, only if every check passes |
 
 `npm run studio` shows it too, under Carousels: one frame is one slide.
 
 Slides draw their own words and shapes. `src/story/geo.ts` turns places into pixels and
 `src/story/path.ts` draws smooth lines; the story kit itself is for video and does not fit here.
 A slide with prices or visa rules is handed `checked`, the day to show on it.
+
+## Real photos
+
+```
+npm run photos <slug> near ["Galle Fort"]        photos taken within 1.5 km of that stop, or of every stop
+npm run photos <slug> category "Stilt fishing"   a category on Wikimedia Commons
+npm run photos <slug> find "words"               search Commons, and Pexels if there is a key
+npm run photos <slug> take <id> <name>           download the one you picked
+npm run photos <slug> own <file> <name>          use one of your own
+```
+
+Searching downloads no photo. It fills `out/carousels/<slug>/photos.html`, to open in a browser that
+is online. A photo that is taken goes to `public/<slug>/photos/`, its licence and credit to
+`topics/<slug>/photos.json`. Draw it with `<Photo slug="..." name="...">` from
+`src/carousel/Photo.tsx`. The export puts every credit under the caption by itself.
+
+| Source | Used | Why |
+| --- | --- | --- |
+| Wikimedia Commons | yes, no key | knows where a photo was taken, so it finds the exact place |
+| Pexels | with `PEXELS_API_KEY` in `.env`, free with an account | good for mood; its rules ban generated pictures. It does not say where a photo was taken |
+| Pixabay | no | its search service gives photos up to 1280 px, too small for a full slide, and has no way to leave out generated ones |
+| Unsplash | no | its photos have to stay on its own servers, so they can't become part of a slide |
+
+From Commons only CC BY, CC0 and public domain are kept. Share-alike licences are left out, because
+they may ask for the whole post to be given away on the same terms. Each search says how many photos
+it left out and why.
 
 ## What it refuses
 
@@ -42,11 +69,21 @@ A slide with prices or visa rules is handed `checked`, the day to show on it.
   cuts 34 px off each side), under the "1/10" counter, or on top of other words.
 - Words in `carousel.ts` that are not on the slide, and numbers on a slide that are not in
   `carousel.ts`. So what was checked is what is shown.
+- Words that don't stand out from what is behind them: 3 to 1 for large words, 4.5 to 1 for words under
+  67 px, over the whole line and at every letter. Each slide is drawn a second time without its
+  letters to measure this.
+
+**Photos**
+- A picture with no licence on file, a photo that is enlarged, or one not drawn with `<Photo>`.
+- A caption that goes over 2,200 letters once the photo credits are in it.
+
+**Files**
 - More than 10 slides, a slide without a picture description, a file over 8 MB.
 
 Some things it lists and does not refuse, because a person has to judge them: numbers that are our
 own plan and not a claim (`own`), travel times that are our estimate, facts without a number and
-without a source, words marked `data-loose`, and letters the slide's font does not have.
+without a source, words marked `data-loose`, letters the slide's font does not have, and whether each photo shows
+what the slide says or shows people who can be recognised.
 
 ## Why it works this way
 

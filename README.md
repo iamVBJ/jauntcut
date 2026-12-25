@@ -123,6 +123,7 @@ to `picked`, `later` or `no`; ideas picked or turned down are refused in later w
 
 ```bash
 npm run carousel <slug> check   # the words, facts and days in topics/<slug>/carousel.ts
+npm run photos <slug> near      # real photos taken at each stop, with their licences
 npm run carousel <slug> look    # every slide side by side -> out/carousels/<slug>/look.jpg
 npm run carousel <slug>         # slides, caption, descriptions and sources, if every check passes
 ```
