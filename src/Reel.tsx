@@ -1,6 +1,8 @@
 import React from "react";
 import {
   AbsoluteFill,
+  continueRender,
+  delayRender,
   Easing,
   Html5Audio,
   Img,
@@ -17,6 +19,7 @@ import type { Reel as ReelProps } from "./schema";
 import {
   FPS, PORTAL_INNER, SAFE, beatFrame, isVideo, beatOffsetFrames, bpmOf, clipStarts, hookEndFrame, fr, motionFor, musicStart, tailFrames, textY, totalFrames, transitionFrames, transitionOf,
 } from "./lib";
+import { drawPart, PARTS, textsIn } from "./measure";
 import type { Transition } from "./schema";
 import { Media, cutoutSrc, gradeFor, sceneTrack } from "./Media";
 
@@ -560,7 +563,7 @@ const BreathTitle: React.FC<{ text: string; place: string; outAt: number }> = ({
   const tag = interpolate(f, [fr(22), fr(40)], [0, 1], { ...clamp, easing: ease });
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", opacity: 1 - out, filter: `blur(${out * 10}px)` }}>
-      <div style={{ fontFamily: cormorant, fontStyle: "italic", fontWeight: 300, fontSize: 86, lineHeight: 1.05, letterSpacing: "0.01em", whiteSpace: "nowrap", textShadow: "0 2px 34px rgba(0,0,0,0.35)" }}>
+      <div data-line style={{ fontFamily: cormorant, fontStyle: "italic", fontWeight: 300, fontSize: 86, lineHeight: 1.05, letterSpacing: "0.01em", whiteSpace: "nowrap", textShadow: "0 2px 34px rgba(0,0,0,0.35)" }}>
         {chars.map((ch, i) => {
           const k = interpolate(f, [i * 1.6, i * 1.6 + fr(20)], [0, 1], { ...clamp, easing: ease });
           return (
@@ -750,7 +753,7 @@ const LiftTitle: React.FC<{ text: string; outAt: number }> = ({ text, outAt }) =
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
       {lines.map((line, li) => (
-        <div key={li} style={{ fontFamily: sans, fontWeight: 600, fontSize: li === 0 ? 92 : 64, lineHeight: 1.08, letterSpacing: "0.05em",
+        <div key={li} data-line style={{ fontFamily: sans, fontWeight: 600, fontSize: li === 0 ? 92 : 64, lineHeight: 1.08, letterSpacing: "0.05em",
           marginRight: "-0.05em", textTransform: "uppercase", whiteSpace: "nowrap", textShadow: "0 2px 4px rgba(0,0,0,0.35), 0 6px 30px rgba(0,0,0,0.45)" }}>
           {line.split("").map((ch, ci) => {
             const k = n++;
@@ -781,7 +784,7 @@ const AirTitle: React.FC<{ text: string; outAt: number }> = ({ text, outAt }) =>
   const drift = interpolate(f, [0, outAt], [14, -10], clamp) - out * 26;
   const track = interpolate(f, [0, outAt], [0.26, 0.36], { ...clamp, easing: Easing.out(Easing.quad) });
   return (
-    <div style={{ fontFamily: jost, fontWeight: 300, fontSize: 54, lineHeight: 1, whiteSpace: "nowrap", letterSpacing: `${track}em`,
+    <div data-line style={{ fontFamily: jost, fontWeight: 300, fontSize: 54, lineHeight: 1, whiteSpace: "nowrap", letterSpacing: `${track}em`,
       marginRight: `-${track}em`, transform: `translateY(${drift}px)`, textShadow: "0 2px 18px rgba(0,0,0,0.38), 0 0 2px rgba(0,0,0,0.25)" }}>
       {chars.map((ch, i) => {
         const t0 = fr(4) + Math.abs(i - mid) * 1.6;
@@ -815,7 +818,7 @@ const LockupTitle: React.FC<{ text: string; outAt: number }> = ({ text, outAt })
         <div style={{ fontFamily: sans, fontWeight: 600, fontSize: 36, letterSpacing: `${track}em`, marginRight: `-${track}em`,
           textTransform: "uppercase", opacity: kTop, marginBottom: 6 }}>{top}</div>
       )}
-      <div style={{ fontFamily: serif, fontStyle: "italic", fontSize: 148, lineHeight: 1, whiteSpace: "nowrap" }}>
+      <div data-line style={{ fontFamily: serif, fontStyle: "italic", fontSize: 148, lineHeight: 1, whiteSpace: "nowrap" }}>
         {main.split("").map((ch, i) => {
           const t0 = fr(12) + i * 1.8;
           const k = interpolate(f, [t0, t0 + fr(20)], [0, 1], { ...clamp, easing: ease });
@@ -836,7 +839,7 @@ const PalaceLine: React.FC<{ text: string; delay: number }> = ({ text, delay }) 
   const ease = Easing.bezier(0.22, 1, 0.36, 1);
   const track = interpolate(f, [0, fr(34)], [0.28, 0.04], { ...clamp, easing: ease });
   return (
-    <div style={{ fontFamily: bodoni, fontStyle: "italic", fontWeight: 400, fontSize: 70, lineHeight: 1.05, whiteSpace: "nowrap",
+    <div data-line style={{ fontFamily: bodoni, fontStyle: "italic", fontWeight: 400, fontSize: 70, lineHeight: 1.05, whiteSpace: "nowrap",
       letterSpacing: `${track}em`, marginRight: `-${track}em`, textShadow: "0 2px 30px rgba(0,0,0,0.4)" }}>
       {text.split("").map((ch, i) => (
         <span key={i} style={{ whiteSpace: "pre", opacity: interpolate(f, [i * 1.5, i * 1.5 + fr(12)], [0, 1], clamp) }}>{ch}</span>
@@ -860,7 +863,7 @@ const PalaceTitle: React.FC<{ text: string; outAt: number }> = ({ text, outAt })
   const shadow = "0 2px 30px rgba(0,0,0,0.35)";
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", opacity: 1 - out, transform: `translateY(${-out * 14}px)`, filter: `blur(${out * 6}px)` }}>
-      <div style={{ fontFamily: bodoni, fontWeight: 500, fontSize: 96, letterSpacing: `${track}em`, marginRight: `-${track}em`, lineHeight: 1, whiteSpace: "nowrap", textShadow: shadow }}>
+      <div data-line style={{ fontFamily: bodoni, fontWeight: 500, fontSize: 96, letterSpacing: `${track}em`, marginRight: `-${track}em`, lineHeight: 1, whiteSpace: "nowrap", textShadow: shadow }}>
         {main.split("").map((ch, i) => (
           <span key={i} style={{ opacity: interpolate(f, [i * 2, i * 2 + fr(12)], [0, 1], clamp) }}>{ch}</span>
         ))}
@@ -873,6 +876,33 @@ const PalaceTitle: React.FC<{ text: string; outAt: number }> = ({ text, outAt })
     </div>
   );
 };
+
+// For `npm run titles`: says on the console what words this frame shows, and draws only a part of it.
+export const REPORT = "reel frame measured ";
+const Measured: React.FC<{ report: boolean; part: ReelProps["part"] }> = ({ report, part }) => {
+  const f = useCurrentFrame(), ref = React.useRef<HTMLSpanElement>(null);
+  React.useLayoutEffect(() => {
+    const wait = delayRender(`looking for words in frame ${f}`);
+    let gone = false;
+    const look = () => {
+      if (gone) return;
+      const root = ref.current?.closest<HTMLElement>("[data-reel]");
+      if (!root?.getBoundingClientRect().width) return void requestAnimationFrame(look);
+      if (report) setTimeout(console.debug, 0, REPORT + JSON.stringify({ f, texts: textsIn(root, 1080) }));
+      drawPart(root, part);
+      setTimeout(() => continueRender(wait), 0);
+    };
+    void document.fonts.ready.then(look);
+    return () => {
+      gone = true;
+      continueRender(wait);
+    };
+  }, [f, report, part]);
+  return <><style>{PARTS}</style><span ref={ref} /></>;
+};
+// How long before the end of the hook each title starts to leave (as set in the titles above).
+const LEAVES: Record<ReelProps["titleStyle"], number> = { reveal: 7, palace: 8, breath: 14, exhale: 16, race: 8, hand: 9, shutter: 12, lift: 14, air: 16, lockup: 14, ink: 12 };
+export const hookWholeUntil = (reel: ReelProps) => Math.max(0, hookEndFrame(reel) - fr(LEAVES[reel.titleStyle]) - 1);
 
 export const Reel: React.FC<ReelProps> = (reel) => {
   const frame = useCurrentFrame();
@@ -892,7 +922,8 @@ export const Reel: React.FC<ReelProps> = (reel) => {
     `linear-gradient(180deg, rgba(0,0,0,0) ${(c - 0.28) * 100}%, rgba(0,0,0,0.42) ${(c - 0.1) * 100}%, rgba(0,0,0,0.42) ${(c + 0.1) * 100}%, rgba(0,0,0,0) ${(c + 0.28) * 100}%)`;
 
   return (
-    <AbsoluteFill style={{ backgroundColor: "#000" }}>
+    <AbsoluteFill data-reel style={{ backgroundColor: "#000" }}>
+      {(reel.report || reel.part) && <Measured report={reel.report} part={reel.part} />}
       {reel.clips.map((_, i) => (
         <Sequence
           key={i}
@@ -916,7 +947,7 @@ export const Reel: React.FC<ReelProps> = (reel) => {
       <Grain amount={reel.grade.grain} />
 
       {showText && reel.hook.trim() !== "" && <Sequence durationInFrames={hookEnd} name="Hook">
-        <MotionBlur on={reel.titleStyle === "race"} shadow="drop-shadow(0 4px 14px rgba(0,0,0,0.45))">
+        <MotionBlur on={reel.titleStyle === "race" && !reel.report && !reel.part} shadow="drop-shadow(0 4px 14px rgba(0,0,0,0.45))">
         <AbsoluteFill style={{ color: "#FBF8F2" }}>
           <div
             style={{

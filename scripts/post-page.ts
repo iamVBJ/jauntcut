@@ -5,16 +5,16 @@ import { readFileSync } from "node:fs";
 import { relative } from "node:path";
 import { type Accounts, type Ready, timeOf } from "./post-rules";
 
-const safe = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+export const safe = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 // The day and time as they stand in post.ts, not in this Mac's zone.
-const says = (at: string) => {
+export const says = (at: string) => {
   const day = new Date(`${at.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   return `${day}, ${at.slice(11, 16)} (${/(Z|[+-]\d\d:\d\d)$/.exec(at)![0].replace("Z", "UTC")})`;
 };
 
 const LARGE = 25e6; // a longer video is only linked to
-const inside = (data: Buffer, type: string) => `data:${type};base64,${data.toString("base64")}`;
-const still = (path: string, at: number) => inside(execFileSync("ffmpeg", ["-v", "error", "-ss", String(at), "-i", path, "-frames:v", "1", "-vf", "scale=540:-2", "-f", "mjpeg", "-"], { maxBuffer: 2e7 }), "image/jpeg");
+export const inside = (data: Buffer, type: string) => `data:${type};base64,${data.toString("base64")}`;
+export const still = (path: string, at: number) => inside(execFileSync("ffmpeg", ["-v", "error", "-ss", String(at), "-i", path, "-frames:v", "1", "-vf", "scale=540:-2", "-f", "mjpeg", "-"], { maxBuffer: 2e7 }), "image/jpeg");
 
 export const postPage = ({ ready: r, problems, code, accounts, from, now }: { ready: Ready; problems: string[]; code?: string; accounts: Accounts; from: string; now: Date }): string => {
   const at = timeOf(r.at), hours = at ? Math.round((at.getTime() - now.getTime()) / 3_600_000) : 0;

@@ -64,6 +64,12 @@ const checkDays = (c: Carousel) => {
   return { problems, estimates };
 };
 
+// The last day its facts are fresh enough to post, if any of them can get old.
+export const freshUntil = (c: Carousel): string | undefined => {
+  const days = c.facts.flatMap((f) => (f.lasting ? [] : (day(f.checked) ?? [])));
+  return days.length ? new Date((Math.min(...days) + STALE) * 86_400_000).toISOString().slice(0, 10) : undefined;
+};
+
 export const checkCarousel = (c: Carousel, today: string) => {
   const problems: string[] = [], unsourced: string[] = [];
   const now = day(today);

@@ -3,11 +3,11 @@
 // and reports it on the console; scripts/carousel.ts holds that against carousel.ts.
 import React, { useLayoutEffect, useRef } from "react";
 import { AbsoluteFill, continueRender, delayRender, useCurrentFrame } from "remotion";
-import { photosIn, photosWaiting, textsIn } from "../measure";
+import { drawPart, type Part, PARTS, photosIn, photosWaiting, textsIn } from "../measure";
 import { type CarouselTopic, WIDTH } from "./schema";
 import { checkedLine, REPORT } from "./words";
-// `bare` draws the slide with its letters left out, to see what is behind them.
-export const Deck: React.FC<{ topic: CarouselTopic; bare?: boolean }> = ({ topic: { carousel, Slide }, bare }) => {
+// `part` draws only the letters of a slide, or all but them, to measure whether they can be read.
+export const Deck: React.FC<{ topic: CarouselTopic; part?: Part }> = ({ topic: { carousel, Slide }, part }) => {
   const n = useCurrentFrame() + 1;
   const slide = carousel.slides[n - 1];
   const ref = useRef<HTMLDivElement>(null);
@@ -20,6 +20,7 @@ export const Deck: React.FC<{ topic: CarouselTopic; bare?: boolean }> = ({ topic
       if (photosWaiting(ref.current)) return void requestAnimationFrame(look);
       // Sent from a timer: with no code of ours on the stack, the renderer passes it on without printing it.
       setTimeout(console.debug, 0, REPORT + JSON.stringify({ n, texts: textsIn(ref.current, WIDTH), photos: photosIn(ref.current, WIDTH) }));
+      drawPart(ref.current, part);
       setTimeout(() => continueRender(wait), 0);
     };
     document.fonts.ready.then(look);
@@ -27,10 +28,10 @@ export const Deck: React.FC<{ topic: CarouselTopic; bare?: boolean }> = ({ topic
       gone = true;
       continueRender(wait);
     };
-  }, [n]);
+  }, [n, part]);
   return (
-    <AbsoluteFill ref={ref} data-deck style={{ overflow: "hidden" }}>
-      {bare && <style>{"[data-deck] * { color: transparent !important; } [data-deck] text, [data-deck] text * { fill: transparent !important; }"}</style>}
+    <AbsoluteFill ref={ref} style={{ overflow: "hidden" }}>
+      {part && <style>{PARTS}</style>}
       <Slide key={n} slide={slide} n={n} checked={checkedLine(carousel, slide)} />
     </AbsoluteFill>
   );

@@ -7,6 +7,7 @@
 // How a file is placed:
 //  0. Inside inbox/<topic>/                             -> that topic, GPS ignored
 //  1. GPS within a known place's radius (places.json)  -> that topic
+//     unless it was filed away: then as a new place
 //  2. GPS but no known place                            -> new topic "new-<date>-<n>",
 //     grouped with other new files within 150 m, and added to places.json
 //  3. No GPS, but shot within 20 min of a placed file   -> same topic as that file
@@ -14,6 +15,7 @@
 //  4. Nothing to go on                                  -> topics/_unsorted/raw
 // Nothing is overwritten: exact duplicates go to inbox/_duplicates, name clashes
 // get a -2, -3 suffix. Every move is logged in logs/ so --undo can reverse it.
+// What it can't sort is named; it exits 1 when that is a whole folder, for its name.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -114,6 +116,9 @@ const destination = (src: string, dir: string): string | null => {
   }
 };
 
+// A topic that is finished with, in posted/. Its name is taken, so nothing new goes under it.
+const filed = (slug: string) => existsSync(join("posted", slug));
+
 const undo = () => {
   if (!existsSync("logs")) return console.log("nothing to undo");
   const logs = readdirSync("logs").filter((f) => f.startsWith("sort-")).sort();
@@ -160,19 +165,33 @@ const main = () => {
   // Subfolders force a topic: inbox/night-market/IMG_1.mov -> topics/night-market.
   const entries = readdirSync(INBOX, { withFileTypes: true }).filter((e) => !e.name.startsWith(".") && !e.name.startsWith("_"));
   const forced = new Map<string, string>();
-  const badFolders: string[] = [];
+  const badFolders: string[] = [], filedFolders: string[] = [], ignored: string[] = [];
   for (const d of entries.filter((e) => e.isDirectory())) {
     if (!/^[a-z0-9-]+$/.test(d.name)) {
       badFolders.push(d.name);
       continue;
     }
-    for (const f of readdirSync(join(INBOX, d.name))) if (MEDIA.test(f)) forced.set(join(INBOX, d.name, f), d.name);
+    if (filed(d.name)) {
+      filedFolders.push(d.name);
+      continue;
+    }
+    for (const f of readdirSync(join(INBOX, d.name), { withFileTypes: true })) {
+      if (f.isFile() && MEDIA.test(f.name)) forced.set(join(INBOX, d.name, f.name), d.name);
+      else if (!f.name.startsWith(".")) ignored.push(`${d.name}/${f.name}${f.isDirectory() ? "/" : ""}`);
+    }
   }
   const loose = entries.filter((e) => e.isFile());
   const files = [...loose.filter((e) => MEDIA.test(e.name)).map((e) => join(INBOX, e.name)), ...forced.keys()];
-  const ignored = loose.filter((e) => !MEDIA.test(e.name)).map((e) => e.name);
+  ignored.push(...loose.filter((e) => !MEDIA.test(e.name)).map((e) => e.name));
+  const leftBehind = () => {
+    if (badFolders.length) console.log(`\nskipped folders (use lowercase-and-dashes names): ${badFolders.join(", ")}`);
+    for (const s of filedFolders) console.log(`\nskipped inbox/${s}: ${s} was filed away. Bring it back: npm run post-topic ${s} back, or give the folder another name`);
+    if (ignored.length) console.log(`\nnot a photo or video, left in inbox: ${ignored.join(", ")}`);
+    if (badFolders.length || filedFolders.length) process.exitCode = 1;
+  };
   if (files.length === 0) {
-    console.log("inbox is empty");
+    console.log(badFolders.length || filedFolders.length || ignored.length ? "nothing sorted: the inbox has no photo or video that can be" : "inbox is empty");
+    leftBehind();
     return;
   }
   const places: Place[] = existsSync(PLACES) ? JSON.parse(readFileSync(PLACES, "utf8")) : [];
@@ -194,10 +213,11 @@ const main = () => {
   for (const m of metas) {
     if (slugOf.has(m.file) || m.lat === undefined || m.lon === undefined) continue;
     const p = { lat: m.lat, lon: m.lon };
-    const known = places
+    const around = places
       .map((pl) => ({ pl, d: distM(p, pl) }))
       .filter(({ pl, d }) => d <= pl.radiusM)
-      .sort((a, b) => a.d - b.d)[0];
+      .sort((a, b) => a.d - b.d);
+    const known = around.find(({ pl }) => !filed(pl.slug));
     if (known) {
       slugOf.set(m.file, known.pl.slug);
       reason.set(m.file, `${Math.round(known.d)} m from ${known.pl.slug}`);
@@ -207,13 +227,13 @@ const main = () => {
     if (!group) {
       const day = (m.time ?? new Date()).toISOString().slice(0, 10);
       let n = 1;
-      const taken = (s: string) => existsSync(join("topics", s)) || [...places, ...created].some((x) => x.slug === s);
+      const taken = (s: string) => existsSync(join("topics", s)) || filed(s) || [...places, ...created].some((x) => x.slug === s);
       while (taken(`new-${day}-${n}`)) n++;
       group = { slug: `new-${day}-${n}`, lat: p.lat, lon: p.lon, radiusM: NEW_RADIUS_M };
       created.push(group);
     }
     slugOf.set(m.file, group.slug);
-    reason.set(m.file, `new place ${p.lat.toFixed(5)},${p.lon.toFixed(5)}`);
+    reason.set(m.file, `new place ${p.lat.toFixed(5)},${p.lon.toFixed(5)}${around.length ? `, near ${around[0].pl.slug}, which was filed away` : ""}`);
   }
 
   // 3 + 4: no GPS. Borrow the topic of the closest-in-time placed file, from this
@@ -324,8 +344,12 @@ const main = () => {
     console.log("\nnew places (rename with: npm run rename-topic <old> <new>):");
     for (const c of used) console.log(`  ${c.slug}  https://maps.google.com/?q=${c.lat},${c.lon}`);
   }
-  if (badFolders.length) console.log(`\nskipped folders (use lowercase-and-dashes names): ${badFolders.join(", ")}`);
-  if (ignored.length) console.log(`\nnot media, left in inbox: ${ignored.join(", ")}`);
+  const unwritten = [...counts.keys()].filter((s) => !s.startsWith("_") && !["reel.ts", "story.ts", "carousel.ts"].some((f) => existsSync(join("topics", s, f)))).sort();
+  if (unwritten.length) {
+    console.log("\nnothing written for these yet. Rename first if you want another name, then:");
+    for (const s of unwritten) console.log(`  npm run new ${s}`);
+  }
+  leftBehind();
   console.log(`\n${moves.length - dupes} ${dry ? "to move" : "moved"}, ${dupes} duplicates, ${counts.get("_unsorted") ?? 0} unsorted, ${ignored.length} ignored`);
 };
 

@@ -159,7 +159,7 @@ npm run new night-market</code></pre>
       <ul>
         <li><strong>Narrated videos</strong> (called stories in the commands and guides). You write the script and the scenes; Jauntcut checks the script, records the voice and times the movement to it. The voice needs an ElevenLabs account: put its key in a file called <code>.env</code>, and check that your plan allows how you will use the recording. The script's words are sent to ElevenLabs. <a href="https://github.com/iamVBJ/jauntcut/blob/main/docs/blueprint.md">Read the story guide</a>.</li>
         <li><strong>Carousels.</strong> Itineraries and tips as still slides, exported with a caption, picture descriptions and a list of sources. No account needed. <a href="https://github.com/iamVBJ/jauntcut/blob/main/docs/carousels.md">Read the carousel guide</a>.</li>
-        <li><strong>Posting.</strong> Sends an approved post to YouTube or Instagram at a set time, through your own accounts. It is new and has not been tried on a live account yet. <a href="https://github.com/iamVBJ/jauntcut/blob/main/docs/posting.md">Read the posting guide</a>.</li>
+        <li><strong>Posting.</strong> Puts the files, the words and the steps in one folder for you to post by hand. Or sends an approved post to YouTube or Instagram at a set time, through your own accounts. Sending is new and has not been tried on a live account yet. <a href="https://github.com/iamVBJ/jauntcut/blob/main/docs/posting.md">Read the posting guide</a>.</li>
       </ul>
       <p>The voice, photo search and posting commands need Node 22.9 or newer.</p>
 
@@ -168,7 +168,7 @@ npm run new night-market</code></pre>
         <table>
           <thead><tr><th>Command</th><th>What it does</th></tr></thead>
           <tbody>
-            <tr><td><code>npm run new &lt;name&gt;</code></td><td>Creates a reel folder from the template</td></tr>
+            <tr><td><code>npm run new &lt;name&gt;</code></td><td>Starts a reel. Add <code>story</code> or <code>carousel</code> after the name for the other two</td></tr>
             <tr><td><code>npm run sort</code></td><td>Sorts everything in <code>inbox/</code> into reels by GPS and time</td></tr>
             <tr><td><code>npm run media &lt;name&gt;</code></td><td>Converts media and analyses the beat</td></tr>
             <tr><td><code>npm run review &lt;name&gt;</code></td><td>Frame strips, blur and shake, activity and burned-in text, to pick moments; the checks need it</td></tr>
@@ -177,12 +177,15 @@ npm run new night-market</code></pre>
             <tr><td><code>npm run render &lt;name&gt;</code></td><td>Checks, renders, and makes the Instagram copy</td></tr>
             <tr><td><code>npm run song -- search "&lt;title&gt;"</code></td><td>Finds a song to cut a guide copy of an Instagram sound</td></tr>
             <tr><td><code>npm run ideas</code></td><td>Gathers topics for stories, trips and tips</td></tr>
+            <tr><td><code>npm run results &lt;name&gt; &lt;account&gt; views=12.4K</code></td><td>Notes how a post did, so better kinds of idea move up the list. You type the numbers; no account is connected</td></tr>
             <tr><td><code>npm run script &lt;name&gt;</code></td><td>Checks a story's script before it is recorded</td></tr>
             <tr><td><code>npm run voice &lt;name&gt;</code></td><td>Records the narrator. Uses ElevenLabs credits</td></tr>
             <tr><td><code>npm run sound &lt;name&gt;</code></td><td>Mixes waves, wind and effects under the voice</td></tr>
             <tr><td><code>npm run frames &lt;name&gt;</code></td><td>Saves stills of a story, without making a video</td></tr>
             <tr><td><code>npm run carousel &lt;name&gt;</code></td><td>Checks a carousel and exports its slides</td></tr>
             <tr><td><code>npm run post &lt;name&gt;</code></td><td>Prepares a post for you to approve; nothing is sent yet</td></tr>
+            <tr><td><code>npm run rename-topic &lt;old&gt; &lt;new&gt;</code></td><td>Gives a post another name, with everything made for it</td></tr>
+            <tr><td><code>npm run post-topic &lt;name&gt;</code></td><td>Files a finished post away, with everything made for it. Add <code>back</code> to undo it</td></tr>
           </tbody>
         </table>
       </div>

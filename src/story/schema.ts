@@ -4,8 +4,9 @@ import type { StoryLine } from "./timing";
 
 // What a viewer will ask, and the words of the script that answer it. One left open says why.
 export type Question = { ask: string; answer: string } | { ask: string; leftOpen: string };
-// `backs`: the words of the script a source stands behind. Without it, a source for the picture.
-export type Source = { claim: string; url: string; backs?: string[] };
+// `backs`: the words of the script a source stands behind. `shows`: words with a number that are only
+// drawn, not said, like the years on a timeline. Without either, a source for the picture.
+export type Source = { claim: string; url: string; backs?: string[]; shows?: string[] };
 
 // A narrated story: the words, who says them, and where every claim comes from.
 export type Story = {

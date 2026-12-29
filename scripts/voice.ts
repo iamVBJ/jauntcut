@@ -11,6 +11,7 @@ import type { Story } from "../src/story/schema";
 import { type Alignment, lineTimes, matchSound, spokenText } from "../src/story/timing";
 import { pausesIn } from "./audio";
 import { checkScript } from "./script-rules";
+import { writeChanged } from "./topic-files";
 
 const MODEL = "eleven_v4";
 
@@ -18,7 +19,7 @@ const MODEL = "eleven_v4";
 const save = (story: Story, mp3: string, json: string, heard: Alignment) => {
   const alignment = matchSound(heard, pausesIn(mp3));
   const lines = lineTimes(story.lines, alignment); // throws if the timings don't match the words
-  writeFileSync(json, JSON.stringify({ text: spokenText(story.lines), voice: story.voice.id, model: MODEL, lines, alignment, heard }) + "\n");
+  writeChanged(json, JSON.stringify({ text: spokenText(story.lines), voice: story.voice.id, model: MODEL, lines, alignment, heard }) + "\n");
   lines.forEach((t, i) => console.log(`${t.from.toFixed(2)}-${t.to.toFixed(2)}  ${story.lines[i].caption}`));
 };
 

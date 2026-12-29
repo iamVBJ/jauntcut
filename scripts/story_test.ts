@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { type Camera, cameraBetween, cameraTransform, clipRing, landFor, kmBetween, unwrap, view } from "../src/story/geo";
 import type { Story } from "../src/story/schema";
 import { cueTime, lineTimes, matchSound, sceneLines, spokenText } from "../src/story/timing";
-import { checkScript } from "./script-rules";
+import { checkScript, onlyDrawn, shownWrong } from "./script-rules";
 
 // One character every 0.1 s, so expected times can be read off by counting.
 const align = (text: string) => ({
@@ -234,4 +234,54 @@ test("length is counted from what the voice says, without its delivery tags", ()
   const lines = script().lines;
   const said = checkScript(script({ lines: [{ caption: "A short hook.", say: "[warm and low] A very short hook." }, ...lines.slice(1)] }));
   assert.equal(said.words, checkScript(script()).words + 1);
+});
+
+// ---- numbers that are only drawn ----
+const shows = (...said: string[]) => script({ sources: [...script().sources, { claim: "the trees", url: "https://example.org", shows: said }] });
+test("a number on the screen that the script does not say needs a source", () => {
+  assert.deepEqual(onlyDrawn("The sea fell in 1700.", script()), []);
+  assert.deepEqual(onlyDrawn("Trees dated, 1885", script()), ["1885"]);
+  assert.deepEqual(onlyDrawn("1700 to 1885", script()), ["1885"]);
+  assert.deepEqual(onlyDrawn("About ten hours", script()), ["ten"]);
+  assert.deepEqual(onlyDrawn("No number here", script()), []);
+});
+test("a number is only the same when it is the whole of it", () => {
+  assert.deepEqual(onlyDrawn("17000 people", script()), ["17000"]);
+  assert.deepEqual(onlyDrawn("In 170", script()), ["170"]);
+});
+test("a number is the same in words and in digits", () => {
+  const says = (caption: string) => script({ lines: [{ caption }] });
+  assert.deepEqual(onlyDrawn("10 hours", says("It took about ten hours.")), []);
+  assert.deepEqual(onlyDrawn("300 years, 1,200 km, 45 boats", says("Three hundred years, twelve hundred km and forty-five boats.")), []);
+  assert.deepEqual(onlyDrawn("2,500,000 people", says("Two million five hundred thousand people.")), []);
+  assert.deepEqual(onlyDrawn("Ten hours", says("It took 10 hours.")), []);
+  assert.deepEqual(onlyDrawn("100 years", says("Three hundred years.")), ["100"]);
+  assert.deepEqual(onlyDrawn("40 boats", says("Forty-five boats.")), ["40"]);
+  assert.deepEqual(onlyDrawn("Three hundred boats", says("Three boats, a hundred men.")), ["Three hundred"]);
+});
+test("a year said in words is that year, and not its parts added up", () => {
+  const says = (caption: string) => script({ lines: [{ caption }] });
+  for (const [said, year] of [["nineteen eighty", "1980"], ["twenty twenty-four", "2024"], ["nineteen forty-five", "1945"], ["seventeen hundred", "1700"], ["twenty ten", "2010"], ["nineteen zero five", "1905"], ["two thousand and five", "2005"], ["nine eleven", "911"]])
+    assert.deepEqual(onlyDrawn(`${year} it says`, says(`In ${said} the wall fell.`)), [], said);
+  assert.deepEqual(onlyDrawn("99 dead", says("In nineteen eighty the wall fell.")), ["99"]);
+  assert.deepEqual(onlyDrawn("44 boats", says("In twenty twenty-four it came back.")), ["44"]);
+  assert.deepEqual(onlyDrawn("125 boats, 25 men", says("One hundred twenty-five boats and twenty five men.")), []);
+});
+test("a source stands behind the words it shows, and no more", () => {
+  const story = shows("1885", "7 km wide");
+  assert.deepEqual(onlyDrawn("Trees dated, 1885", story), []);
+  assert.deepEqual(onlyDrawn("A rift  7 km\nwide", story), []);
+  assert.deepEqual(onlyDrawn("7 people", story), ["7"]);
+});
+test("a number shown alone stands behind a label that is only that number", () => {
+  assert.deepEqual(onlyDrawn("7", shows("7")), []);
+  assert.deepEqual(onlyDrawn("7 people", shows("7")), ["7"]);
+  assert.deepEqual(onlyDrawn("17 km wide", shows("7 km wide")), ["17"]);
+  assert.match(shownWrong(shows("7"), ["7 people"])[0], /"7".*no line draws/);
+  assert.deepEqual(shownWrong(shows("7"), ["7"]), []);
+});
+test("shows that name nothing on the screen are refused", () => {
+  assert.deepEqual(shownWrong(shows("1885"), ["Trees dated, 1885"]), []);
+  assert.match(shownWrong(shows("1886"), ["Trees dated, 1885"])[0], /"1886".*no line draws/);
+  assert.match(shownWrong(shows(" "), [""])[0], /empty/);
 });

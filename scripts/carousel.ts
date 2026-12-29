@@ -14,7 +14,7 @@ import { outsideFonts } from "../src/fonts";
 import { makeBundle } from "./bundle";
 import { checkCarousel, slideProblems } from "./carousel-rules";
 import { jpegProblems } from "./jpeg";
-import { hardToRead, pixelsOf } from "./over-photo";
+import { hardToRead, notMeasured, partsOf } from "./legible";
 import { creditLine, type Photo, photoProblems } from "./photo-rules";
 
 (async () => {
@@ -42,6 +42,7 @@ import { creditLine, type Photo, photoProblems } from "./photo-rules";
     process.exit(problems.length ? 1 : 0); // a stopped drawing may leave something open that would wait for ever
   };
   if (mode === "check") return finish();
+  if (!c.slides.length) throw new Error(`${slug} has no slides yet: write them in topics/${slug}/carousel.ts, then: npm run carousel ${slug} check`);
   const dir = join("out", "carousels", slug);
   mkdirSync(dir, { recursive: true });
   // The last export goes first, so after a failed one there are no old slides to post by mistake.
@@ -53,12 +54,11 @@ import { creditLine, type Photo, photoProblems } from "./photo-rules";
   const photosFile = join("topics", slug, "photos.json");
   const onFile = existsSync(photosFile) ? (JSON.parse(readFileSync(photosFile, "utf8")) as Record<string, Photo>) : {};
   const used = new Set<string>();
-  const loose: string[] = [], foreign: string[] = [], drawn: string[] = [];
+  const skipped: string[] = [], foreign: string[] = [], drawn: string[] = [];
   const serveUrl = await makeBundle();
   const browser = await openBrowser("chrome");
   try {
     const composition = await selectComposition({ serveUrl, id: `${slug}-carousel`, inputProps: {}, puppeteerInstance: browser });
-    const bare = await selectComposition({ serveUrl, id: `${slug}-carousel`, inputProps: { bare: true }, puppeteerInstance: browser });
     for (let n = 1; n <= c.slides.length; n++) {
       const reports: (Drawn & { n: number })[] = [], errors: string[] = [];
       const output = join(tmp, `${n}.jpg`);
@@ -80,18 +80,20 @@ import { creditLine, type Photo, photoProblems } from "./photo-rules";
       for (const p of photos.problems) problems.push(`slide ${n}: ${p}`);
       for (const p of photos.used) used.add(p);
       if (measured) {
-        // Drawn once more without its letters, to see what is behind them.
-        const under = join(tmp, `${n}-bare.png`);
-        await renderStill({ composition: bare, serveUrl, output: under, frame: n - 1, puppeteerInstance: browser, imageFormat: "png", inputProps: { bare: true }, logLevel: "error" });
-        for (const hard of hardToRead(measured.texts, pixelsOf(under, WIDTH, HEIGHT))) problems.push(`slide ${n}: ${hard}`);
+        const [ground, letters] = await Promise.all((["ground", "letters"] as const).map(async (part) => {
+          const file = join(tmp, `${n}-${part}.png`);
+          await renderStill({ composition: { ...composition, props: { part } }, serveUrl, output: file, frame: n - 1, puppeteerInstance: browser, imageFormat: "png", inputProps: { part }, logLevel: "error" });
+          return file;
+        }));
+        if (existsSync(output)) for (const hard of hardToRead(measured.texts, partsOf(output, ground, letters, WIDTH, HEIGHT))) problems.push(`slide ${n}: ${hard}`);
+        for (const s of notMeasured(measured.texts)) skipped.push(`slide ${n}: ${s}`);
       }
       for (const t of measured?.texts ?? []) {
-        if (t.loose) loose.push(`slide ${n}: ${t.text.trim()}`);
         const others = outsideFonts(t.text.trim());
         if (others.length) foreign.push(`slide ${n}: ${others.join(" ")} in "${t.text.trim()}"`);
       }
     }
-    list("Marked loose, so not checked for size, place or being readable", loose);
+    list("Not measured: a word marked loose is not checked for size or place either", skipped);
     list("Photos: does each really show what the slide says?", [...used].map((name) => `${name}: ${onFile[name].from === "own" ? "your own" : `"${onFile[name].title}", ${onFile[name].licence}`}${onFile[name].people ? ", shows people who can be recognised" : ""}`));
     const credits = [...used].flatMap((name) => creditLine(onFile[name]) ?? []);
     const caption = credits.length ? `${c.caption}\n\nPhotos:\n${credits.join("\n")}` : c.caption;

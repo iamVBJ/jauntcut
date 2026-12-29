@@ -7,7 +7,7 @@ import { join } from "node:path";
 export const WRITABLE = ["reel.ts", "story.ts", "scenes.tsx", "carousel.ts", "slides.tsx", "post.ts"] as const;
 export const READABLE = [...WRITABLE, "photos.json", "media.json", "music.json", "layout.json"] as const;
 export type Kind = "reel" | "story" | "carousel";
-const MAIN: Record<Kind, string> = { reel: "reel.ts", story: "story.ts", carousel: "carousel.ts" };
+export const MAIN: Record<Kind, string> = { reel: "reel.ts", story: "story.ts", carousel: "carousel.ts" };
 const LONGEST = 100_000; // letters handed over at once
 
 export const SLUG = /^[a-z0-9][a-z0-9-]*$/; // no dots or slashes, so a topic is always one folder in topics/

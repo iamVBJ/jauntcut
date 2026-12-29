@@ -11,12 +11,13 @@ carousel.ts -> check -> slides.tsx -> look -> you approve -> export -> post
 
 | Step | Do this | You get |
 | --- | --- | --- |
-| 1. Words | write `topics/<slug>/carousel.ts`, then `npm run carousel <slug> check` | every fact beside its source, and anything missing. Nothing is drawn |
+| 1. Words | `npm run new <slug> carousel`, write `topics/<slug>/carousel.ts`, then `npm run carousel <slug> check` | every fact beside its source, and anything missing. Nothing is drawn |
 | 2. Map | give `map` in `carousel.ts`, then `npm run map <slug>` | `topics/<slug>/map.json`: the coastline, if the slides need one |
 | 3. Photos | `npm run photos <slug> near`, pick, then `take <id> <name>` | real photos taken at each stop, each kept with its licence and credit |
 | 4. Slides | write `topics/<slug>/slides.tsx` | one component that draws each slide |
 | 5. Look | `npm run carousel <slug> look` | `out/carousels/<slug>/look.jpg`, all slides side by side, even if a check fails |
 | 6. Export | `npm run carousel <slug>` | the slides, caption, picture descriptions and sources, only if every check passes |
+| 7. File away | once posted, `npm run post-topic <slug>` | everything moved to `posted/<slug>/`; `back` at the end brings it back |
 
 `npm run studio` shows it too, under Carousels: one frame is one slide.
 
@@ -78,8 +79,8 @@ it left out and why.
 - Words in `carousel.ts` that are not on the slide, and numbers on a slide that are not in
   `carousel.ts`. So what was checked is what is shown.
 - Words that don't stand out from what is behind them: 3 to 1 for large words, 4.5 to 1 for words under
-  67 px, over the whole line and at every letter. Each slide is drawn a second time without its
-  letters to measure this.
+  67 px, over the whole line and at every letter, on a drawing or a photo.
+- Words with something drawn over most of a letter, or not in one plain colour, so they can't be measured.
 
 **Photos**
 - A picture with no licence on file, a photo that is enlarged, or one not drawn with `<Photo>`.
@@ -90,7 +91,7 @@ it left out and why.
 
 Some things it lists and does not refuse, because a person has to judge them: numbers that are our
 own plan and not a claim (`own`), travel times that are our estimate, facts without a number and
-without a source, words marked `data-loose`, letters the slide's font does not have, and whether each photo shows
+without a source, words marked `data-loose` or too faint to measure, letters the slide's font does not have, and whether each photo shows
 what the slide says or shows people who can be recognised.
 
 ## Why it works this way

@@ -17,6 +17,9 @@ export type Post = {
   paidVoiceSince?: string; // the day the paid voice plan started: the free one allows no commercial use
 };
 
+// To post by hand (npm run pack) only the words are needed.
+export type HandPost = Partial<Post>;
+
 export type Media = { path: string; type: "image/jpeg" | "video/mp4"; bytes: number; sha256: string; alt?: string };
 export type VideoFacts = {
   codec: string; width: number; height: number; fps: number; seconds: number; bytes: number;

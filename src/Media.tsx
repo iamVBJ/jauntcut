@@ -47,6 +47,8 @@ const RisingText: React.FC<{ text: string; x: number; y: number; size: number; r
   const sinkEase = { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.bezier(0.7, 0, 0.84, 0) } as const;
   return (
     <div
+      data-line
+      data-loose // it stands in the scene, and may be partly behind something
       style={{
         position: "absolute", left: x, top: y, transform: "translate(-50%, -100%)", overflow: "hidden",
         display: "flex", fontFamily: anton, fontSize: size, lineHeight: 1, color, textShadow: shadow, whiteSpace: "pre",

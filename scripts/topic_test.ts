@@ -1,0 +1,379 @@
+// Starting a post and filing it away, with the real commands in a folder of its own.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { after, test } from "node:test";
+import { pathToFileURL } from "node:url";
+import { checkCarousel } from "./carousel-rules";
+import { checkScript } from "./script-rules";
+import { writeChanged } from "./topic-files";
+
+const repo = resolve(__dirname, ".."), roots: string[] = [];
+after(() => roots.forEach((r) => rmSync(r, { recursive: true, force: true })));
+
+const folder = (files: Record<string, string> = {}) => {
+  const root = mkdtempSync(join(tmpdir(), "topic-"));
+  roots.push(root);
+  mkdirSync(join(root, "src"));
+  cpSync(join(repo, "topics/_template"), join(root, "topics/_template"), { recursive: true });
+  for (const [f, body] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, f)), { recursive: true });
+    writeFileSync(join(root, f), body);
+  }
+  const run = (script: string, ...args: string[]) => {
+    const r = spawnSync(join(repo, "node_modules/.bin/tsx"), [join(repo, "scripts", script), ...args], { cwd: root, encoding: "utf8" });
+    return { exit: r.status, said: r.stdout + r.stderr };
+  };
+  // Every file there is and what is in it, but for the list the commands write themselves.
+  const all = () => Object.fromEntries(readdirSync(root, { recursive: true, encoding: "utf8" }).sort()
+    .filter((f) => statSync(join(root, f)).isFile() && f !== "src/topics.generated.ts").map((f) => [f, readFileSync(join(root, f), "utf8")]));
+  return { root, run, all, has: (f: string) => existsSync(join(root, f)), read: (f: string) => readFileSync(join(root, f), "utf8") };
+};
+
+const STORY = 'export const story = { slug: "tide", lines: [] };\n';
+const topic = (slug: string) => ({ [`topics/${slug}/story.ts`]: STORY, [`topics/${slug}/scenes.tsx`]: "export const Scene = () => null;\n" });
+
+// ---- starting ----
+test("a new topic is a reel unless a kind is given, with its two folders", () => {
+  const s = folder();
+  const r = s.run("new-topic.ts", "night-market");
+  assert.equal(r.exit, 0, r.said);
+  assert.match(s.read("topics/night-market/reel.ts"), /slug: "night-market"/);
+  assert.ok(s.has("topics/night-market/raw") && s.has("topics/night-market/music"));
+  assert.match(s.read("src/topics.generated.ts"), /night-market\/reel/);
+  assert.match(r.said, /npm run media night-market/);
+});
+
+for (const [kind, file, next] of [["story", "story.ts", /npm run script tide/], ["carousel", "carousel.ts", /npm run carousel tide check/]] as const)
+  test(`a new ${kind} has its own file and nothing of a reel's, and says what comes next`, () => {
+    const s = folder();
+    const r = s.run("new-topic.ts", "tide", kind);
+    assert.equal(r.exit, 0, r.said);
+    assert.deepEqual(readdirSync(join(s.root, "topics/tide")), [file]);
+    assert.match(s.read(`topics/tide/${file}`), /slug: "tide"/);
+    assert.doesNotMatch(s.read(`topics/tide/${file}`), /__SLUG__/);
+    assert.match(r.said, next);
+  });
+
+test("a story just started is checked, and is not ready", async () => {
+  const s = folder();
+  s.run("new-topic.ts", "tide", "story");
+  const { story } = await import(pathToFileURL(join(s.root, "topics/tide/story.ts")).href);
+  const { problems } = checkScript(story);
+  assert.ok(problems.some((p) => /^0 spoken words/.test(p)) && problems.some((p) => /^0 viewer questions/.test(p)), problems.join("\n"));
+  const r = s.run("script.ts", "tide");
+  assert.equal(r.exit, 1);
+  assert.match(r.said, /FAIL  0 spoken words/);
+});
+
+test("a carousel just started is checked, and is not ready", async () => {
+  const s = folder();
+  s.run("new-topic.ts", "tide", "carousel");
+  const { carousel } = await import(pathToFileURL(join(s.root, "topics/tide/carousel.ts")).href);
+  const { problems } = checkCarousel(carousel, "2027-01-10");
+  assert.ok(problems.includes("the first slide is not the cover") && problems.includes("no caption"), problems.join("\n"));
+  assert.equal(s.run("carousel.ts", "tide", "check").exit, 1);
+});
+
+test("nothing is started over a topic, one filed away, a wrong name or an unknown kind", () => {
+  const s = folder({ ...topic("tide"), "posted/coast/topic/reel.ts": "" }), before = s.all();
+  for (const [args, why] of [
+    [["tide", "carousel"], /topics\/tide is already there/],
+    [["coast"], /coast was filed away.*npm run post-topic coast back/s],
+    [["Tide Pools"], /small letters, numbers and dashes/],
+    [["../out"], /small letters, numbers and dashes/],
+    [["dunes", "video"], /"video" is not a kind: reel, story or carousel/],
+    [["carousel"], /usage: npm run new <name> \[reel\|story\|carousel\]/],
+    [[], /usage: npm run new <name> \[reel\|story\|carousel\]/],
+  ] as const) {
+    const r = s.run("new-topic.ts", ...args);
+    assert.equal(r.exit, 1, `${args}: ${r.said}`);
+    assert.match(r.said, why);
+  }
+  assert.deepEqual(s.all(), before);
+});
+
+test("footage sorted into a topic is started where it is, whatever the kind", () => {
+  for (const [kind, file] of [["reel", "reel.ts"], ["story", "story.ts"]] as const) {
+    const s = folder({ "topics/tide/raw/a.mov": "film" }), r = s.run("new-topic.ts", "tide", kind);
+    assert.equal(r.exit, 0, r.said);
+    assert.match(s.read(`topics/tide/${file}`), /slug: "tide"/);
+    assert.equal(s.read("topics/tide/raw/a.mov"), "film");
+    assert.equal(s.has("topics/tide/music"), kind === "reel");
+    if (kind === "reel") assert.match(r.said, /1 file in topics\/tide\/raw/);
+  }
+});
+test("a topic with footage and nothing written yet is named in the list, with what to do", () => {
+  const s = folder({ "topics/coast/raw/a.mov": "film", "topics/low-water/raw/a.mov": "film", ...topic("low-water") });
+  const { said } = s.run("topics.ts");
+  assert.match(said, /coast.*no reel\.ts yet: npm run new coast/);
+  assert.doesNotMatch(said, /low-water.*npm run new/);
+});
+
+// ---- filing away ----
+const MADE = {
+  ...topic("tide"), "topics/tide/voice.json": "{}", "public/tide/voice.mp3": "voice", "review/tide/report.json": "{}",
+  "out/tide.mp4": "master", "out/instagram/tide.mp4": "copy", "out/instagram/tide-audio.txt": "card",
+  "out/stories/tide/1.png": "still", "out/carousels/tide/1.jpg": "slide", "out/posts/tide/look.html": "page", "out/packs/tide/caption.txt": "words",
+  "out/archive/tide-1.mp4": "older", "out/qa/tide-cuts.jpg": "sheet", ".cache/qa-tide.json": "{}",
+};
+// A topic whose name begins the same way: none of its files are tide's.
+const POOLS = {
+  ...topic("tide-pools"), "public/tide-pools/voice.mp3": "pools", "out/tide-pools.mp4": "pools", "out/instagram/tide-pools.mp4": "pools",
+  "out/archive/tide-pools-1.mp4": "pools", "out/qa/tide-pools-cuts.jpg": "pools",
+};
+
+test("everything made for a topic is filed away, and nothing of one with a longer name", () => {
+  const s = folder({ ...MADE, ...POOLS });
+  const r = s.run("post-topic.ts", "tide");
+  assert.equal(r.exit, 0, r.said);
+  const all = s.all();
+  for (const f of Object.keys(MADE)) assert.ok(!s.has(f), `${f} is still there`);
+  for (const [f, body] of Object.entries(POOLS)) assert.equal(all[f], body, f);
+  const filed = Object.entries(all).filter(([f]) => f.startsWith("posted/tide/") && f !== "posted/tide/filed.json").map(([, body]) => body);
+  assert.deepEqual(filed.sort(), Object.values(MADE).sort());
+  assert.equal(all["posted/tide/out/tide.mp4"], "master");
+  const list = s.read("src/topics.generated.ts");
+  assert.match(list, /topics\/tide-pools\/story/);
+  assert.doesNotMatch(list, /topics\/tide\//);
+});
+
+test("a carousel and a reel are filed away too", () => {
+  for (const file of ["carousel.ts", "reel.ts"]) {
+    const s = folder({ [`topics/coast/${file}`]: "x", "out/carousels/coast/1.jpg": "slide" });
+    assert.equal(s.run("post-topic.ts", "coast").exit, 0);
+    assert.equal(s.read(`posted/coast/topic/${file}`), "x");
+    assert.ok(!s.has("out/carousels/coast"));
+  }
+});
+
+test("bringing it back leaves every file as it was", () => {
+  const baseline = JSON.stringify({ "tide@1": "a", "tide-pools@1": "b" }, null, 1);
+  const s = folder({ ...MADE, ...POOLS, ".cache/regress/baseline.json": baseline }), before = s.all();
+  s.run("post-topic.ts", "tide");
+  assert.deepEqual(JSON.parse(s.read(".cache/regress/baseline.json")), { "tide-pools@1": "b" });
+  writeFileSync(join(s.root, "posted/tide/.DS_Store"), "Finder's");
+  const r = s.run("post-topic.ts", "tide", "back");
+  assert.equal(r.exit, 0, r.said);
+  assert.deepEqual(JSON.parse(s.read(".cache/regress/baseline.json")), JSON.parse(baseline));
+  const { ".cache/regress/baseline.json": _, ...now } = s.all(), { ".cache/regress/baseline.json": __, ...then } = before;
+  assert.deepEqual(now, then);
+  assert.ok(!s.has("posted/tide"));
+  assert.match(s.read("src/topics.generated.ts"), /topics\/tide\/story/);
+});
+
+test("it is not brought back over something, nor out from under files added since", () => {
+  const s = folder(MADE);
+  s.run("post-topic.ts", "tide");
+  mkdirSync(join(s.root, "topics/tide"));
+  writeFileSync(join(s.root, "topics/tide/reel.ts"), "a new one");
+  const over = s.run("post-topic.ts", "tide", "back");
+  assert.equal(over.exit, 1);
+  assert.match(over.said, /topics\/tide is already there/);
+  rmSync(join(s.root, "topics/tide"), { recursive: true });
+  writeFileSync(join(s.root, "posted/tide/notes.txt"), "mine");
+  const extra = s.run("post-topic.ts", "tide", "back");
+  assert.equal(extra.exit, 1);
+  assert.match(extra.said, /posted\/tide\/notes\.txt/);
+  assert.equal(s.read("posted/tide/notes.txt"), "mine");
+  assert.ok(s.has("posted/tide/topic/story.ts"));
+});
+
+test("what was deleted from posted/ is named when the rest comes back", () => {
+  const s = folder(MADE);
+  s.run("post-topic.ts", "tide");
+  rmSync(join(s.root, "posted/tide/out/tide.mp4"));
+  const r = s.run("post-topic.ts", "tide", "back");
+  assert.equal(r.exit, 0, r.said);
+  assert.match(r.said, /not in posted\/tide any more: out\/tide\.mp4/);
+  assert.ok(s.has("topics/tide/story.ts") && !s.has("out/tide.mp4"));
+});
+
+test("a post that is waiting or half sent stays where it is", () => {
+  const sent = (o: object) => JSON.stringify({ "places-yt": { at: "2020-01-01T10:00:00Z", done: true, ...o } });
+  for (const [record, why] of [
+    [sent({ at: "2999-01-01T10:00:00Z" }), /places-yt.*2999-01-01.*npm run post tide cancel/s],
+    [sent({ done: false }), /places-yt.*halfway/s],
+  ] as const) {
+    const s = folder({ ...MADE, "posts/tide.json": record }), before = s.all();
+    const r = s.run("post-topic.ts", "tide");
+    assert.equal(r.exit, 1, r.said);
+    assert.match(r.said, why);
+    assert.deepEqual(s.all(), before);
+  }
+  for (const record of [sent({}), sent({ at: "2999-01-01T10:00:00Z", cancelled: true })]) {
+    const s = folder({ ...MADE, "posts/tide.json": record });
+    assert.equal(s.run("post-topic.ts", "tide").exit, 0);
+    assert.equal(s.read("posts/tide.json"), record, "what was sent where is still known");
+  }
+});
+
+test("a topic another one uses files from stays, and the other is named", () => {
+  for (const line of ['import land from "../tide/map.json";', "staticFile('tide/photos/pier.jpg')"]) {
+    const s = folder({ ...MADE, "topics/coast/story.ts": STORY, "topics/coast/scenes.tsx": line });
+    const r = s.run("post-topic.ts", "tide");
+    assert.equal(r.exit, 1);
+    assert.match(r.said, /topics\/coast\/scenes\.tsx/);
+    assert.ok(s.has("topics/tide/story.ts"));
+  }
+});
+
+test("a move that fails puts back what had already moved", () => {
+  const s = folder(MADE), before = s.all();
+  chmodSync(join(s.root, "out/qa"), 0o555);
+  const r = s.run("post-topic.ts", "tide");
+  chmodSync(join(s.root, "out/qa"), 0o755);
+  assert.equal(r.exit, 1);
+  assert.match(r.said, /nothing was moved/);
+  assert.deepEqual(s.all(), before);
+  assert.equal(s.run("post-topic.ts", "tide").exit, 0, "and it can be tried again");
+});
+
+test("what can't be filed away or brought back says why", () => {
+  const s = folder({ ...topic("tide"), "posted/tide/topic/story.ts": "", "topics/empty/notes.txt": "", "posted/old/topic/reel.ts": "" }), before = s.all();
+  for (const [args, why] of [
+    [["nowhere"], /no topics\/nowhere/], [["empty"], /no reel\.ts, story\.ts or carousel\.ts/], [["tide"], /posted\/tide is already there/],
+    [["../src"], /small letters, numbers and dashes/], [["_template"], /small letters, numbers and dashes/], [["tide", "bakc"], /usage/], [[], /usage/],
+    [["nowhere", "back"], /no posted\/nowhere/], [["old", "back"], /no record of where its files were/],
+  ] as const) {
+    const r = s.run("post-topic.ts", ...args);
+    assert.equal(r.exit, 1, `${args}: ${r.said}`);
+    assert.match(r.said, why);
+  }
+  assert.deepEqual(s.all(), before);
+});
+
+// ---- renaming ----
+test("renaming takes everything made for a topic along, and nothing of one with a longer name", () => {
+  const s = folder({ ...MADE, ...POOLS, "posts/tide.json": JSON.stringify({ yt: { at: "2020-01-01T10:00:00Z", done: true } }), ".cache/regress/baseline.json": JSON.stringify({ "tide@1": "a", "tide-pools@1": "b" }) });
+  const before = s.all(), r = s.run("rename-topic.ts", "tide", "low-water");
+  assert.equal(r.exit, 0, r.said);
+  const after = s.all(), named = (f: string) => f.replace(/(^|\/)(qa-)?tide(?=[/.]|-(audio|1|cuts))/, "$1$2low-water");
+  for (const f of Object.keys(POOLS)) assert.equal(after[f], before[f], f);
+  for (const f of [...Object.keys(MADE), "posts/tide.json"]) {
+    assert.ok(!s.has(f), `${f} is still there`);
+    assert.equal(after[named(f)], f === "topics/tide/story.ts" ? STORY.replace("tide", "low-water") : before[f], named(f));
+  }
+  assert.equal(Object.keys(after).length, Object.keys(before).length);
+  assert.deepEqual(JSON.parse(after[".cache/regress/baseline.json"]), { "low-water@1": "a", "tide-pools@1": "b" });
+  const list = s.read("src/topics.generated.ts");
+  assert.match(list, /topics\/low-water\/story/);
+  assert.doesNotMatch(list, /topics\/tide\//);
+});
+
+test("a reel, a story and a carousel each say their new name, and are then found by it", () => {
+  for (const [kind, file] of [["reel", "reel.ts"], ["story", "story.ts"], ["carousel", "carousel.ts"]] as const) {
+    const s = folder();
+    s.run("new-topic.ts", "tide", kind);
+    const before = s.read(`topics/tide/${file}`), r = s.run("rename-topic.ts", "tide", "low-water");
+    assert.equal(r.exit, 0, r.said);
+    assert.equal(s.read(`topics/low-water/${file}`), before.replace('slug: "tide"', 'slug: "low-water"'));
+  }
+  const s = folder();
+  s.run("new-topic.ts", "tide", "carousel");
+  s.run("rename-topic.ts", "tide", "low-water");
+  assert.match(s.run("carousel.ts", "low-water", "check").said, /the first slide is not the cover/); // checked, not turned away for its name
+});
+
+test("the name is changed where it is the post's name, and left where it is a word", () => {
+  const slides = (n: string) => `import land from "../../topics/${n}/map.json";\nconst W = 1080, SLUG = "${n}";\nexport const Slide = () => <><Photo slug="${n}" name="tide" /><Photo slug={'${n}'} name="a" /><Img src={staticFile("${n}/photos/tide.jpg")} /><p>tide/ebb "the tide/s"</p></>;\n`;
+  const words = (n: string) => `export const carousel = { slug: '${n}', title: "tide", slides: [{ words: { a: "The tide", b: "tide" } }] };\n`;
+  const s = folder({ "topics/tide/carousel.ts": words("tide"), "topics/tide/slides.tsx": slides("tide") });
+  assert.equal(s.run("rename-topic.ts", "tide", "low-water").exit, 0);
+  assert.equal(s.read("topics/low-water/carousel.ts"), words("low-water"));
+  assert.equal(s.read("topics/low-water/slides.tsx"), slides("low-water"));
+});
+
+test("another topic that uses its files follows, and is named", () => {
+  const line = (n: string) => `import land from "../${n}/map.json"; staticFile('${n}/photos/pier.jpg'); staticFile("tide-pools/a.jpg"); const name = "tide";`;
+  const s = folder({ ...MADE, ...POOLS, "topics/coast/story.ts": STORY.replace("tide", "coast"), "topics/coast/scenes.tsx": line("tide") });
+  const r = s.run("rename-topic.ts", "tide", "low-water");
+  assert.equal(r.exit, 0, r.said);
+  assert.equal(s.read("topics/coast/scenes.tsx"), line("low-water"));
+  assert.match(r.said, /topics\/coast\/scenes\.tsx/);
+});
+
+test("the place that sorts new footage into a topic follows it", () => {
+  const places = [{ slug: "tide", lat: 1, lon: 2, radiusM: 150 }, { slug: "tide-pools", lat: 3, lon: 4, radiusM: 150 }];
+  const s = folder({ ...topic("tide"), "places.json": JSON.stringify(places) });
+  s.run("rename-topic.ts", "tide", "low-water");
+  assert.deepEqual(JSON.parse(s.read("places.json")), [{ ...places[0], slug: "low-water" }, places[1]]);
+});
+
+test("its results and the idea it came from follow it", () => {
+  const files = (n: string) => ({ "results.json": JSON.stringify([{ post: n, views: 1 }, { post: "tide-pools", views: 2 }], null, 1), "ideas/2026-09-01/shortlist.json": JSON.stringify([{ title: "tide", topic: n }], null, 1) });
+  const s = folder({ ...topic("tide"), ...files("tide") });
+  assert.equal(s.run("rename-topic.ts", "tide", "low-water").exit, 0);
+  for (const [f, body] of Object.entries(files("low-water"))) assert.equal(s.read(f), body);
+});
+
+test("a finished post is still newer than what it was made from after a rename", () => {
+  const user = { "topics/coast/story.ts": STORY.replace("tide", "coast"), "topics/coast/scenes.tsx": 'staticFile("tide/photos/pier.jpg");' };
+  const s = folder({ ...MADE, ...user }), files = ["topics/tide/story.ts", "topics/coast/scenes.tsx"];
+  const when = new Date("2026-10-01T10:00:00Z"), at = (f: string) => statSync(join(s.root, f)).mtimeMs;
+  for (const f of files) utimesSync(join(s.root, f), when, when);
+  assert.equal(s.run("rename-topic.ts", "tide", "low-water").exit, 0);
+  assert.match(s.read("topics/low-water/story.ts") + s.read(files[1]), /slug: "low-water"[^]*low-water\/photos/);
+  assert.deepEqual([at("topics/low-water/story.ts"), at(files[1])], [when.getTime(), when.getTime()]);
+});
+
+test("a file made again with nothing new in it keeps its date", () => {
+  const file = join(folder({ "map.json": "[1]\n" }).root, "map.json"), when = new Date("2026-10-01T10:00:00Z"), at = () => statSync(file).mtimeMs;
+  utimesSync(file, when, when);
+  writeChanged(file, "[1]\n");
+  assert.equal(at(), when.getTime());
+  writeChanged(file, "[2]\n");
+  assert.ok(at() > when.getTime());
+});
+
+test("made files that still say the old name are listed", () => {
+  const s = folder({ ...MADE, "out/stories/tide/photos.html": "<code>npm run photos tide take 7</code>", "out/posts/tide/look.html": "<title>tide: ready to post?</title>", "out/stories/tide/credits.txt": "A tide pool. The tide" });
+  const { said } = s.run("rename-topic.ts", "tide", "low-water");
+  assert.match(said, /out\/stories\/low-water\/photos\.html/);
+  assert.match(said, /out\/posts\/low-water\/look\.html/);
+  assert.doesNotMatch(said, /credits\.txt/);
+});
+
+test("nothing is renamed onto something, or while it waits to go out, or to a wrong name", () => {
+  const sent = (o: object) => JSON.stringify({ yt: { at: "2020-01-01T10:00:00Z", done: true, ...o } });
+  for (const [files, args, why] of [
+    [{}, ["tide", "tide-pools"], /topics\/tide-pools is already there/],
+    [{ "posted/coast/topic/reel.ts": "" }, ["tide", "coast"], /coast was filed away/],
+    [{ "posted/coast/topic/reel.ts": "" }, ["coast", "cliffs"], /coast was filed away.*npm run post-topic coast back/s],
+    [{ "out/stories/coast/1.png": "old" }, ["tide", "coast"], /out\/stories\/coast is already there/],
+    [{ "posts/coast.json": sent({}) }, ["tide", "coast"], /posts\/coast\.json is already there/],
+    [{ "out/packs/coast/caption.txt": "old" }, ["tide", "coast"], /out\/packs\/coast is already there/],
+    [{ "results.json": '[{"post":"coast","where":"insta"}]' }, ["tide", "coast"], /results\.json.*coast/],
+    [{ "out/instagram/coast.mp4": "old" }, ["tide", "coast"], /out\/instagram\/coast\.mp4/],
+    [{ "out/qa/coast-text.jpg": "old" }, ["tide", "coast"], /out\/qa\/coast-text\.jpg/], // would pass for its own
+    [{ ...topic("coast-1"), }, ["tide", "coast"], /out\/archive\/coast-1\.mp4/], // would pass for coast-1's
+    [{ "posts/tide.json": sent({ at: "2999-01-01T10:00:00Z" }) }, ["tide", "coast"], /yt.*2999-01-01.*npm run post tide cancel/s],
+    [{ "posts/tide.json": sent({ done: false }) }, ["tide", "coast"], /yt.*halfway/s],
+    [{}, ["nowhere", "coast"], /no topics\/nowhere/], [{}, ["tide", "Low Water"], /small letters, numbers and dashes/], [{}, ["../src", "coast"], /small letters, numbers and dashes/],
+    [{}, ["_template", "coast"], /small letters, numbers and dashes/], [{}, ["tide"], /usage/], [{}, ["tide", "low", "water"], /usage/], [{}, [], /usage/],
+  ] as [Record<string, string>, string[], RegExp][]) {
+    const s = folder({ ...MADE, ...POOLS, ...files }), before = s.all();
+    const r = s.run("rename-topic.ts", ...args);
+    assert.equal(r.exit, 1, `${args}: ${r.said}`);
+    assert.match(r.said, why);
+    assert.deepEqual(s.all(), before);
+  }
+});
+
+test("a rename that fails halfway leaves every file as it was", () => {
+  const s = folder({ ...MADE, "topics/coast/story.ts": STORY, "topics/coast/scenes.tsx": 'import land from "../tide/map.json";', "places.json": '[{"slug":"tide"}]' }), before = s.all();
+  chmodSync(join(s.root, "out/qa"), 0o555);
+  const r = s.run("rename-topic.ts", "tide", "low-water");
+  chmodSync(join(s.root, "out/qa"), 0o755);
+  assert.equal(r.exit, 1);
+  assert.deepEqual(s.all(), before);
+});
+
+test("renaming there and back leaves every file as it was", () => {
+  const s = folder({ ...MADE, ...POOLS }), before = s.all();
+  s.run("rename-topic.ts", "tide", "low-water");
+  assert.equal(s.run("rename-topic.ts", "low-water", "tide").exit, 0);
+  assert.deepEqual(s.all(), before);
+});

@@ -9,9 +9,25 @@
 # Media smaller than 1080x1920 is skipped and listed (never upscale), unless its name is in
 # topics/<slug>/lowres.txt (one per line: footage chosen deliberately although it will be
 # enlarged); those are prepared at their own size and listed as LOWRES.
+# What is already prepared is left alone, unless its original was replaced. Each prepared file has a
+# note beside it (.<file>.from) of the original it was made from; `npm run check` reads it too.
+# Two originals that differ only in their ending would share one prepared file: neither is prepared,
+# and it exits 1.
 # Usage: npm run media <slug>   |   npm run media all
+#   all: every topic with footage. One that fails is named, and the others are still prepared.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+failed=0
+# An original as its note has it: name, bytes, when it was last changed.
+origin() { printf '%s\t%s' "$(basename "$1")" "$(stat -f '%z%t%Fm' "$1")"; }
+# Whether <prepared> was made from <original> as it is now. Without a note, a newer original was replaced.
+current() {
+  [ -f "$2" ] || return 1
+  local note; note="$(dirname "$2")/.$(basename "$2").from"
+  if [ -f "$note" ]; then [ "$(cat "$note")" = "$(origin "$1")" ]; else ! [ "$1" -nt "$2" ]; fi
+}
+# Puts a finished file in its place. Until then it has another name, so one cut short is never used.
+finish() { mv "$2" "$3"; origin "$1" > "$(dirname "$3")/.$(basename "$3").from"; }
 SRGB="/System/Library/ColorSync/Profiles/sRGB Profile.icc"
 
 # topics/<slug>/media.json: what the render needs to know about each prepared file.
@@ -21,7 +37,7 @@ import json, os, subprocess, sys
 slug = sys.argv[1]; d = f"public/{slug}"; out = {}
 for f in sorted(os.listdir(d)):
     p = os.path.join(d, f); name, ext = os.path.splitext(f)
-    if ext not in (".mp4", ".jpg") or not os.path.isfile(p): continue
+    if f.startswith(".") or ext not in (".mp4", ".jpg") or not os.path.isfile(p): continue
     j = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries",
         "stream=codec_type,width,height,r_frame_rate:format=duration", "-of", "json", p],
         capture_output=True, text=True).stdout)
@@ -35,26 +51,56 @@ json.dump(out, open(f"topics/{slug}/media.json", "w"), indent=1)
 PY
 }
 
+# The name an original is prepared under, whatever its capitals: "f" for a film, "p" for a photo.
+key() {
+  local kind=p
+  case "$(echo "${1##*.}" | tr '[:upper:]' '[:lower:]')" in mov|mp4|m4v) kind=f;; esac
+  echo "$kind $(basename "${1%.*}")" | tr '[:upper:]' '[:lower:]'
+}
+# The names that more than one of these originals would have.
+keys() { local f; for f in "$@"; do key "$f"; done | sort | uniq -d; }
+clashes() { [ -n "$clash" ] && printf '%s\n' "$clash" | grep -Fxq -- "$(key "$1")"; }
+
+# Why a topic without raw/ needs none: it is a story or carousel. Nothing for a reel.
+footless() {
+  if [ -f "topics/$1/reel.ts" ]; then return 0; fi
+  if [ -f "topics/$1/story.ts" ]; then echo "$1: a story, with no footage to prepare"
+  elif [ -f "topics/$1/carousel.ts" ]; then echo "$1: a carousel, with no footage to prepare"; fi
+}
+
 prepare() {
-  local slug=$1 src="topics/$1/raw" out="public/$1" skipped=0
-  [ -d "$src" ] || { echo "no such topic: $slug"; return 1; }
+  local slug=$1 src="topics/$1/raw" out="public/$1" skipped=0 was
+  [ -d "topics/$slug" ] || { echo "there is no topics/$slug"; return 1; }
+  if [ ! -d "$src" ]; then
+    local why; why=$(footless "$slug")
+    echo "${why:-$slug has no footage: put photos and videos in $src}"; return 1
+  fi
   mkdir -p "$out"
   echo "== $slug"
   shopt -s nullglob nocaseglob
+  local clash; clash=$({ keys "$src"/*.heic "$src"/*.jpg "$src"/*.jpeg "$src"/*.png; keys "$src"/*.mov "$src"/*.mp4 "$src"/*.m4v; })
+  for f in "$src"/*.heic "$src"/*.jpg "$src"/*.jpeg "$src"/*.png "$src"/*.mov "$src"/*.mp4 "$src"/*.m4v; do
+    if clashes "$f"; then echo "  FAIL $(basename "$f") shares its name with another original, and they would become one prepared file: rename one. Neither was prepared"; failed=1; fi
+  done
   for f in "$src"/*.heic "$src"/*.jpg "$src"/*.jpeg "$src"/*.png; do
     b=$(basename "${f%.*}")
-    [ -f "$out/$b.jpg" ] && continue
+    clashes "$f" && continue
+    current "$f" "$out/$b.jpg" && continue
+    was=""; [ ! -f "$out/$b.jpg" ] || was=" (replaced)"
     w=$(sips -g pixelWidth "$f" | awk '/pixelWidth/{print $2}')
     h=$(sips -g pixelHeight "$f" | awk '/pixelHeight/{print $2}')
     if [ $(( w < h ? w : h )) -lt 1080 ] || [ $(( w < h ? h : w )) -lt 1920 ]; then
       echo "  SKIP $b: ${w}x${h} is smaller than 1080x1920"; skipped=$((skipped+1)); continue
     fi
-    sips -s format jpeg -s formatOptions 95 -m "$SRGB" "$f" --out "$out/$b.jpg" >/dev/null
-    echo "  photo $b ${w}x${h}"
+    sips -s format jpeg -s formatOptions 95 -m "$SRGB" "$f" --out "$out/.part.jpg" >/dev/null
+    finish "$f" "$out/.part.jpg" "$out/$b.jpg"
+    echo "  photo $b ${w}x${h}$was"
   done
   for f in "$src"/*.mov "$src"/*.mp4 "$src"/*.m4v; do
     b=$(basename "${f%.*}")
-    [ -f "$out/$b.mp4" ] && continue
+    clashes "$f" && continue
+    current "$f" "$out/$b.mp4" && continue
+    was=""; [ ! -f "$out/$b.mp4" ] || was=" (replaced)"
     probe() { ffprobe -v error -select_streams v:0 -show_entries "$1" -of default=nw=1:nk=1 "$f" | head -1; }
     w=$(probe stream=width); h=$(probe stream=height); rot=$(probe stream_side_data=rotation)
     trc=$(probe stream=color_transfer)
@@ -90,10 +136,12 @@ prepare() {
       -vf "scale='trunc(iw*min(1,max(1440/iw,2560/ih))/2)*2':-2,${tone}format=yuv420p" \
       -c:v libx264 -preset slow -crf 16 -g 30 \
       -color_primaries bt709 -color_trc bt709 -colorspace bt709 \
-      -movflags +faststart "$out/$b.mp4"
+      -movflags +faststart "$out/.part.mp4"
+    rm -f "$out/.$b.hdr"
     [ "$hdr" = 1 ] && touch "$out/.$b.hdr"
+    finish "$f" "$out/.part.mp4" "$out/$b.mp4"
     [ "$src_file" != "$f" ] && rm -f "$src_file"
-    echo "  video $b ${w}x${h} ${trc}${has_audio:+ +audio}"
+    echo "  video $b ${w}x${h} ${trc}${has_audio:+ +audio}$was"
   done
   write_manifest "$slug"
   local track="" count=0
@@ -106,9 +154,19 @@ prepare() {
   done
   if [ "$count" -gt 1 ]; then echo "  $count tracks in topics/$slug/music, using $(basename "$track")"; fi
   if [ -n "$track" ]; then
+    # The same song as last time keeps the date of its beats, if they come out the same: a finished video
+    # that is older than them counts as out of date.
+    local from beats="topics/$slug/music.json" kept=""
+    if [ -n "$song_src" ]; then from=$(printf 'song:%s\t%s' "$(basename "$(dirname "$song_src")")" "$(stat -f '%z%t%Fm' "$song_src")"); else from=$(origin "$track"); fi
+    if [ -f "$beats" ] && [ -f "$out/.music.wav.from" ] && [ "$(cat "$out/.music.wav.from")" = "$from" ]; then kept="$out/.part.beats"; cp -p "$beats" "$kept"; fi
     ffmpeg -v error -y -i "$track" -vn -ac 2 -ar 48000 "$out/music.wav"
     python3 scripts/beats.py "$out/music.wav" "topics/$slug/music.json" "$(basename "$track")"
     [ -n "$song_src" ] && npx tsx scripts/reel-info.ts music-meta "$slug"
+    if [ -n "$kept" ]; then
+      if cmp -s "$kept" "$beats"; then touch -r "$kept" "$beats"; fi
+      rm -f "$kept"
+    fi
+    printf '%s' "$from" > "$out/.music.wav.from"
   else
     echo "  no music in topics/$slug/music (cuts use the bpm in music.json)"
   fi
@@ -116,8 +174,16 @@ prepare() {
 }
 
 if [ "${1:-}" = "all" ]; then
-  for d in topics/*/; do s=$(basename "$d"); [[ $s == _* ]] || prepare "$s"; done
+  for d in topics/*/; do
+    s=$(basename "$d")
+    if [[ $s == _* ]]; then continue; fi
+    why=""; [ -d "topics/$s/raw" ] || why=$(footless "$s")
+    if [ -n "$why" ]; then echo "$why"; continue; fi
+    if [ ! -d "topics/$s/raw" ]; then echo "FAIL $s: there is no topics/$s/raw to prepare"; failed=1; continue; fi
+    bash scripts/prepare.sh "$s" || { echo "FAIL $s: not prepared, or only in part"; failed=1; }
+  done
 else
   prepare "${1:?usage: npm run media <slug>|all}"
 fi
 npx tsx scripts/topics.ts
+exit $failed

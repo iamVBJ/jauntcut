@@ -229,7 +229,7 @@ def overlay_text(path, duration, active_median):
 
 
 report, overview = {}, []
-files = sorted(f for f in os.listdir(src_dir) if f.endswith((".mp4", ".jpg")))
+files = sorted(f for f in os.listdir(src_dir) if f.endswith((".mp4", ".jpg")) and not f.startswith("."))
 if not files:
     sys.exit(f"no prepared media in public/{slug}")
 for fname in files:

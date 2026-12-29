@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { type Accounts, checkPost, codeOf, type Ready, timeOf } from "./post-rules";
-import { gather, videoFacts } from "./post-files";
+import { gather, passed, videoFacts } from "./post-files";
 
 const now = new Date("2026-12-25T12:00:00Z");
 const video = { codec: "h264", width: 1080, height: 1920, fps: 60, seconds: 40, bytes: 12e6, faststart: true, audio: { codec: "aac", rate: 48000, channels: 2 } };
@@ -149,7 +149,7 @@ test("a video is measured from the file itself", () => {
   assert.equal(videoFacts(late).faststart, false);
 });
 
-const story = async (change: { post?: string; story?: string; voice?: Date; scenes?: Date; photos?: string; photosAt?: Date } = {}) => {
+const story = async (change: { post?: string; story?: string; voice?: Date; scenes?: Date; photos?: string; photosAt?: Date; unchecked?: boolean; swapped?: boolean } = {}) => {
   const root = mkdtempSync(join(tmpdir(), "post-"));
   put(root, "topics/tide/story.ts", `export const story = ${change.story ?? `{ slug: "tide", title: "The wave" }`};`);
   put(root, "topics/tide/scenes.tsx", "", change.scenes);
@@ -157,6 +157,8 @@ const story = async (change: { post?: string; story?: string; voice?: Date; scen
   if (change.photos) put(root, "topics/tide/photos.json", change.photos, change.photosAt);
   put(root, "topics/tide/post.ts", postFile(change.post ?? `to: ["places", "channel"], caption: "A wave.", youtube: { title: "The wave", category: "education" }, paidVoiceSince: "2026-12-19"`), later);
   put(root, "out/instagram/tide.mp4", execFileSync("cat", [flat]), later);
+  if (!change.unchecked) passed(root, "tide");
+  if (change.swapped) put(root, "out/instagram/tide.mp4", execFileSync("cat", [late]), later);
   return gather("tide", root, now);
 };
 
@@ -166,6 +168,11 @@ test("a story is put together from its files", async () => {
   assert.equal(ready.kind, "story");
   assert.equal(ready.youtube?.description, "A wave.");
   assert.equal(ready.media[0].sha256, execFileSync("shasum", ["-a", "256", flat]).toString().slice(0, 64));
+});
+
+test("a video that did not pass its last check, or was made again since, is refused", async () => {
+  assert.match((await story({ unchecked: true })).problems.join(), /has not passed its last check.*npm run render tide/);
+  assert.match((await story({ swapped: true })).problems.join(), /is not the file that passed its last check/);
 });
 
 test("a story voice from before the paid plan is refused", async () => {
@@ -224,6 +231,17 @@ test("the real sample carousel is read as exported, and one changed word is noti
   // its fares were read on 25 December: too old by February
   put(root, "topics/zz-south-coast/post.ts", `export const post = { at: "2027-02-10T18:30:00+05:30", generated: { instagram: false, youtube: false }, to: ["places"] };`, later);
   assert.match((await gather("zz-south-coast", root, new Date("2027-01-01T00:00:00Z"))).problems.join(), /days ago/);
+});
+
+test("a post.ts with only the words can't be sent, and it says what sending needs", async () => {
+  const only = async (body: string) => {
+    const root = mkdtempSync(join(tmpdir(), "post-"));
+    put(root, "topics/tide/reel.ts", 'export const reel = { slug: "tide" };');
+    put(root, "topics/tide/post.ts", `export const post = { caption: "A wave"${body} };`);
+    return gather("tide", root, now);
+  };
+  await assert.rejects(only(""), /post\.ts.*`at`, `to`, `generated`.*npm run pack tide/s);
+  await assert.rejects(only(', at: "2027-01-10T18:30:00Z", to: ["x"]'), (e: Error) => /`generated`/.test(e.message) && !/`at`/.test(e.message));
 });
 
 test("missing pieces are named", async () => {

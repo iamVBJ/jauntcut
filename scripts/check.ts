@@ -4,13 +4,17 @@
 //  - video clips don't run past the end of their source
 //  - the music covers the whole reel from its start point
 //  - every video was reviewed (the blur, still-shot and hold rules read its scores)
+//  - footage, song and copies are made from the files that are there now (reel-rules.ts)
+//  - a clip that asks for its own sound keeps it
 // Usage: npm run check <slug>|all
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, extname, join } from "node:path";
 import { LIMITS, STYLES } from "../src/config";
 import { reelSchema } from "../src/schema";
 import { topics } from "../src/topics.generated";
+import { NO_CLIPS, notReel, started } from "./reels";
+import { type Made, musicProblem, type Original, originalProblem, outOfDate, soundProblem } from "./reel-rules";
 import {
   FPS, HEIGHT, MOTION_MAX_SCALE, PORTAL_INNER, PUSH_INTO_SCALE, WIDTH, settleScale, needsTrack, playPath, trackKey, beatFrame, bpmOf, hookEndFrame, clipStarts, derivedPath, isVideo, motionFor, musicStart, needsDerive,
   preparedPath, sourceSeconds, tailFrames, totalFrames, sketchPath, transitionOf, depthSlicePath
@@ -19,18 +23,31 @@ import {
 const target = process.argv[2] ?? "all";
 const chosen = topics.filter((t) => target === "all" || t.slug === target);
 if (chosen.length === 0) {
-  console.log(topics.length ? `FAIL no topic "${target}" with a reel.ts. Topics: ${topics.map((t) => t.slug).join(", ")}` : "FAIL there are no footage reels to check. Start one: npm run new <name>");
+  console.log(target === "all" ? "FAIL there are no footage reels to check. Start one: npm run new <name>" : `FAIL ${notReel(target)}`);
   console.log("Stories and carousels have their own checks: npm run script <slug>, npm run carousel <slug> check");
   process.exit(1);
 }
 
 const probe = (file: string) => {
   const j = JSON.parse(
-    execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=width,height:format=duration", "-of", "json", file]).toString(),
+    execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type,width,height:format=duration", "-of", "json", file]).toString(),
   );
   const v = j.streams.find((s: { width?: number }) => s.width);
-  return { w: v?.width ?? 0, h: v?.height ?? 0, dur: Number(j.format.duration) };
+  return { w: v?.width ?? 0, h: v?.height ?? 0, dur: Number(j.format.duration), audio: j.streams.some((s: { codec_type?: string }) => s.codec_type === "audio") };
 };
+const original = (dir: string, name: string): Original | undefined => {
+  if (!existsSync(join(dir, name))) return undefined;
+  const { size, mtimeNs } = statSync(join(dir, name), { bigint: true });
+  return { name, bytes: Number(size), at: Number(`${mtimeNs / 1_000_000_000n}.${String(mtimeNs % 1_000_000_000n).padStart(9, "0")}`) };
+};
+const list = (dir: string) => (existsSync(dir) ? readdirSync(dir).filter((f) => !f.startsWith(".")) : []);
+const madeAt = (file: string) => statSync(file).mtimeMs / 1000;
+// A prepared file, with the note prepare.sh left beside it.
+const made = (dir: string, name: string): Made => {
+  const note = join(dir, `.${name}.from`);
+  return { from: existsSync(note) ? readFileSync(note, "utf8") : undefined, at: existsSync(join(dir, name)) ? madeAt(join(dir, name)) : 0 };
+};
+const AUDIO = /\.(mp3|wav|m4a|aac|flac)$/i, stem = (f: string) => basename(f, extname(f)).toLowerCase();
 
 let failed = 0;
 let checked = 0;
@@ -39,7 +56,7 @@ for (const t of chosen) {
   const parsed = reelSchema.safeParse(t);
   if (!parsed.success) {
     failed++;
-    console.log(`FAIL ${t.slug}: ${parsed.error.message}`);
+    console.log(`FAIL ${t.slug}: ${started(t) ? parsed.error.message : NO_CLIPS}`);
     continue;
   }
   const reel = parsed.data;
@@ -66,14 +83,28 @@ for (const t of chosen) {
       console.log(`FAIL ${label}: ${existsSync(raw) ? "not prepared (or skipped as too small/HDR), run npm run media " + reel.slug : "not in " + raw}`);
       return;
     }
-    const { w, h, dur } = probe(file);
+    const { w, h, dur, audio } = probe(file);
+    const rawDir = join("topics", reel.slug, "raw"), derivedDir = join("public", reel.slug, "derived"), preparedAt = madeAt(file);
+    // Stabilising zooms in to hide the moving edges; derive.ts notes by how much.
+    const zoomNote = clip.stabilize && isVideo(clip.src) ? join("public", `${derivedPath(reel, clip, starts[i].frames + tailFrames(reel, i))}.zoom`) : undefined;
+    const steadied = zoomNote && existsSync(zoomNote) ? Number(readFileSync(zoomNote, "utf8")) : 1;
     // Motion as rendered: footage without zoom headroom is held still automatically. A
     // settle move adds its own cover zoom; a parallax subject grows by its amount.
-    const scale = Math.max(WIDTH / w, HEIGHT / h) * clip.zoom * (motionFor(reel, clip, i) === "still" ? 1 : motionFor(reel, clip, i) === "push-into" ? PUSH_INTO_SCALE : MOTION_MAX_SCALE) *
+    const scale = Math.max(WIDTH / w, HEIGHT / h) * clip.zoom * steadied * (motionFor(reel, clip, i) === "still" ? 1 : motionFor(reel, clip, i) === "push-into" ? PUSH_INTO_SCALE : MOTION_MAX_SCALE) *
       settleScale(reel, clip) * (1 + (clip.parallax?.amount ?? 0)) * (1 + (clip.depth3d?.amount ?? 0)) *
       (i > 0 && transitionOf(clip) === "portal" ? PORTAL_INNER : 1);
     const problems: string[] = [];
     let warn = "";
+    const replaced = originalProblem({
+      slug: reel.slug, src: clip.src, original: original(rawDir, clip.src), made: made(join("public", reel.slug), basename(file)),
+      twins: list(rawDir).filter((f) => f !== clip.src && stem(f) === stem(clip.src) && /\.(heic|jpe?g|png|mov|mp4|m4v)$/i.test(f) && isVideo(f) === isVideo(clip.src)),
+    });
+    if (replaced) problems.push(replaced);
+    const old = outOfDate(list(derivedDir).map((name) => ({ name, at: madeAt(existsSync(join(derivedDir, name, "track.json")) ? join(derivedDir, name, "track.json") : join(derivedDir, name)) })), clip.src, preparedAt);
+    if (old.length) problems.push(`${old.length} copies of it (${old[0]}) are from before the footage was replaced: run npm run derive ${reel.slug}`);
+    const silent = soundProblem(clip, { audio, mode: reel.music.mode });
+    if (silent) problems.push(silent);
+    if (zoomNote && (!existsSync(zoomNote) || !(steadied >= 1))) problems.push(`how far stabilising zooms in is not known: run npm run derive ${reel.slug}`);
     if (scale > 1 && clip.allow.includes("upscale")) {
       warnings++;
       warn = `  warn (allowed): enlarged ${scale.toFixed(2)}x from ${w}x${h}${clip.enhance ? " (enhanced: 60 fps, denoised, Lanczos, sharpened)" : ""}, softer than the rest`;
@@ -101,6 +132,7 @@ for (const t of chosen) {
     const r = isVideo(clip.src) && existsSync(rep) ? JSON.parse(readFileSync(rep, "utf8"))[clip.src.replace(/\.[^.]+$/, "")] : undefined;
     if (isVideo(clip.src) && !r?.frames?.length)
       problems.push(`not reviewed, so the blur, still-shot and hold rules can't be checked: run npm run review ${reel.slug}`);
+    else if (r && madeAt(rep) < preparedAt) problems.push(`replaced since it was reviewed, so those scores are of other footage: run npm run review ${reel.slug}`);
     // Flagged frames (blur/shake/internal cut): fail unless the clip allows "flagged".
     if (r) {
       const end = clip.startAt + sourceSeconds(reel, clip, starts[i].frames + tailFrames(reel, i));
@@ -241,6 +273,26 @@ for (const t of chosen) {
     }
   });
   checked++;
+  const musicDir = join("topics", reel.slug, "music"), key = reel.music.song, songDir = key ? join("music", key) : "";
+  const guide = key ? original(songDir, "guide.wav") : undefined;
+  if (key && !guide) {
+    failed++;
+    console.log(`FAIL music: the song ${key} has no guide: npm run song -- guide ${key} <recording>`);
+  } else {
+    const about = key ? (JSON.parse(readFileSync(join(songDir, "song.json"), "utf8")) as { title: string; artist: string }) : undefined;
+    const { problem, note } = musicProblem({
+      slug: reel.slug, song: guide && { ...guide, name: `song:${key}`, title: `${about!.title} - ${about!.artist}` }, file: reel.track.file, source: reel.track.source,
+      made: made(join("public", reel.slug), "music.wav"), files: list(musicDir).filter((f) => AUDIO.test(f)).map((f) => original(musicDir, f)!),
+    });
+    if (problem) {
+      failed++;
+      console.log(`FAIL music: ${problem}`);
+    }
+    if (note) {
+      warnings++;
+      console.log(`warn music: ${note}`);
+    }
+  }
   if (!reel.track.file) {
     console.log(`note no music yet: cuts use ${bpmOf(reel)} BPM, reel will be silent`);
   } else {

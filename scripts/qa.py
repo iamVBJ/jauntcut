@@ -9,7 +9,7 @@ Usage: npm run qa <slug> [--pre | --post]
 
 Thresholds are calibrated on this project's footage (see comments).
 """
-import json, os, re, subprocess, sys, itertools
+import hashlib, json, os, re, subprocess, sys, itertools
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
@@ -323,10 +323,17 @@ def post_rest(master, ig, cl):
     sheet.save(f"out/qa/{slug}-cuts.jpg", quality=85)
     out("ok", f"cut sheet out/qa/{slug}-cuts.jpg ({len(cuts)} cuts): review continuity by eye")
 
+# The fingerprint of the upload copy that passed; `npm run post` asks for it (post-files.ts).
+passed = f"out/instagram/{slug}-checked.txt"
+if mode in ("--post", "--both") and os.path.exists(passed):
+    os.remove(passed)
 if mode in ("--pre", "--both"):
     pre()
 if mode in ("--post", "--both"):
     post()
+    if not fails:
+        with open(f"out/instagram/{slug}.mp4", "rb") as f, open(passed, "w") as g:
+            g.write(hashlib.sha256(f.read()).hexdigest() + "\n")
 print(f"== qa {slug}")
 print("\n".join(lines))
 print(f"{fails} failed, {warns} warnings")

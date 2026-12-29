@@ -56,12 +56,12 @@ export const Say: React.FC<{ at: number; children: React.ReactNode }> = ({ at, c
 
 // ---- words inside a drawing ----
 type Anchor = "start" | "middle" | "end";
-type TextProps = { at: XY; look: Type; anchor?: Anchor; halo?: string; spread?: number; opacity?: number; loose?: boolean };
-const Text: React.FC<TextProps & { children: string }> = ({ at: [x, y], look, anchor = "start", halo, spread = 14, opacity = 1, loose, children }) => {
+type TextProps = { at: XY; look: Type; anchor?: Anchor; halo?: string; spread?: number; opacity?: number; loose?: boolean; counting?: boolean };
+const Text: React.FC<TextProps & { children: string }> = ({ at: [x, y], look, anchor = "start", halo, spread = 14, opacity = 1, loose, counting, children }) => {
   const ref = useSafeWords<SVGTextElement>([Math.round(x), Math.round(y), children], loose);
   const text = (style: Type, own?: React.Ref<SVGTextElement>) => <text ref={own} data-halo={own ? undefined : true} x={x} y={y} textAnchor={anchor} dominantBaseline="central" style={style}>{children}</text>;
   return (
-    <g opacity={opacity}>
+    <g opacity={opacity} data-counting={counting || undefined}>
       {halo && text({ ...look, fill: halo, stroke: halo, strokeWidth: spread, strokeLinejoin: "round" })}
       {text(look, ref)}
     </g>
@@ -71,7 +71,7 @@ const Text: React.FC<TextProps & { children: string }> = ({ at: [x, y], look, an
 // A name for something at `at`. `off` is how far from it the words stand; they read away from it.
 // `leader` draws a line back to the thing. `loose` is for a name the camera may carry out of the
 // safe area; anything the viewer has to read should not need it.
-export const Label: React.FC<Omit<TextProps, "at" | "opacity"> & { at: XY; off?: XY; share?: number; leader?: Line; children: string }> = ({ at, off = [28, 0], share = 1, leader, anchor, ...text }) => {
+export const Label: React.FC<Omit<TextProps, "at" | "opacity" | "counting"> & { at: XY; off?: XY; share?: number; leader?: Line; children: string }> = ({ at, off = [28, 0], share = 1, leader, anchor, ...text }) => {
   if (share <= 0) return null;
   const end: XY = [at[0] + off[0], at[1] + off[1]];
   const side = anchor ?? (off[0] > 0 ? "start" : off[0] < 0 ? "end" : "middle");
@@ -86,9 +86,10 @@ export const Label: React.FC<Omit<TextProps, "at" | "opacity"> & { at: XY; off?:
   );
 };
 
-// A number that runs to its real value and only shows it at the end.
-export const Counter: React.FC<Omit<TextProps, "opacity"> & CountStyle & { from?: number; to: number; share: number; before?: string; after?: string }> = ({ from = 0, to, share, before = "", after = "", year, decimals, look, ...text }) => (
-  <Text look={{ fontVariantNumeric: "tabular-nums", ...look }} {...text}>{`${before}${countTo(from, to, share, { year, decimals })}${after}`}</Text>
+// A number that runs to its real value and only shows it at the end. Until then it is marked as counting,
+// so `npm run frames` asks for a source for the last number and not for those on the way.
+export const Counter: React.FC<Omit<TextProps, "opacity" | "counting"> & CountStyle & { from?: number; to: number; share: number; before?: string; after?: string }> = ({ from = 0, to, share, before = "", after = "", year, decimals, look, ...text }) => (
+  <Text look={{ fontVariantNumeric: "tabular-nums", ...look }} counting={share < 1} {...text}>{`${before}${countTo(from, to, share, { year, decimals })}${after}`}</Text>
 );
 
 // ---- routes ----

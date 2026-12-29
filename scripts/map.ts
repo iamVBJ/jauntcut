@@ -4,12 +4,13 @@
 // for both, if both ask for the same) and writes
 // topics/<slug>/map.json. Source: Natural Earth 1:10m land, public domain, kept at
 // .cache/geo/land-10m.json (from the world-atlas package, version 2.0.2).
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Box, clipRing, type Point, unwrap } from "../src/story/geo";
 import type { Carousel } from "../src/carousel/schema";
 import type { Story } from "../src/story/schema";
+import { writeChanged } from "./topic-files";
 
 const SOURCE = ".cache/geo/land-10m.json";
 const URL_ = "https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/land-10m.json";
@@ -41,7 +42,7 @@ const URL_ = "https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/land-10m.json";
     .filter((r: Point[]) => r.length > 2)
     .map((r: Point[]) => r.map(([x, y]): Point => [Number(x.toFixed(3)), Number(y.toFixed(3))]));
   if (!rings.length) throw new Error(`no land inside ${box}`);
-  writeFileSync(join("topics", slug, "map.json"), JSON.stringify(rings) + "\n");
+  writeChanged(join("topics", slug, "map.json"), JSON.stringify(rings) + "\n");
   console.log(`map: ${rings.length} pieces of land, ${rings.reduce((n, r) => n + r.length, 0)} points`);
 })().catch((e) => {
   console.error(e.message);

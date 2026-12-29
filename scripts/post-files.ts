@@ -1,16 +1,16 @@
 // Puts a post together from what is on disk, and finds files that no longer match what they were made from.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Carousel } from "../src/carousel/schema";
 import type { Story } from "../src/story/schema";
 import { borrowed } from "../src/story/sound";
 import { creditLine, type Photo } from "../src/photos";
-import { checkCarousel } from "./carousel-rules";
+import { checkCarousel, freshUntil } from "./carousel-rules";
 import { jpegProblems } from "./jpeg";
-import type { Media, Post, Ready, VideoFacts } from "./post-rules";
+import { type HandPost, type Media, type Post, type Ready, timeOf, type VideoFacts } from "./post-rules";
 
 const dayOf = (d: Date) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 
@@ -42,12 +42,20 @@ export const videoFacts = (file: string): VideoFacts => {
   };
 };
 
+// The last check of a finished video (story-qa.ts, or qa.py --post) leaves the fingerprint of the upload
+// copy it passed. It takes it away when it starts, so a video that failed, or was not checked, has none.
+const sha = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+const passFile = (root: string, slug: string) => join(root, "out", "instagram", `${slug}-checked.txt`);
+export const unpass = (root: string, slug: string) => rmSync(passFile(root, slug), { force: true });
+export const passed = (root: string, slug: string) => writeFileSync(passFile(root, slug), `${sha(readFileSync(join(root, "out", "instagram", `${slug}.mp4`)))}\n`);
+
 const mediaOf = (path: string, type: Media["type"], alt?: string): Media => {
   const data = readFileSync(path);
-  return { path, type, bytes: data.length, sha256: createHash("sha256").update(data).digest("hex"), ...(alt === undefined ? {} : { alt }) };
+  return { path, type, bytes: data.length, sha256: sha(data), ...(alt === undefined ? {} : { alt }) };
 };
 
-export const gather = async (slug: string, root: string, now: Date): Promise<{ ready: Ready; problems: string[] }> => {
+// `byHand`: for a person to post, so without accounts, and a time only if one is planned.
+export const gather = async (slug: string, root: string, now: Date, byHand = false): Promise<{ ready: Ready; problems: string[]; song?: string; freshUntil?: string }> => {
   const topic = resolve(root, "topics", slug), problems: string[] = [];
   const has = (f: string) => existsSync(join(topic, f));
   // The time in the address makes a changed file be read again.
@@ -55,8 +63,12 @@ export const gather = async (slug: string, root: string, now: Date): Promise<{ r
   if (!/^[a-z0-9][a-z0-9-]*$/.test(slug) || !existsSync(topic)) throw new Error(`no topics/${slug}`);
   const kind = has("carousel.ts") ? "carousel" : has("story.ts") ? "story" : has("reel.ts") ? "reel" : undefined;
   if (!kind) throw new Error(`topics/${slug} has no carousel.ts, story.ts or reel.ts`);
-  if (!has("post.ts")) throw new Error(`write topics/${slug}/post.ts first: docs/posting.md shows how`);
-  const { post } = (await load("post.ts")) as { post: Post };
+  if (!has("post.ts") && !byHand) throw new Error(`write topics/${slug}/post.ts first: docs/posting.md shows how`);
+  if (!has("post.ts") && kind !== "carousel") throw new Error(`write topics/${slug}/post.ts first, with the caption: docs/posting.md shows how`);
+  const given: HandPost = has("post.ts") ? (await load("post.ts")).post : {};
+  const missing = byHand ? [] : (["at", "to", "generated"] as const).filter((k) => given[k] === undefined).map((k) => `\`${k}\``);
+  if (missing.length) throw new Error(`to send it, topics/${slug}/post.ts also needs ${missing.join(", ")}: docs/posting.md shows how. To post it by hand it is enough: npm run pack ${slug}`);
+  const post = byHand ? { at: "", to: [], generated: { instagram: kind === "story", youtube: false }, ...given } : (given as Post);
   const base = { slug, kind, at: post.at, to: post.to, generated: post.generated } as const;
   // Anything changed after the file that is about to go out was made from it.
   const newer = (made: string, from: string[]) => {
@@ -77,11 +89,12 @@ export const gather = async (slug: string, root: string, now: Date): Promise<{ r
     if (caption !== c.caption && !caption.startsWith(`${c.caption}\n\nPhotos:\n`)) problems.push("caption.txt is not the caption in carousel.ts with its photo credits");
     if (post.caption !== undefined) problems.push("a carousel's caption belongs in carousel.ts, not in post.ts");
     // Its facts have to be fresh on the day it is read, and may not claim to be checked in the future.
-    problems.push(...new Set([dayOf(now), post.at.slice(0, 10)].filter((d) => /^\d{4}-\d\d-\d\d$/.test(d)).flatMap((d) => checkCarousel(c, d).problems)));
-    return { ready: { ...base, caption, media: files.map((f, i) => mediaOf(f, "image/jpeg", c.slides[i]?.alt)) }, problems };
+    problems.push(...new Set([dayOf(now), ...(byHand && !((timeOf(post.at) ?? now) > now) ? [] : [post.at.slice(0, 10)])].filter((d) => /^\d{4}-\d\d-\d\d$/.test(d)).flatMap((d) => checkCarousel(c, d).problems)));
+    return { ready: { ...base, caption, media: files.map((f, i) => mediaOf(f, "image/jpeg", c.slides[i]?.alt)) }, problems, freshUntil: freshUntil(c) };
   }
 
   const file = resolve(root, "out", "instagram", `${slug}.mp4`), caption = post.caption ?? "";
+  let song: string | undefined; // how to line up a song that is added in the app
   if (!existsSync(file)) throw new Error(`no video yet: npm run render ${slug}`);
   if (kind === "story") {
     const { story } = (await load("story.ts")) as { story: Story };
@@ -101,11 +114,23 @@ export const gather = async (slug: string, root: string, now: Date): Promise<{ r
     else if (dayOf(statSync(voice).mtime) < since) problems.push(`the voice was recorded on ${dayOf(statSync(voice).mtime)}, before the paid plan started on ${since}: npm run voice ${slug} again`);
   } else {
     const { reel } = (await load("reel.ts")) as { reel: { music?: { mode?: string } } };
-    if (reel.music?.mode === "instagram") problems.push("this reel's song is added in Instagram, so it has to be posted by hand there");
-    newer(file, ["reel.ts", "layout.json", "music.json"].map((f) => join(topic, f)));
+    const from = ["reel.ts", "layout.json", "music.json"].map((f) => join(topic, f));
+    if (reel.music?.mode === "instagram") {
+      const card = resolve(root, "out", "instagram", `${slug}-audio.txt`);
+      if (!byHand) problems.push(`this reel's song is added in Instagram, so it has to be posted by hand there: npm run pack ${slug}`);
+      else if (!existsSync(card)) problems.push(`out/instagram/${slug}-audio.txt is missing, which says how to line up the song: npm run render ${slug}`);
+      else {
+        song = readFileSync(card, "utf8");
+        newer(card, from);
+      }
+    }
+    newer(file, from);
   }
+  const film = mediaOf(file, "video/mp4"), pass = passFile(root, slug);
+  if (!existsSync(pass)) problems.push(`the video has not passed its last check. See what it says: ${kind === "story" ? `npx tsx scripts/story-qa.ts ${slug}` : `npm run qa ${slug}`}. If something is wrong, make it again: npm run render ${slug}`);
+  else if (readFileSync(pass, "utf8").trim() !== film.sha256) problems.push(`the video is not the file that passed its last check: npm run render ${slug}`);
   return {
-    ready: { ...base, caption, media: [mediaOf(file, "video/mp4")], video: videoFacts(file), ...(post.youtube ? { youtube: { description: caption, ...post.youtube } } : {}) },
-    problems,
+    ready: { ...base, caption, media: [film], video: videoFacts(file), ...(post.youtube ? { youtube: { description: caption, ...post.youtube } } : {}) },
+    problems, song,
   };
 };

@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Renders one topic or all, with the quality gates around it:
-#   derive -> layout -> check -> qa --pre -> render master -> instagram copy -> qa --post
-# Stops at the first failure. Usage: npm run render <slug>|all   (all: every footage reel)
-# A narrated story has no footage to prepare, so it goes: render master -> instagram copy ->
+#   derive -> layout -> check -> titles -> qa --pre -> render master -> instagram copy -> qa --post
+# Stops at the first failure. Usage: npm run render <slug>|all   (all: every footage reel with clips)
+# A narrated story has no footage to prepare, so it goes: frames (can the words be
+# read) -> render master -> instagram copy ->
 # story-qa. It is always asked for by name.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 target=${1:?usage: npm run render <slug>|all}
 npx tsx scripts/topics.ts >/dev/null
 if [ "$target" = "all" ]; then
-  slugs=$(for d in topics/*/; do s=$(basename "$d"); [[ $s == _* ]] || [ ! -f "$d/reel.ts" ] || echo "$s"; done)
+  slugs=$(npx tsx scripts/reel-info.ts ready)   # names those that have no clips yet
+  [ -n "$slugs" ] || { echo "there is no footage reel to render"; exit 1; }
 else
   slugs=$target
 fi
@@ -29,8 +31,10 @@ npx tsx scripts/bundle.ts >/dev/null   # one shared bundle; renders below reuse 
 for s in $slugs; do
   echo "== $s"
   if [ -f "topics/$s/story.ts" ]; then
-    # Two tabs at low priority: slower, but the computer stays cool and usable.
-    timed 1800 nice -n 10 npx remotion render .cache/bundle "$s" "out/$s.mp4" --concurrency=2 --log=error || { echo "FAIL render of $s"; exit 1; }
+    npx tsx scripts/frames.ts "$s"
+    # Two tabs at low priority: slower, but the computer stays cool and usable. The graphics chip
+    # draws, as for the stills (STORY_GL in bundle.ts).
+    timed 1800 nice -n 10 npx remotion render .cache/bundle "$s" "out/$s.mp4" --concurrency=2 --gl=angle --log=error || { echo "FAIL render of $s"; exit 1; }
     bash scripts/strip-meta.sh "out/$s.mp4"
     bash scripts/export-ig.sh "$s"
     npx tsx scripts/story-qa.ts "$s"
@@ -39,6 +43,7 @@ for s in $slugs; do
   npx tsx scripts/derive.ts "$s"   # reverse / smooth slow-mo / stabilise clips
   npx tsx scripts/layout.ts "$s"
   npx tsx scripts/check.ts "$s"
+  npx tsx scripts/titles.ts "$s"   # do the title and closing line fit, and can they be read
   python3 scripts/qa.py "$s" --pre
   npx tsx scripts/bundle.ts >/dev/null   # rebuild in place (layout may have changed)
   # Chrome can crash under memory pressure with heavy SVG effects (ripple, bloom) and

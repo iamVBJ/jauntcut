@@ -125,7 +125,7 @@ test("a tool that runs a topic's files never says it is harmless", async () => {
   const { tools } = await client.listTools();
   const harmless = tools.filter((t) => t.annotations?.readOnlyHint !== false || t.annotations.destructiveHint !== true || t.annotations.openWorldHint !== true).map((t) => t.name).sort();
   // None of these loads a topic's code. A new tool has to be looked at before it joins them.
-  assert.deepEqual(harmless, ["check_types", "edit_topic_file", "find_ideas", "job", "list_posts", "list_topics", "look_at_clip", "new_reel", "read_guide", "read_topic_file", "stop_job", "write_topic_file"]);
+  assert.deepEqual(harmless, ["check_types", "edit_topic_file", "find_ideas", "job", "list_posts", "list_topics", "look_at_clip", "new_topic", "read_guide", "read_topic_file", "stop_job", "write_topic_file"]);
 });
 
 test("only a topic's own files can be read or written", async () => {
@@ -261,6 +261,14 @@ test("a story is shown before its voice is recorded, and the times are said to b
   const one = await s.call("look", { slug: "tide", lines: [2] });
   assert.equal(one.images.length, 1);
   assert.deepEqual(s.calls(), [["frames", "tide", "first", "6"], ["frames", "tide", "2"]]);
+});
+
+test("any kind of post can be started, and the kind has to be said", async () => {
+  const s = await setup();
+  for (const kind of ["reel", "story", "carousel"]) assert.ok(!(await s.call("new_topic", { slug: `new-${kind}`, kind })).failed);
+  assert.deepEqual(s.calls(), [["new", "new-reel", "reel"], ["new", "new-story", "story"], ["new", "new-carousel", "carousel"]]);
+  assert.ok((await s.call("new_topic", { slug: "unsaid" })).failed);
+  assert.equal(s.calls().length, 3);
 });
 
 test("an export keeps the one before it", async () => {

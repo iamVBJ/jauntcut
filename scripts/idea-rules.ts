@@ -17,6 +17,7 @@ type AnyIdea = {
   official?: { url: string; checked: string };
   passport?: string; // whose passport a visa rule is for
   decision?: "picked" | "later" | "no";
+  topic?: string; // the post made from it, as in topics/<name>, so its results teach what works
 };
 export type StoryIdea = AnyIdea & {
   kind?: "story";
@@ -137,7 +138,7 @@ const isTravel = (idea: Idea): idea is TravelIdea => idea.kind !== undefined && 
 
 export const missingKinds = (ideas: Idea[]) => KINDS.filter((k) => !ideas.some((i) => (i.kind ?? "story") === k));
 
-export const checkShortlist = (ideas: Idea[], days: string[], earlier: Idea[], known?: Known) => {
+export const checkShortlist = (ideas: Idea[], days: string[], earlier: Idea[], known?: Known, learned: Record<string, number> = {}) => {
   const problems: string[] = [];
   const ranked = ideas.map((idea) => {
     const say = (what: string) => problems.push(`${idea.title}: ${what}`);
@@ -161,7 +162,7 @@ export const checkShortlist = (ideas: Idea[], days: string[], earlier: Idea[], k
     const before = earlier.find((e) => same(e.title, idea.title) && (e.decision === "picked" || e.decision === "no"));
     if (before) say(`already decided: ${before.decision}`);
     if (known) checkOfficial(idea, known.today).forEach(say);
-    return { ...idea, total: tests.reduce((sum, t) => sum + (scores[t] ?? 0), 0) + (sites > 2 ? 2 : sites > 1 ? 1 : 0) };
+    return { ...idea, learned: learned[idea.kind ?? "story"] ?? 0, total: tests.reduce((sum, t) => sum + (scores[t] ?? 0), 0) + (sites > 2 ? 2 : sites > 1 ? 1 : 0) };
   });
-  return { problems, ranked: ranked.sort((a, b) => b.total - a.total) };
+  return { problems, ranked: ranked.sort((a, b) => b.total + b.learned - a.total - a.learned) };
 };

@@ -20,9 +20,10 @@ For footage reels:
 - **On-device vision.** Small Swift tools run Apple Vision and Core ML locally for subject
   cutouts, depth, saliency, faces, on-screen text, visual similarity and stabilisation.
   No footage leaves the machine.
-- **Quality gates.** Every render runs derive -> layout -> check -> QA -> render -> QA and
-  stops at the first failure: repeated scenes, text over faces, skin tones, clipped
-  highlights, loudness, frozen frames, file spec and leftover metadata.
+- **Quality gates.** Every render runs derive -> layout -> check -> titles -> QA -> render -> QA and
+  stops at the first failure: replaced footage or song, enlarged pictures, titles that are cut off or
+  hard to read, repeated scenes, text over faces, frozen frames, file spec and leftover metadata.
+  Skin tones, clipped highlights and loudness are warnings: they are listed, and don't stop it.
 - **One system, many looks.** 11 title styles and 15 transitions besides the plain cut, each driven by something
   in the footage (a doorway, a camera whip, a light) rather than stock app effects.
 
@@ -36,7 +37,7 @@ inbox/ --sort--> topics/<slug>/raw --media--> public/<slug> --review--> frame st
                        topics/<slug>/reel.ts  <----+  (you write the edit)
                                                    |
    derive (depth, cutouts, stabilised and slowed clips) -> layout (text placement)
-   -> check -> qa --pre -> render (Remotion) -> Instagram copy -> qa --post
+   -> check -> titles -> qa --pre -> render (Remotion) -> Instagram copy -> qa --post
 ```
 
 ## Install
@@ -96,8 +97,8 @@ npm run sort                  # inbox/ -> topics/<place>/raw by GPS and time
 npm run sort -- --dry         # show the plan without moving anything
 npm run sort -- --undo        # put the last batch back in inbox/
 npm run rename-topic new-2026-10-12-1 night-market
-npm run new night-market      # or create a topic by hand
-# put media in raw/ and a track in music/
+npm run new night-market      # writes its reel.ts; also starts a topic without sorting (story and carousel: see below)
+# put a track in music/, and media in raw/ if it was not sorted in
 npm run media night-market    # convert media, analyse the beat
 npm run review night-market   # frame strips, blur/shake, activity, internal cuts, burned-in text
 # write the clip list in reel.ts (check fails videos that were not reviewed)
@@ -105,11 +106,17 @@ npm run studio                # preview and tweak
 npm run render night-market   # checks, then renders out/night-market.mp4
 ```
 
-`npm run media all` / `npm run render all` do every topic.
+`npm run media all` prepares every topic with footage; one that fails is named and the others go on.
+`npm run render all` renders every reel that has clips, and stops at the first that fails a check.
+A post you have only just started never stops the others: it is named and left out.
 
-Once a reel is posted: `npm run post-topic <slug>` moves its topic, raw footage, media,
-review, delivered files, earlier versions, QA sheets and regression frames to
-`posted/<slug>/` (nothing is deleted); it no longer renders or regresses.
+Footage from a place whose topic was filed away starts a new topic.
+
+Once a reel, story or carousel is posted, `npm run post-topic <slug>` moves its topic, footage,
+media, voice, stills, slides and finished files to `posted/<slug>/`. Nothing is deleted, and
+`npm run post-topic <slug> back` puts it all back. A post still waiting to go out is refused.
+
+`npm run rename-topic <old> <new>` gives any of the three another name, with everything made for it.
 
 ## Finding topics
 
@@ -152,12 +159,25 @@ reel. The check also wants:
 
 Set `decision` to `picked`, `later` or `no`; ideas picked or turned down are refused in later weeks.
 
+**The list learns from your posts.** Set `topic` on a picked idea to the name of the post you make from
+it. A week after posting, type in what the app shows:
+
+```bash
+npm run results <name> insta views=12.4K saves=310 posted=2027-01-26
+npm run results               # every post, and what was learned
+```
+
+Once there are enough posts to tell, kinds of idea that do better on your accounts move up the list,
+and kinds that do worse move down. Nothing is connected or sent:
+[how it decides](docs/blueprint.md#learning-from-results).
+
 ## Stories
 
 A narrated video about a real place, with no footage. You write `topics/<slug>/story.ts` (the
 words, their sources, the questions a viewer will ask) and `scenes.tsx` (the picture).
 
 ```bash
+npm run new <slug> story # starts story.ts, with notes on what goes where
 npm run script <slug>    # is it 75 to 120 s, are 5 questions answered, does every number have a source?
 npm run map <slug>       # the coastline it needs
 npm run photos <slug> find "words"   # real photos and old pictures, with their licences
@@ -173,6 +193,7 @@ Every step, and the parts for building scenes: [docs/blueprint.md](docs/blueprin
 ## Carousels
 
 ```bash
+npm run new <slug> carousel     # starts carousel.ts, with notes on what goes where
 npm run carousel <slug> check   # the words, facts and days in topics/<slug>/carousel.ts
 npm run photos <slug> near      # real photos taken at each stop, with their licences
 npm run carousel <slug> look    # every slide side by side -> out/carousels/<slug>/look.jpg
@@ -186,6 +207,7 @@ Up to 10 still slides for an itinerary or a set of tips, designed for the place 
 
 ```bash
 npm run accounts                    # your Instagram and YouTube accounts, and whether their keys work
+npm run pack <slug>                 # to post it by hand: files, words and steps in one folder, no account needed
 npm run post <slug>                 # shows exactly what would go out, and its code. Sends nothing
 npm run post <slug> send <code>     # sends the post you approved, and only that one
 npm run posts                       # what is waiting, what went out, what went wrong
@@ -303,6 +325,8 @@ Run one of these at a time: `peek`, `frames`, `carousel` and `render` share one 
 
 - `npm run peek <slug> 7.5 12.2 | 5.6-7.9 | clip:4 [text]`: labelled frames of any moments
   in a few seconds (out/qa/<slug>-peek.jpg), instead of a full render.
+- `npm run titles <slug>`: whether every title can be read and fits the screen, measured on the real drawing.
+  Rendering runs it too.
 - `npm run regress -- compare <slug>`: only the reels you name (a full check of every reel takes longer).
 - `python3 scripts/grade_match.py <slug>`: measures each clip's colour against the reel and
   prints suggestions only (applying them wholesale flattened the circuit reel: judge by eye).
@@ -310,9 +334,13 @@ Run one of these at a time: `peek`, `frames`, `carousel` and `render` share one 
 ## Safety nets
 
 - `npm run regress -- save|compare`: renders 1 frame/s of every reel; proves an
-  engine change didn't alter existing reels.
+  engine change didn't alter existing reels. A reel that was never saved is reported and fails, not skipped.
 - `npm run timing-test`: exact frame-number test of speed, ramps, reverse, slow-mo.
-- `npm run gates-test`: proves the gates report what they can't check (unreviewed footage, a silent upload copy).
+- `npm run gates-test`: proves the gates report what they can't check (unreviewed footage, a silent upload copy, replaced footage, a lost sound).
+- `npm run reel-test`: proves that replaced footage and songs are noticed, and that sorting and installing don't say all is well when it isn't.
+- `npm run path-test`: runs the commands one after another in a copy of the project, and proves that what one leaves, the next can use.
+- `npm run title-test`: proves that a title that is cut off or can't be read is caught, in every title style. It takes 2 to 3 minutes.
+- `npm run drawn-test`: proves that words lost in a drawing, or covered by it, are caught in narrated videos and carousels.
 - `npm run qa <slug> --pre` also checks the picture: burnt-out highlights (over 3% of
   the frame) and crushed blacks (over 10%) per clip, and skin tones on every real face
   (vectorscope hue within 123+-12 deg, not over-saturated, not in shadow or burnt out).
@@ -325,7 +353,8 @@ Run one of these at a time: `peek`, `frames`, `carousel` and `render` share one 
 - HEIC becomes sRGB JPG. Video becomes H.264 SDR bt709. HDR video is flagged
   and skipped if this ffmpeg can't tone-map it.
 - Nothing is upscaled: media under 1080x1920 is skipped, and `npm run check`
-  fails if a crop or zoom would enlarge a source past 1:1.
+  fails if a crop or zoom, including the one that steadying adds, would enlarge a source past 1:1.
+- Footage or a song replaced after `npm run media` fails `npm run check` until it is prepared again.
 - Every cut lands on a beat of the track. `npm run check` also fails if a clip
   runs past the end of its video or the music is too short.
 - Export: h264, crf 14, yuv420p, bt709, JPEG frames at quality 100.

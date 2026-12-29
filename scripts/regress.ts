@@ -7,26 +7,24 @@
 //   with slugs, only those reels are rendered (save updates just their baseline frames).
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { makeBundle } from "./bundle";
 import { renderStill, selectComposition } from "@remotion/renderer";
-import { reelSchema } from "../src/schema";
-import { topics } from "../src/topics.generated";
 import { FPS, totalFrames } from "../src/lib";
+import { frameChanges } from "./reel-rules";
+import { goOnWith, stop } from "./reels";
 
 const mode = process.argv[2];
 if (mode !== "save" && mode !== "compare") throw new Error("usage: regress save|compare [slug ...]");
 const only = process.argv.slice(3);
-const chosen = topics.filter((t) => !only.length || only.includes(t.slug));
-if (only.length && chosen.length !== only.length) throw new Error(`unknown reel in: ${only.join(", ")}`);
 const dir = ".cache/regress";
 const base = join(dir, "baseline.json");
 (async () => {
+  const chosen = goOnWith(only);
   const serveUrl = await makeBundle();
   mkdirSync(join(dir, mode), { recursive: true });
   const hashes: Record<string, string> = {};
-  for (const t of chosen) {
-    const reel = reelSchema.parse(t);
+  for (const reel of chosen) {
     const comp = await selectComposition({ serveUrl, id: reel.slug, inputProps: reel });
     for (let f = 0; f < totalFrames(reel); f += FPS) {
       const out = join(dir, mode, `${reel.slug}-${f}.png`);
@@ -37,7 +35,9 @@ const base = join(dir, "baseline.json");
   const inScope = (k: string) => !only.length || only.includes(k.split("@")[0]);
   if (mode === "save") {
     const prev: Record<string, string> = existsSync(base) ? JSON.parse(readFileSync(base, "utf8")) : {};
-    const kept = Object.fromEntries(Object.entries(prev).filter(([k]) => !inScope(k)));
+    // What was not drawn this time keeps its frames, unless its reel is gone.
+    const drawn = new Set(chosen.map((r) => r.slug)), there = (name: string) => only.length > 0 || existsSync(join("topics", name, "reel.ts"));
+    const kept = Object.fromEntries(Object.entries(prev).filter(([k]) => !drawn.has(k.split("@")[0]) && there(k.split("@")[0])));
     writeFileSync(base, JSON.stringify({ ...kept, ...hashes }, null, 1));
     console.log(`baseline saved: ${Object.keys(hashes).length} frames${only.length ? ` (${only.join(", ")})` : ""}`);
     return;
@@ -46,10 +46,11 @@ const base = join(dir, "baseline.json");
   const old: Record<string, string> = Object.fromEntries(
     Object.entries(JSON.parse(readFileSync(base, "utf8")) as Record<string, string>).filter(([k]) => inScope(k)),
   );
-  const changed = Object.keys(old).filter((k) => hashes[k] !== old[k]);
-  const missing = Object.keys(old).filter((k) => !(k in hashes));
+  const { compared, changed, missing, unsaved } = frameChanges(old, hashes);
   for (const k of changed) console.log(`CHANGED ${k}`);
   for (const k of missing) console.log(`MISSING ${k}`);
-  console.log(`${Object.keys(old).length} frames compared, ${changed.length} changed, ${missing.length} missing`);
-  process.exit(changed.length || missing.length ? 1 : 0);
-})();
+  // With nothing saved to hold them against, these can't be said to be unchanged.
+  for (const slug of new Set(unsaved.map((k) => k.split("@")[0]))) console.log(`NOT SAVED ${slug}: ${unsaved.filter((k) => k.startsWith(`${slug}@`)).length} frames have nothing to be compared with: npm run regress -- save ${slug}`);
+  console.log(`${compared} frames compared, ${changed.length} changed, ${missing.length} missing, ${unsaved.length} not saved`);
+  process.exit(changed.length || missing.length || unsaved.length || process.exitCode ? 1 : 0);
+})().catch(stop);

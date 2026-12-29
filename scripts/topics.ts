@@ -1,6 +1,6 @@
 // Scans topics/*/reel.ts and writes src/topics.generated.ts so every topic
 // shows up as its own composition. Creates a default music.json where missing.
-// Runs automatically from `npm run media` and `npm run new`.
+// Runs automatically from `npm run media`, `npm run new` and `npm run post-topic`.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -71,6 +71,10 @@ const lines = [
   "",
 ];
 writeFileSync("src/topics.generated.ts", lines.join("\n"));
+// Footage that was sorted in, with nothing written for it yet.
+for (const d of readdirSync(dir, { withFileTypes: true }))
+  if (d.isDirectory() && !d.name.startsWith("_") && existsSync(join(dir, d.name, "raw")) && !["reel.ts", "story.ts", "carousel.ts"].some((f) => existsSync(join(dir, d.name, f))))
+    console.log(`${d.name} left out: it has footage and no reel.ts yet: npm run new ${d.name}`);
 console.log(`topics: ${slugs.join(", ") || "(none)"}`);
 if (stories.length) console.log(`stories: ${stories.join(", ")}`);
 if (carousels.length) console.log(`carousels: ${carousels.join(", ")}`);

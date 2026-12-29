@@ -7,11 +7,12 @@
 // Writes topics/<slug>/layout.json. Usage: npm run layout <slug>|all
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { makeBundle } from "./bundle";
+import { goOnWith, stop } from "./reels";
+import { writeChanged } from "./topic-files";
 import { renderStill, selectComposition } from "@remotion/renderer";
 import { reelSchema } from "../src/schema";
-import { topics } from "../src/topics.generated";
 import { SAFE, TEXT_BOX, WIDTH, beatFrame, clipStarts, hookEndFrame, textRange, textY } from "../src/lib";
 
 const HELPER = ".cache/saliency";
@@ -90,8 +91,7 @@ const place = (frames: Sal[], h: number) => {
 
 const main = async () => {
   const target = process.argv[2] ?? "all";
-  const chosen = topics.filter((t) => target === "all" || t.slug === target);
-  if (!chosen.length) throw new Error(`no topic ${target}`);
+  const chosen = goOnWith(target === "all" ? [] : [target]);
   ensureHelper();
   const serveUrl = await makeBundle();
   const dir = ".cache/layout";
@@ -124,7 +124,6 @@ const main = async () => {
     }
     const hook = place(hookFrames.map((f) => sal[shots[f]]), TEXT_BOX.hook);
     const closing = place(closeFrames.map((f) => sal[shots[f]]), TEXT_BOX.closing);
-    writeFileSync(join("topics", reel.slug, "layout.json"), JSON.stringify({ hookY: hook.y, closingY: closing.y, detail: { hook, closing } }, null, 2) + "\n");
     // Text-placement sheet for the by-eye review: frames with the final text boxes drawn.
     const final = reelSchema.parse({ ...t, layout: { hookY: hook.y, closingY: closing.y } });
     // Score the positions actually used (a reel may override auto with a checked value).
@@ -132,7 +131,7 @@ const main = async () => {
       hook: { y: textY(final, "hook"), cost: Math.round(cost(hookFrames.map((f) => sal[shots[f]]), textY(final, "hook"), TEXT_BOX.hook) * 1000) / 1000 },
       closing: { y: textY(final, "closing"), cost: Math.round(cost(closeFrames.map((f) => sal[shots[f]]), textY(final, "closing"), TEXT_BOX.closing) * 1000) / 1000 },
     };
-    writeFileSync(join("topics", reel.slug, "layout.json"), JSON.stringify({ hookY: hook.y, closingY: closing.y, detail: { hook, closing }, used }, null, 2) + "\n");
+    writeChanged(join("topics", reel.slug, "layout.json"), JSON.stringify({ hookY: hook.y, closingY: closing.y, detail: { hook, closing }, used }, null, 2) + "\n");
     sheets.push({ slug: reel.slug, hook: hookFrames.map((f) => shots[f]), close: closeFrames.map((f) => shots[f]), hookY: textY(final, "hook"), closingY: textY(final, "closing"), closing: !!reel.closing });
     console.log(
       `${reel.slug.padEnd(22)} hook at ${(hook.y * 100).toFixed(0)}% (cost ${hook.cost}, centre would be ${hook.centerCost})  ` +
@@ -143,7 +142,4 @@ const main = async () => {
   writeFileSync(join(dir, "sheets.json"), JSON.stringify(sheets));
   execFileSync("python3", ["scripts/text_sheet.py", join(dir, "sheets.json")], { stdio: "inherit" });
 };
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+main().catch(stop);

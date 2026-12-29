@@ -6,6 +6,9 @@ import { existsSync, lstatSync, rmSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { bundle } from "@remotion/bundler";
 
+// Draws narrated videos and their stills on the graphics chip. render.sh asks for the same: a still
+// has to show what the video will.
+export const STORY_GL = "angle";
 export const BUNDLE_DIR = resolve(".cache/bundle");
 export const makeBundle = () => {
   // Clear the previous build. Its public/ is a SYMLINK to the real public/: unlink

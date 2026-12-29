@@ -18,6 +18,8 @@ topics/*
 !topics/_template
 places.json
 ideas
+# How your posts did
+results.json
 accounts.json*
 posts
 .env.new
@@ -38,7 +40,7 @@ music
 *.mp3
 *.m4a
 
-# Reels you have posted, moved out of the working set by `npm run post-topic`
+# Posts you have finished with, moved out of the working set by `npm run post-topic`
 posted
 
 # The website (site/) ships its own media

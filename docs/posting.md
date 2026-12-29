@@ -1,5 +1,44 @@
 # Posting
 
+There are two ways: [by hand](#by-hand), which needs no account here, or sent for you, which is the rest
+of this guide.
+
+## By hand
+
+`npm run pack <slug>` puts all a post needs into `out/packs/<slug>/`:
+
+| File | What it is |
+| --- | --- |
+| `steps.html` | open this: every step in the app, with a button to copy each text |
+| `slide-01.jpg` ... or `<slug>.mp4` | what to post, slides in order |
+| `caption.txt` | the caption, with any photo credits |
+| `descriptions.txt` | a carousel's descriptions, for people who can't see it |
+| `youtube-title.txt`, `youtube-description.txt` | only if `post.ts` has a YouTube title |
+| `add-the-song.txt` | only for a reel whose song is added in Instagram: how to line it up |
+
+A carousel needs nothing more. A reel or story takes its caption from `topics/<slug>/post.ts`, where
+the time and accounts can be left out:
+
+```ts
+import type { HandPost } from "../../scripts/post-rules";
+
+export const post: HandPost = {
+  caption: "Japan solved an American earthquake...\n\n#history #japan",
+  paidVoiceSince: "2027-01-05", // a story only: the day the paid voice plan started
+  youtube: { title: "The wave with no earthquake", category: "education" }, // only if it goes there too
+};
+```
+
+It is held to the same checks as a post that is sent ([what it refuses](#what-it-refuses)), and to the
+app's five hashtags. **If anything is wrong there is no folder**, and an older one is taken away. The folder
+is made afresh each time, so keep nothing of your own in it. If the post changes later, pack it again. It says if the post
+was already sent from here; it can't know what you put up by hand.
+
+The steps follow the apps as they were in December 2026. Buttons move, so look around if one is not
+where the page says.
+
+## Sent for you
+
 Sends a finished reel, story or carousel to Instagram and YouTube at a time you choose. Nothing goes
 out until you have seen the exact post and said yes to it.
 
@@ -97,15 +136,22 @@ For your own accounts Meta asks for no review of the app.
 
 - **Anything but the approved post.** Every file is read again before it is sent.
 - **A video or slides older than what they were made from:** the script, scenes, voice or photos.
+- **A video that did not pass its last check.** The check at the end of `npm run render` leaves the
+  fingerprint of the file it passed in `out/instagram/<slug>-checked.txt`. Without it, or with another file, there is nothing to approve.
 - **A carousel whose facts will be too old on the day it goes out.** Its sources are checked for that day.
 - **A story voice recorded before the paid plan began.** ElevenLabs' free plan allows no commercial use.
 - **A story not labelled as computer-made on Instagram,** because its voice is.
 - **Borrowed music, sounds or a story's photos with no credit in the caption.** Copy the photo lines from
   `out/stories/<slug>/credits.txt`.
 - **What a service would turn down:** too long, too large, wrong shape, too many hashtags.
-- **A reel whose song is added in Instagram.** That can only be done by hand in the app.
+- **A reel whose song is added in Instagram.** That can only be done in the app: [by hand](#by-hand).
 - **A time without its zone, less than 20 minutes away, or more than 90 days.**
 - **The same topic twice on one account.** Cancel the first, or it stays.
+
+## Cancelling
+
+`npm run post <slug> cancel` also works after the topic was renamed. It says *NOT cancelled* if the service
+doesn't know the post, or if it is already out.
 
 ## When something goes wrong
 

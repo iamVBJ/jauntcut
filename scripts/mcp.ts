@@ -28,7 +28,7 @@ const INSTRUCTIONS = `Jauntcut makes travel posts from small code files in topic
 - a story (story.ts, scenes.tsx): a narrated video about a real place
 - a reel (reel.ts): the person's own clips cut to a song
 Start with read_guide ("carousels", "overview" for stories, or "reels"), and read the files of a finished topic as an example.
-Then: write the words, run check, show the words to the person, find and take photos, write the design, look at the stills yourself, fix, and show them.
+Then: start it with new_topic, write the words, run check, show the words to the person, find and take photos, write the design, look at the stills yourself, fix, and show them.
 A story can be drawn before its voice is recorded. Record it last, once the words and the look are approved: it costs credits.
 Every fact needs a source you have really read, on the day you give. Never make one up; ask or leave the fact out.
 A check that fails is reported as it is. Change the file, not the meaning of the check, and tell the person what is still wrong.
@@ -128,10 +128,10 @@ export const makeServer = (files: Files, jobs: Jobs) => {
     return { content: text(`topics/${a.slug}/${a.file} changed, version ${version}. The one before is in ${kept}`) };
   });
 
-  server.registerTool("new_reel", {
-    title: "Start a reel", description: "Makes a reel's folder from the template. The person then puts their clips in raw/ and one song in music/.",
-    inputSchema: z.object({ slug }), annotations: MAKES,
-  }, (a) => run([["new", a.slug]], a.slug));
+  server.registerTool("new_topic", {
+    title: "Start a post", description: "Makes a new topic's folder with its first file: reel.ts, story.ts or carousel.ts, empty but for notes on what goes where. For a reel, the person then puts their clips in raw/ and one song in music/.",
+    inputSchema: z.object({ slug, kind: z.enum(["reel", "story", "carousel"]) }), annotations: MAKES,
+  }, (a) => run([["new", a.slug, a.kind]], a.slug));
 
   // ---------- Checking and looking ----------
   server.registerTool("check", {

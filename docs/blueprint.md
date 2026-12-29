@@ -33,8 +33,8 @@ ideas -> you pick -> script -> script check -> you approve -> map -> scenes -> s
 | --- | --- | --- |
 | 1. Find | `npm run ideas` | `ideas/<date>/found.json`: raw candidates for stories, places in season, offbeat places, trips and tips |
 | 2. Shortlist | write `ideas/<date>/shortlist.json`, then `npm run ideas -- check` | 8 to 10 ideas, at least one of each kind, scored and ranked |
-| 3. Pick | set `decision` to `picked`, `later` or `no` | the same idea is not offered twice |
-| 4. Script | write `topics/<slug>/story.ts`, then `npm run script <slug>` | the script by scene, each viewer question beside its answer, and anything missing |
+| 3. Pick | set `decision` to `picked`, `later` or `no`, and `topic` to the post's name once it has one | the same idea is not offered twice, and its results are known by kind |
+| 4. Script | `npm run new <slug> story`, write `topics/<slug>/story.ts`, then `npm run script <slug>` | the script by scene, each viewer question beside its answer, and anything missing |
 | 5. Map | `npm run map <slug>` | `topics/<slug>/map.json`: the coastline this story needs |
 | 6. Photos | `npm run photos <slug> find "words"`, then `take <id> <name>` | real photos and old pictures with their licences, if the story wants them: [below](#real-photos-and-old-pictures) |
 | 7. Scenes | write `topics/<slug>/scenes.tsx` | one scene for each line, or for several lines that share it |
@@ -44,7 +44,9 @@ ideas -> you pick -> script -> script check -> you approve -> map -> scenes -> s
 | 10. Sound | add `sound` to `story.ts`, then `npm run sound <slug>` | the sounds of the place, effects and any music mixed under the voice, and `out/stories/<slug>/sound.m4a` to listen to |
 | 11. Watch | `npm run studio` | live preview with sound, no file made |
 | 12. Render | `npm run render <slug>` | master, upload copy and the final checks |
-| 13. Post | write `post.ts`, `npm run post <slug>`, approve, then `send <code>` | it goes out at its time: [posting.md](posting.md) |
+| 13. Post | by hand: `npm run pack <slug>`. Or write `post.ts`, `npm run post <slug>`, approve, then `send <code>` | it goes out at its time: [posting.md](posting.md) |
+| 14. File away | `npm run post-topic <slug>` | everything moved to `posted/<slug>/`: [below](#filing-away) |
+| 15. Learn | a week later, `npm run results <slug> <account> views=12.4K` | how it did against your usual post, and a better ranking next time: [below](#learning-from-results) |
 
 Worth knowing:
 
@@ -65,6 +67,14 @@ Worth knowing:
   sits where the app draws its own buttons, or on top of other such text.
 - **A story appears in the studio once it has `story.ts` and `scenes.tsx`,** and `map.json` if the
   scenes draw a map. One that lacks its map is left out, and `npm run frames` says so.
+
+### On the graphics chip
+
+`npm run render` and `npm run frames` draw stories on the Mac's graphics chip. On an Apple M5, two drawn
+stretches of 80 frames took 52 ms a frame, against 105 to 288 ms without it; a story made of photos took
+about the same either way. Edges come out slightly smoother, and two runs can differ in ways too small to
+see, so don't compare stills byte for byte. Footage reels and carousels are drawn as before, without it.
+Turning the finished frames into a video file still uses the processor.
 
 ### Before the voice
 
@@ -122,11 +132,47 @@ why, is in [carousels.md](carousels.md#real-photos). In a scene:
   `frames` lists each photo beside its line, for you to judge.
 - **The drawing stops** at a picture with no licence on file, or one drawn larger than it is. That holds for
   the stills, the live preview and the render.
-- **Words over a photo have to be readable.** `frames` measures them in each still and again just before
-  they clear. A `halo`, a darker photo through `look`, or a quieter part of it are the ways out. In between,
-  and over drawings, it does not measure.
 - **Every photo on file is credited.** `frames` writes `out/stories/<slug>/credits.txt`. Those lines go under
   the post word for word, or `npm run post` refuses it.
+
+### Words that can be read
+
+`frames` measures the words of every line each half second, in its still, and just before they clear, over a
+drawing as over a photo. So words that move, or have something move behind them, are caught too. A line
+fails if its words
+
+- don't stand out from what is behind them: 3 to 1 for large words, 4.5 to 1 under 67 px, over the whole line
+  and at every letter;
+- have something drawn over most of a letter;
+- are not in one plain colour, such as a gradient, as there is then no one colour to measure.
+
+A `halo`, a quieter part of the picture, a darker photo through `look`, or larger words are the ways out. An edge
+drawn under the letters in another colour counts as part of what they stand on.
+
+That counts as a failure in the still, at the end of the line, for half a second or longer in between, or all
+the time the words are there. The message says when: `(32.6 to 33.1 s)`. Words hard to read at one measured
+moment only are listed under *For a moment*, and don't fail: something may just be passing.
+
+Words are not judged while they fade in or out, only once they are there. Words left dim are judged. Words
+marked `data-loose`, fainter than 0.3, or never still long enough are not measured, and are listed so nobody
+takes them for checked. What comes and goes between two half seconds is not seen: look at `strip`, or play it
+in the studio. A story of eight lines takes about 50 seconds; while you work on one line, draw only that one.
+
+`npm run render` runs `frames` first, so a story that fails here is not rendered.
+
+### Numbers that are only drawn
+
+A year on a timeline or a distance on a map is a claim too, even if the voice never says it. `frames` fails a
+line that draws a number the script doesn't say, unless a source `shows` it:
+
+```ts
+{ claim: "The trees were dated", url: "https://...", shows: ["Trees dated, 1885"] }
+```
+
+Give the words as they are on the screen. "Ten" and "10" count as the same number. A short number alone, like
+the 7 on a scale, stands only behind a label that is just that. `<Counter>` is judged by the number it ends on;
+one you draw yourself needs `data-counting` on it while it runs. A `shows` that no line draws fails too.
+What it can't tell is whether a number the script says means the same thing where it is drawn.
 
 ### Sound
 
@@ -176,31 +222,57 @@ inbox -> sort -> media -> review -> write reel.ts -> studio -> render -> post
 
 | Step | Do this | You get |
 | --- | --- | --- |
-| 1. Sort | `npm run sort` | files moved from `inbox/` to `topics/<slug>/raw/` by GPS and time |
+| 1. Sort | `npm run sort`, or `npm run new <slug>` and add the files yourself | files moved from `inbox/` to `topics/<slug>/raw/` by GPS and time |
 | 2. Prepare | `npm run media <slug>` | clean copies in `public/<slug>/`, and the song's beats |
 | 3. Review | `npm run review <slug>` | frame strips and the usable moments of every clip |
 | 4. Edit | write `topics/<slug>/reel.ts` | the cut: clips, lengths in beats, transitions, title |
 | 5. Watch | `npm run studio`, `npm run peek <slug> 7.5` | live preview, or a few frames |
 | 6. Render | `npm run render <slug>` | the finished files, if every check passes |
-| 7. Post | `npm run post <slug>`, approve, then `send <code>`: [posting.md](posting.md) | it goes out at its time |
-| 8. File away | `npm run post-topic <slug>` | everything moved to `posted/<slug>/` |
+| 7. Post | by hand: `npm run pack <slug>`. Or `npm run post <slug>`, approve, then `send <code>`: [posting.md](posting.md) | it goes out at its time |
+| 8. File away | `npm run post-topic <slug>` | everything moved to `posted/<slug>/`: [below](#filing-away) |
 
 `npm run render` does this, and stops at the first failure:
 
 ```
-derive -> layout -> check -> qa --pre -> render -> upload copy -> qa --post
+derive -> layout -> check -> titles -> qa --pre -> render -> upload copy -> qa --post
 ```
 
 - **derive** makes what can't be done live: slow motion, reverse, steadying, depth, cutouts.
 - **layout** finds where the titles cover the least of the picture.
-- **check** tests the edit: lengths, beats, enlargement, reading speed.
+- **check** tests the edit: lengths, beats, enlargement, reading speed, and that the footage and song are the ones that were prepared.
+- **titles** draws every title and measures whether it fits the screen and can be read. Words standing in a scene are only checked for the screen's edges.
 - **qa** tests the picture and sound before and after rendering.
+
+## Filing away
+
+`npm run post-topic <slug>` works for reels, stories and carousels. It moves the topic, its media and
+voice, stills, slides and finished files to `posted/<slug>/`, so it no longer shows in the studio.
+Nothing is deleted. `npm run post-topic <slug> back` puts every file back where it was: the list is in
+`posted/<slug>/filed.json`.
+
+It refuses a post that is still waiting to go out or was only half sent, and a topic whose files
+another topic uses. It can't know whether you posted something by hand. The record of what was sent
+stays in `posts/`, so `npm run posts` still shows it.
+
+## Renaming
+
+`npm run rename-topic <old> <new>` works for reels, stories and carousels. It moves the same things as
+filing away, and the record of what was sent, so nothing is posted twice under the new name. It changes the
+name inside the post's own files, in `places.json`, and in other topics that use its files. A caption
+that happens to hold the same word is left alone. Either all of it is renamed or nothing is.
+
+It refuses a name that is taken or was filed away, a post that is still waiting to go out or was only
+half sent, and a name that would mix up its finished files with another topic's. Pages made earlier that
+still show the old name are listed: make them again. `npm run sort -- --undo` can't take back footage
+that was sorted in before a rename.
 
 ## The parts
 
 | Part | Where | Job |
 | --- | --- | --- |
 | Entry point | `src/Root.tsx` | lists every story and reel for the studio and the renderer |
+| Start, rename and file away | `scripts/new-topic.ts`, `rename-topic.ts`, `post-topic.ts`; `topic-files.ts` knows what belongs to a topic | makes a new topic, gives one another name, and moves a finished one out of the way and back |
+| Which reels | `scripts/reels.ts` | finds the reels a command is to work on, and says why one can't be used |
 | Topic list | `scripts/topics.ts` | scans `topics/` and writes `src/topics.generated.ts` |
 | Footage engine | `src/Reel.tsx`, `src/Media.tsx` | titles, transitions, camera moves, colour |
 | Footage format | `src/schema.ts` | what `reel.ts` may contain, checked before use |
@@ -218,9 +290,11 @@ derive -> layout -> check -> qa --pre -> render -> upload copy -> qa --post
 | Carousels | `src/carousel/`, `scripts/carousel.ts`, `carousel-rules.ts` | checks the facts, days and slides of a carousel, draws and exports it |
 | Photos | `scripts/photos.ts`, `photo-rules.ts`, `src/carousel/Photo.tsx` | finds real photos for a carousel, keeps their licence and credit |
 | Idea rules | `scripts/idea-rules.ts` | scoring, dates, spotting sudden interest |
+| Results | `scripts/results.ts`, `result-rules.ts` | notes how posts did, and what that says about each kind of idea |
 | Vision tools | `scripts/*.swift` | faces, cutouts, depth, steadying, on this Mac only |
 | Render | `scripts/render.sh` | runs the steps above in order |
 | Export | `scripts/export-ig.sh` | upload copy at Instagram's loudness, no metadata |
+| Posting by hand | `scripts/pack.ts`, `pack-page.ts` | puts the files, the words and the steps in one folder |
 | Posting | `scripts/post.ts`, `post-steps.ts`, `post-rules.ts`, `post-files.ts`, `post-page.ts` | checks a post, shows it, and sends only the approved one |
 | Accounts | `scripts/accounts.ts`, `account-file.ts` | which accounts there are, and their keys |
 | YouTube | `scripts/youtube.ts` | signs in, uploads with a publishing time, cancels |
@@ -233,19 +307,47 @@ derive -> layout -> check -> qa --pre -> render -> upload copy -> qa --post
 | Folder | Holds | In git |
 | --- | --- | --- |
 | `src/`, `scripts/`, `poster/`, `docs/`, `site/` | the tool itself | yes |
-| `topics/_template/` | the starting point for a new reel | yes |
+| `topics/_template/` | the starting point for a new reel, story or carousel | yes |
 | `topics/<slug>/` | your stories and edits | **no** |
 | `ideas/` | found topics and shortlists | **no** |
 | `inbox/`, `music/`, `places.json` | your footage, songs and places | **no** |
 | `public/<slug>/` | prepared media and recorded voice | **no** |
 | `review/`, `.cache/` | working files, can be made again | **no** |
 | `out/` | masters; upload copies are in `out/instagram/` | **no** |
-| `posted/` | reels you have finished with | **no** |
+| `posted/` | posts you have finished with | **no** |
 | `accounts.json`, `.env` | your accounts and keys | **no** |
 | `posts/` | what was sent where | **no** |
+| `results.json` | how your posts did | **no** |
 
 The repository is public, so your own work is left out on purpose. That also means **git does
-not back it up**. Keep a copy of `topics/`, `ideas/`, `public/`, `music/` and `out/` elsewhere.
+not back it up**. Keep a copy of `results.json`, `topics/`, `ideas/`, `public/`, `music/`, `out/`, `posts/` and `posted/` elsewhere.
+
+## Learning from results
+
+No account is connected. You read the numbers in the app and type them:
+
+```bash
+npm run results tide-pools insta views=12.4K saves=310 shares=95 posted=2027-01-26
+npm run results                 # every post, and what was learned
+```
+
+`insta` is any name you give the account; keep to it. `likes` and `comments` can be noted too, and
+`read=2027-02-03` says you read them on another day. The day a post went out is only needed the first
+time, and not at all when this tool sent it. The kind of idea comes from the `topic` on its idea in the
+shortlist; without one, add `kind=story`, `seasonal`, `offbeat`, `trip` or `tip`.
+
+- **Read them 7 to 30 days after posting.** Earlier or later numbers are kept, but not counted. With
+  several readings, the one nearest a week counts.
+- **A post is held against the usual one on its own account:** the middle of them all, so one lucky post
+  doesn't move it. This needs four posts on that account.
+- **A kind of idea gains or loses one point** when its posts did better or worse than the rest, and chance
+  alone would do that at most once in ten times. With only a few posts it can't tell, and says so.
+  A kind with a point less moves down the list; it is not refused.
+- **The point stands beside the score, not in it:** `8/10 +1 from your results`.
+- Only views count. Saves and shares are shown for every 1,000 views, and formats are compared, for you
+  to weigh.
+
+A better kind is a hint, not a cause: the hook, the day and the place change between posts too.
 
 ## Outside services
 
@@ -274,18 +376,22 @@ Raw footage is never uploaded: all picture analysis runs on this Mac.
 | To change | Go to | Then run |
 | --- | --- | --- |
 | How ideas are found or scored | `scripts/ideas.ts`, `scripts/travel.ts` and their rules in `scripts/idea-rules.ts`, `scripts/travel-rules.ts` | `npm run ideas-test` |
+| What results teach, and when they count | `scripts/result-rules.ts`, `scripts/results.ts` | `npm run ideas-test` |
+| How stories are drawn, or the order of a render | `scripts/render.sh`, and `STORY_GL` in `scripts/bundle.ts` for the graphics chip | `npm run story-test` and `npm run gates-test` |
 | Voice timing, sound, the scene kit, the script check or the map | `src/story/`, `scripts/script-rules.ts`, `scripts/mix-rules.ts` | `npm run story-test` |
 | Photos: where from, which licences, credits | `scripts/photos.ts`, `scripts/photo-rules.ts`, `src/photos.ts` | `npm run story-test` and `npm run carousel-test` |
 | What a carousel may contain, or its checks | `src/carousel/`, `scripts/carousel-rules.ts`, `scripts/photo-rules.ts` | `npm run carousel-test` |
-| Posting, accounts or their checks | `scripts/post-*.ts`, `scripts/youtube.ts`, `poster/` | `npm run posting-test`, and `npm run poster-live-test` for `poster/` |
+| Posting, accounts or their checks | `scripts/post-*.ts`, `scripts/pack*.ts`, `scripts/youtube.ts`, `poster/` | `npm run posting-test`, and `npm run poster-live-test` for `poster/` |
+| Starting, renaming and filing away | `scripts/new-topic.ts`, `rename-topic.ts`, `post-topic.ts`, `topic-files.ts`, `topics/_template/`, `scripts/reels.ts` | `npm run topic-test` and `npm run path-test` |
 | What an assistant app may do | `scripts/mcp*.ts` | `npm run mcp-test` |
-| A title, transition or colour look | `src/schema.ts`, then `src/Reel.tsx` or `src/Media.tsx` | `npm run regress -- compare` |
+| A title, transition or colour look | `src/schema.ts`, then `src/Reel.tsx` or `src/Media.tsx` | `npm run title-test` and `npm run regress -- compare` |
 | Speed, ramps or slow motion | `src/lib.ts` | `npm run timing-test` |
-| A quality rule | `scripts/check.ts`, `scripts/qa.py`, `src/config.ts` | `npm run gates-test` |
+| Whether words can be read | `src/measure.ts`, `scripts/legible.ts`, `scripts/photo-rules.ts` | `npm run story-test` and `npm run drawn-test` |
+| A quality rule | `scripts/check.ts`, `scripts/qa.py`, `scripts/reel-rules.ts`, `src/config.ts` | `npm run gates-test` and `npm run reel-test` |
 | Anything in TypeScript | | `npm run typecheck` |
 
-Run `gates-test` and `timing-test` one after the other: both add a test reel to the same list of
-topics, and fail if they overlap.
+Run `gates-test`, `timing-test`, `drawn-test` and `title-test` one after the other: each adds a test post to the same list of
+topics, and they fail if they overlap.
 
 `npm run regress -- save` first, before changing the footage engine, so there is something to
 compare with. It covers footage reels only, not stories.
@@ -293,8 +399,6 @@ compare with. It covers footage reels only, not stories.
 ## Not built yet
 
 - **Scheduled making.** Posting at a chosen time works; finding and making the next post is started by hand.
-- **Learning from results:** recording how each video did, and using it to choose topics.
 - **Trending videos as an idea source.** This needs a YouTube key.
 - **City maps** for carousels and stories. The map data has coastlines only.
-- **Filing away a posted story.** `npm run post-topic` accepts footage reels only.
 - **Automatic tests on GitHub.** Tests run on this Mac, by hand.

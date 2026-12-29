@@ -12,6 +12,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import { get, today, unread } from "./ask";
 import { checkShortlist, type DatedEvent, eventsWithPlace, type FeedEvent, type Idea, lookupJump, missingKinds, postingDays, trendTitles } from "./idea-rules";
+import { learn, standings } from "./result-rules";
+import { readResults, tell } from "./results";
 import { type Found, gatherTravel, readAdvice } from "./travel";
 import { MONTHS } from "./travel-rules";
 
@@ -165,13 +167,15 @@ const check = async () => {
   const read = (d: string) => JSON.parse(readFileSync(join(DIR, d, "shortlist.json"), "utf8")) as Idea[];
   const ideas = read(latest);
   const { advice, says } = await readAdvice(ideas.flatMap((i) => ("countries" in i && i.countries) || []));
-  const { problems, ranked } = checkShortlist(ideas, postingDays(latest), dates.slice(0, -1).flatMap(read), { today, advice });
+  const kinds = learn(standings(readResults()).posts, "kind");
+  const { problems, ranked } = checkShortlist(ideas, postingDays(latest), dates.slice(0, -1).flatMap(read), { today, advice }, Object.fromEntries(kinds.map((k) => [k.name, k.points])));
   problems.push(...missingKinds(ideas).map((k) => `no ${k} idea in this list`), ...unread.map((u) => `not read: ${u}`));
   ranked.forEach((i, n) => {
     const scores = Object.entries(i.scores), kind = i.kind ?? "story";
     const when = i.now.date ?? ("months" in i && i.months?.length ? `go in ${short(i.months)}` : "any time");
-    console.log(`${n + 1}. ${i.total}/10  ${kind}, ${"format" in i ? i.format : "reel"}  ${i.title}: "${i.hook}"\n   ${when}, ${i.now.why}\n   ${scores.map(([k, v]) => `${k} ${v}`).join(", ")}, sources ${i.total - scores.reduce((sum, [, v]) => sum + v, 0)}${i.official ? `; official page ${i.official.url}, read ${i.official.checked}` : ""}${i.decision ? `; ${i.decision}` : ""}`);
+    console.log(`${n + 1}. ${i.total}/10${i.learned ? ` ${i.learned > 0 ? "+1" : "-1"} from your results` : ""}  ${kind}, ${"format" in i ? i.format : "reel"}  ${i.title}: "${i.hook}"\n   ${when}, ${i.now.why}\n   ${scores.map(([k, v]) => `${k} ${v}`).join(", ")}, sources ${i.total - scores.reduce((sum, [, v]) => sum + v, 0)}${i.official ? `; official page ${i.official.url}, read ${i.official.checked}` : ""}${i.decision ? `; ${i.decision}` : ""}`);
   });
+  console.log(kinds.length ? `YOUR RESULTS  what earlier posts say about each kind:\n${tell(kinds).join("\n")}` : "YOUR RESULTS  none that count yet, so the scores stand alone: npm run results");
   for (const [country, warnings] of Object.entries(says)) if (warnings.length) console.log(`READ  Germany on ${country}:\n${warnings.map((w) => `        ${w}`).join("\n")}`);
   for (const p of problems) console.error(`FAIL  ${p}`);
   console.log(`ideas: ${ranked.length} checked, ${problems.length} problems`);

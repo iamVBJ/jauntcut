@@ -125,7 +125,8 @@ main() {
     ok "found at $DIR ($(git -C "$DIR" rev-parse --short HEAD))"
     if [ $CHECK = 0 ]; then
       if [ -n "$(git -C "$DIR" status --porcelain --untracked-files=no)" ]; then miss "local changes to tracked files: leaving the code as it is"
-      else git -C "$DIR" pull --ff-only --quiet && ok "updated to $(git -C "$DIR" rev-parse --short HEAD)"; fi
+      elif git -C "$DIR" pull --ff-only --quiet; then ok "updated to $(git -C "$DIR" rev-parse --short HEAD)"
+      else miss "not updated, for the reason above: going on with the code that is here"; fi
     fi
   elif [ -e "$DIR" ] && [ -n "$(ls -A "$DIR" 2>/dev/null)" ]; then
     fail "$DIR exists and is not empty. Choose another folder with --dir."
@@ -167,11 +168,13 @@ main() {
   fi
 
   step "Self-check"
-  npm run --silent typecheck >/dev/null && ok "TypeScript compiles"
+  npm run --silent typecheck || fail "the TypeScript code did not compile, for the reasons above."
+  ok "TypeScript compiles"
   mkdir -p .cache/bin
   swiftc -O scripts/saliency.swift -o .cache/saliency 2>/dev/null && ok "Swift vision tool builds (Apple Vision)" \
     || fail "the Swift vision tool did not compile. Check the Xcode command-line tools: xcode-select --install"
-  python3 -c 'import numpy, PIL' && ok "Python analysis modules import"
+  python3 -c 'import numpy, PIL' || fail "NumPy and Pillow do not import."
+  ok "Python analysis modules import"
 
   printf '\n%sJauntcut is ready in %s%s\n\n' "$G$B" "$DIR" "$N"
   cat <<EOF

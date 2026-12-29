@@ -6,13 +6,14 @@
 //   behind     subject cutout mask of a photo (title behind the people)
 //   scene / subject-wipe   motion track + per-frame subject cutouts (scripts/track.py)
 // Each file covers exactly the source window the clip uses, so a re-run only
-// renders what changed. Usage: npm run derive <slug>|all
+// renders what changed, or what was made from footage that has been replaced since. Usage: npm run derive <slug>|all
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { reelSchema } from "../src/schema";
-import { topics } from "../src/topics.generated";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, basename, join } from "node:path";
+import type { Reel } from "../src/schema";
 import { FPS, glowFilter, paintFilter, paintName, clipStarts, derivedName, interpName, playPath, maskName, needsTrack, sourceTimeAt, trackKey, freezeName, freezeSeconds, isVideo, needsDerive, preparedPath, sourceWindow, tailFrames, sketchName, transitionOf } from "../src/lib";
+import { outOfDate } from "./reel-rules";
+import { goOnWith, stop } from "./reels";
 
 // The Vision cutout tool, compiled once (and again whenever its source changes).
 const CUT_BIN = ".cache/bin/subjectmask";
@@ -32,6 +33,15 @@ const compiled = (bin: string, src: string) => {
     execFileSync("swiftc", ["-O", src, "-o", bin], { stdio: "inherit" });
   }
 };
+// Makes a file under another name first, so one cut short is never taken for a finished one.
+const make = (out: string, how: (part: string) => void) => {
+  const part = join(dirname(out), `part.${basename(out)}`);
+  how(part);
+  renameSync(part, out);
+};
+const target = process.argv[2] ?? "all";
+let chosen: Reel[] = [];
+try { chosen = goOnWith(target === "all" ? [] : [target]); } catch (e) { stop(e); }
 const CUT_SRC = "scripts/subjectmask.swift";
 if (!existsSync(CUT_BIN) || statSync(CUT_BIN).mtimeMs < statSync(CUT_SRC).mtimeMs) {
   mkdirSync(".cache/bin", { recursive: true });
@@ -39,16 +49,20 @@ if (!existsSync(CUT_BIN) || statSync(CUT_BIN).mtimeMs < statSync(CUT_SRC).mtimeM
   execFileSync("swiftc", ["-O", CUT_SRC, "-o", CUT_BIN], { stdio: "inherit" });
 }
 
-const target = process.argv[2] ?? "all";
-const chosen = topics.filter((t) => target === "all" || t.slug === target);
-if (!chosen.length) throw new Error(`no topic ${target}`);
-
-for (const t of chosen) {
-  const reel = reelSchema.parse(t);
+for (const reel of chosen) {
   const starts = clipStarts(reel);
   const dir = join("public", reel.slug, "derived");
   const wanted = new Set<string>();
   const tracks: Record<string, unknown> = {};
+  for (const src of new Set(reel.clips.map((c) => c.src))) {
+    const prepared = join("public", preparedPath(reel.slug, src));
+    if (!existsSync(dir) || !existsSync(prepared)) continue;
+    const at = (f: string) => statSync(existsSync(join(dir, f, "track.json")) ? join(dir, f, "track.json") : join(dir, f)).mtimeMs;
+    for (const f of outOfDate(readdirSync(dir).map((name) => ({ name, at: at(name) })), src, statSync(prepared).mtimeMs)) {
+      console.log(`derive ${src}: ${f} was made from footage that has been replaced`);
+      rmSync(join(dir, f), { recursive: true });
+    }
+  }
   reel.clips.forEach((clip, i) => {
     if (clip.interpolate) {
       // Whole file, once: motion-compensated in-between frames.
@@ -58,12 +72,12 @@ for (const t of chosen) {
       if (!existsSync(out)) {
         mkdirSync(dir, { recursive: true });
         console.log(`derive #${i + 1} ${clip.src}: interpolating to 60 fps (a few minutes)`);
-        execFileSync("ffmpeg", [
+        make(out, (part) => execFileSync("ffmpeg", [
           "-v", "error", "-y", "-i", join("public", preparedPath(reel.slug, clip.src)), "-an",
           "-vf", "minterpolate=fps=60:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,format=yuv420p",
           "-c:v", "libx264", "-preset", "slow", "-crf", "16", "-g", "30",
-          "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", out,
-        ]);
+          "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", part,
+        ]));
       }
     }
   });
@@ -92,7 +106,7 @@ for (const t of chosen) {
       if (!existsSync(out)) {
         mkdirSync(dir, { recursive: true });
         console.log(`derive #${i + 1} ${clip.src}: subject cutout`);
-        execFileSync(CUT_BIN, [join("public", preparedPath(reel.slug, clip.src)), out], { stdio: "inherit" });
+        make(out, (part) => execFileSync(CUT_BIN, [join("public", preparedPath(reel.slug, clip.src)), part], { stdio: "inherit" }));
       }
     }
     if (clip.depth3d && !isVideo(clip.src)) {
@@ -134,7 +148,7 @@ for (const t of chosen) {
         const [w, h] = execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", src], { encoding: "utf8" })
           .trim().split(",").map((v) => Math.floor(Number(v) / 4) * 4);
         console.log(`derive #${i + 1} ${clip.src}: painted ${clip.paint}`);
-        execFileSync("ffmpeg", ["-v", "error", "-y", "-i", src, "-vf", `${paintFilter(clip.paint, w, h)},format=yuvj444p`, "-q:v", "2", out]);
+        make(out, (part) => execFileSync("ffmpeg", ["-v", "error", "-y", "-i", src, "-vf", `${paintFilter(clip.paint, w, h)},format=yuvj444p`, "-q:v", "2", part]));
       }
     }
     if (transitionOf(clip) === "sketch" && !isVideo(clip.src)) {
@@ -144,7 +158,7 @@ for (const t of chosen) {
       if (!existsSync(out)) {
         mkdirSync(dir, { recursive: true });
         console.log(`derive #${i + 1} ${clip.src}: pencil sketch`);
-        execFileSync("python3", ["scripts/sketch.py", join("public", preparedPath(reel.slug, clip.src)), out], { stdio: "inherit" });
+        make(out, (part) => execFileSync("python3", ["scripts/sketch.py", join("public", preparedPath(reel.slug, clip.src)), part], { stdio: "inherit" }));
       }
     }
     if (clip.freeze && isVideo(clip.src)) {
@@ -156,7 +170,7 @@ for (const t of chosen) {
         mkdirSync(dir, { recursive: true });
         const t = freezeSeconds(reel, clip);
         console.log(`derive #${i + 1} ${clip.src}: freeze frame at ${t.toFixed(3)}s`);
-        execFileSync("ffmpeg", ["-v", "error", "-y", "-i", join("public", playPath(reel, clip)), "-ss", t.toFixed(3), "-frames:v", "1", out]);
+        make(out, (part) => execFileSync("ffmpeg", ["-v", "error", "-y", "-i", join("public", playPath(reel, clip)), "-ss", t.toFixed(3), "-frames:v", "1", part]));
       }
     }
     if (!needsDerive(clip)) return;
@@ -164,7 +178,9 @@ for (const t of chosen) {
     const name = derivedName(reel, clip, frames);
     wanted.add(name);
     const out = join(dir, name);
-    if (existsSync(out)) return;
+    const zoomNote = `${out}.zoom`; // how far stabilising zoomed in, for check.ts
+    if (clip.stabilize) wanted.add(basename(zoomNote));
+    if (existsSync(out) && (!clip.stabilize || existsSync(zoomNote))) return;
     mkdirSync(dir, { recursive: true });
     const { a, b } = sourceWindow(reel, clip, frames);
     const filters: string[] = [];
@@ -178,7 +194,19 @@ for (const t of chosen) {
       // the other passes on it.
       compiled(STAB_BIN, "scripts/stab.swift");
       const [w, h, r] = execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,r_frame_rate", "-of", "csv=p=0", input], { encoding: "utf8" }).trim().split(",");
-      execFileSync("bash", ["-c", `set -o pipefail; "${STAB_BIN}" "$0" ${a.toFixed(3)} ${(b - a).toFixed(3)} auto 18 | ffmpeg -v error -y -f rawvideo -pix_fmt bgra -s ${w}x${h} -r ${r} -i - -c:v libx264 -preset slow -crf 14 -pix_fmt yuv420p "$1"`, input, `${out}.stab.mp4`], { stdio: ["ignore", "inherit", "inherit"] });
+      const said = `${out}.said`; // its zoom, or why it stopped
+      try {
+        execFileSync("bash", ["-c", `set -o pipefail; "${STAB_BIN}" "$0" ${a.toFixed(3)} ${(b - a).toFixed(3)} auto 18 2> "$2" | ffmpeg -v error -y -f rawvideo -pix_fmt bgra -s ${w}x${h} -r ${r} -i - -c:v libx264 -preset slow -crf 14 -pix_fmt yuv420p "$1"`, input, `${out}.stab.mp4`, said], { stdio: ["ignore", "inherit", "inherit"] });
+      } catch {
+        const why = existsSync(said) ? readFileSync(said, "utf8").trim() : "";
+        rmSync(said, { force: true });
+        stop(new Error(`${clip.src} could not be steadied: ${why || "the reason is above"}`));
+      }
+      const { zoom } = JSON.parse(readFileSync(said, "utf8").trim().split("\n").at(-1)!) as { zoom: number };
+      if (!(zoom >= 1)) throw new Error(`${clip.src}: the stabiliser did not say how far it zoomed in`);
+      console.log(`  steadied, ${zoom.toFixed(3)}x closer`);
+      writeFileSync(zoomNote, String(zoom));
+      rmSync(said);
       input = `${out}.stab.mp4`;
       seek = [];
     }
@@ -197,17 +225,18 @@ for (const t of chosen) {
     if (clip.paint > 0) filters.push(paintFilter(clip.paint));
     filters.push("format=yuv420p");
     console.log(`derive #${i + 1} ${clip.src} ${a.toFixed(2)}-${b.toFixed(2)}s: ${[clip.stabilize && "stabilize", clip.smooth && `smooth x${clip.speed}`, clip.reverse && "reverse", clip.enhance && "enhance", clip.faceLift > 0 && `face lift ${clip.faceLift}`, clip.glow && "lights coming up", clip.paint > 0 && `painted ${clip.paint}`].filter(Boolean).join(", ")}`);
-    execFileSync("ffmpeg", [
+    const encode = (to: string) => execFileSync("ffmpeg", [
       "-v", "error", "-y", ...seek, "-i", input,
       "-an", "-vf", filters.join(","), "-c:v", "libx264", "-preset", "slow", "-crf", clip.enhance ? "14" : "16", "-g", "30",
-      "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", clip.faceLift > 0 ? `${out}.base.mp4` : out,
+      "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", to,
     ]);
-    if (clip.stabilize) rmSync(`${out}.stab.mp4`);
     if (clip.faceLift > 0) {
       compiled(FACES_BIN, "scripts/faces.swift");
-      execFileSync("python3", ["scripts/facelift.py", `${out}.base.mp4`, out, String(clip.faceLift)], { stdio: "inherit" });
+      encode(`${out}.base.mp4`);
+      make(out, (part) => execFileSync("python3", ["scripts/facelift.py", `${out}.base.mp4`, part, String(clip.faceLift)], { stdio: "inherit" }));
       rmSync(`${out}.base.mp4`);
-    }
+    } else make(out, encode);
+    if (clip.stabilize) rmSync(`${out}.stab.mp4`);
   });
   // Remove derived files no clip uses any more.
   if (existsSync(dir)) {

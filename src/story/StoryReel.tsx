@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useRef } from "react";
 import { AbsoluteFill, Audio, cancelRender, continueRender, delayRender, getRemotionEnvironment, Sequence, staticFile, useCurrentFrame } from "remotion";
 import { FPS, WIDTH } from "../lib";
-import { photosIn, photosWaiting, textsIn } from "../measure";
+import { drawPart, type Part, PARTS, photosIn, photosWaiting, textsIn } from "../measure";
 import { type Photo, photoProblems } from "../photos";
 import { videoProblem } from "./draft";
 import { Photos } from "./kit";
@@ -32,7 +32,7 @@ export const storyFrames = (lines: LineTime[]) => frame(lines[lines.length - 1].
 // Stops the drawing at a picture with no licence on file, or one drawn larger than it is. With
 // `report` it also says on the console what this frame shows, for `npm run frames` to check.
 export const REPORT = "story frame measured ";
-const Watch: React.FC<{ slug: string; onFile: Record<string, Photo>; report?: boolean }> = ({ slug, onFile, report }) => {
+const Watch: React.FC<{ slug: string; onFile: Record<string, Photo>; part?: Part; report?: boolean }> = ({ slug, onFile, part, report }) => {
   const f = useCurrentFrame(), ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const wait = delayRender(`looking for pictures in frame ${f}`);
@@ -45,6 +45,7 @@ const Watch: React.FC<{ slug: string; onFile: Record<string, Photo>; report?: bo
       if (problems.length) cancelRender(new Error(problems.join("; ")));
       // Sent from a timer: with no code of ours on the stack, the renderer passes it on without printing it.
       if (report) setTimeout(console.debug, 0, REPORT + JSON.stringify({ f, texts: textsIn(root, WIDTH), photos: used }));
+      drawPart(root, part);
       setTimeout(() => continueRender(wait), 0);
     };
     document.fonts.ready.then(look);
@@ -52,16 +53,14 @@ const Watch: React.FC<{ slug: string; onFile: Record<string, Photo>; report?: bo
       gone = true;
       continueRender(wait);
     };
-  }, [f, slug, onFile, report]);
+  }, [f, slug, onFile, part, report]);
   return <span ref={ref} />;
 };
-// Leaves the letters out and keeps the edge drawn round them, which is part of what they stand on.
-const BARE = `[data-story] *:not([data-halo], [data-halo] *) { color: transparent !important; -webkit-text-stroke-color: transparent !important; }
-[data-story] text:not([data-halo]), [data-story] text:not([data-halo]) * { fill: transparent !important; stroke: transparent !important; }`;
 const NONE: Record<string, Photo> = {};
 
-// `stills` is for `npm run frames` alone: only it may draw a story that has no voice yet.
-export const StoryReel: React.FC<{ topic: StoryTopic; bare?: boolean; report?: boolean; stills?: boolean }> = ({ topic, bare, report, stills = false }) => {
+// `stills` is for `npm run frames` alone: only it may draw a story that has no voice yet. `part` draws only
+// the letters, or all but them, for it to measure.
+export const StoryReel: React.FC<{ topic: StoryTopic; part?: Part; report?: boolean; stills?: boolean }> = ({ topic, part, report, stills = false }) => {
   const { story, mix, photos = NONE, Scene } = topic, voice = voiceOf(topic);
   const { isRendering, isStudio } = getRemotionEnvironment();
   const problem = videoProblem(story.slug, voice.estimated, { isRendering, stills });
@@ -70,7 +69,7 @@ export const StoryReel: React.FC<{ topic: StoryTopic; bare?: boolean; report?: b
   const starts = [...lineStarts(voice.lines), storyFrames(voice.lines)];
   return (
     <AbsoluteFill data-story>
-      {bare && <style>{BARE}</style>}
+      {part && <style>{PARTS}</style>}
       <Photos.Provider value={{ slug: story.slug, onFile: photos }}>
         {sceneLines(story.lines).map((held, scene) => {
           const from = starts[held[0]];
@@ -82,7 +81,7 @@ export const StoryReel: React.FC<{ topic: StoryTopic; bare?: boolean; report?: b
           );
         })}
       </Photos.Provider>
-      <Watch slug={story.slug} onFile={photos} report={report} />
+      <Watch slug={story.slug} onFile={photos} part={part} report={report} />
       {!voice.estimated && <Audio src={staticFile(`${story.slug}/voice.mp3`)} />}
       {!voice.estimated && story.sound ? <Audio src={staticFile(`${story.slug}/bed.wav`)} /> : null}
       {voice.estimated && isStudio && <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: 24, background: "#000", color: "#fff", font: "36px system-ui", textAlign: "center" }}>Silent, with estimated times: {voice.estimated}</div>}

@@ -95,11 +95,16 @@ export const send = async (slug: string, code: string, o: Around): Promise<Row[]
   return (await follow(o, slug)).rows.filter((r) => ready.to.includes(r.nick));
 };
 
+// Every topic something was sent of.
+const sentTopics = (o: Around) => {
+  const dir = join(o.root, "posts");
+  return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort() : [];
+};
 const FINE = ["waiting", "preparing", "publishing", "posted", "cancelled"];
 export const follow = async (o: Around, only?: string): Promise<{ rows: Row[]; wrong: number }> => {
-  const dir = join(o.root, "posts"), rows: Row[] = [];
+  const rows: Row[] = [];
   let wrong = 0;
-  for (const slug of only ? [only] : existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort() : [])
+  for (const slug of only ? [only] : sentTopics(o))
     for (const [nick, s] of Object.entries(read(o, slug))) {
       const is = await stateOf(s, o), late = is.state !== "posted" && is.state !== "cancelled" && o.now.getTime() > timeOf(s.at)!.getTime() + GRACE;
       const why = [is.why, late ? "it should be out by now" : undefined].filter(Boolean).join(". ") || undefined;
@@ -112,14 +117,22 @@ export const follow = async (o: Around, only?: string): Promise<{ rows: Row[]; w
 export const cancel = async (slug: string, o: Around): Promise<string[]> => {
   const kept = read(o, slug), said: string[] = [], failed: string[] = [];
   if (!Object.keys(kept).length) throw new Error(`${slug} was not sent anywhere`);
+  const elsewhere = new Set(sentTopics(o).filter((x) => x !== slug).flatMap((x) => Object.values(read(o, x)).map((s) => s.code)));
   for (const [nick, s] of Object.entries(kept)) {
     if (s.cancelled) { said.push(`${nick}: already cancelled`); continue; }
     try {
       const a = Object.values(o.accounts).find((x) => x.service === s.service && x.id === s.account);
-      if (!a) throw new Error("this account was removed here, so it can't be asked");
+      if (!a) throw new Error(`this account was removed here, so it can't be asked. Add it again first: npm run accounts add ${s.service} ${nick}`);
       const id = s.id ?? s.upload?.id;
       if (s.service === "youtube") { if (id) await o.links.youtube(a).cancel(id); }
-      else for (const h of (await o.links.instagram().list()).posts) if (h.slug === slug && h.account === a.id && h.state !== "cancelled") await o.links.instagram().cancel(h.id);
+      else {
+        // Known by its id or its code: the topic may have been renamed since. One under this name whose code
+        // another topic keeps is that topic's. Without an id the sending stopped halfway, and it may not be there.
+        const all = (await o.links.instagram().list()).posts;
+        const own = all.filter((h) => h.id === s.id || (h.account === a.id && (h.code === s.code || (h.slug === slug && !elsewhere.has(h.code)))));
+        if (s.id && !own.some((h) => h.id === s.id)) throw new Error(`the posting service does not know this post. Look on Instagram whether it is there. If it is not, and you want to send it again, delete "${nick}" from posts/${slug}.json`);
+        for (const h of own) if (h.state !== "cancelled") await o.links.instagram().cancel(h.id);
+      }
       s.cancelled = true;
       keep(o, slug, kept);
       said.push(`${nick}: cancelled${s.service === "youtube" ? (id ? ". The video stays, private, in YouTube Studio" : ". If all of it had been sent, look in YouTube Studio for a private copy") : ""}`);

@@ -3,6 +3,7 @@ import { Composition, Folder, getRemotionEnvironment } from "remotion";
 import { z } from "zod";
 import { Deck } from "./carousel/Deck";
 import { HEIGHT as SLIDE_HEIGHT, WIDTH as SLIDE_WIDTH } from "./carousel/schema";
+import type { Part } from "./measure";
 import { Reel } from "./Reel";
 import { reelSchema } from "./schema";
 import { StoryReel, storyFrames, voiceOf } from "./story/StoryReel";
@@ -11,20 +12,21 @@ import { FPS, HEIGHT, WIDTH, totalFrames } from "./lib";
 
 // One composition per folder in topics/. Add topics with `npm run new <slug>`.
 // One fixed component per story, so it is not remade on every render.
-const storyReels = stories.map((t) => ({ ...t, Reel: ({ bare, report, stills }: { bare?: boolean; report?: boolean; stills?: boolean }) => <StoryReel topic={t} bare={bare} report={report} stills={stills} /> }));
+// One with no lines or slides yet has no length, and would stop the drawing of every other post.
+const storyReels = stories.filter((t) => t.story.lines.length).map((t) => ({ ...t, Reel: ({ part, report, stills }: { part?: Part; report?: boolean; stills?: boolean }) => <StoryReel topic={t} part={part} report={report} stills={stills} /> }));
 // One composition per carousel, a frame a slide. Named apart, as a place may have a video too.
-const decks = carousels.map((t) => ({ ...t, Deck: ({ bare }: { bare?: boolean }) => <Deck topic={t} bare={bare} /> }));
+const decks = carousels.filter((t) => t.carousel.slides.length).map((t) => ({ ...t, Deck: ({ part }: { part?: Part }) => <Deck topic={t} part={part} /> }));
 
 export const RemotionRoot: React.FC = () => (
   <>
   <Folder name="Stories">
     {storyReels.map((t) => (
-      <Composition key={t.story.slug} id={t.story.slug} component={t.Reel} fps={FPS} width={WIDTH} height={HEIGHT} durationInFrames={storyFrames(voiceOf(t).lines)} defaultProps={{ bare: false, report: false, stills: false }} />
+      <Composition key={t.story.slug} id={t.story.slug} component={t.Reel} fps={FPS} width={WIDTH} height={HEIGHT} durationInFrames={storyFrames(voiceOf(t).lines)} defaultProps={{ part: undefined, report: false, stills: false }} />
     ))}
   </Folder>
   <Folder name="Carousels">
     {decks.map((t) => (
-      <Composition key={t.carousel.slug} id={`${t.carousel.slug}-carousel`} component={t.Deck} fps={1} width={SLIDE_WIDTH} height={SLIDE_HEIGHT} durationInFrames={t.carousel.slides.length} defaultProps={{ bare: false }} />
+      <Composition key={t.carousel.slug} id={`${t.carousel.slug}-carousel`} component={t.Deck} fps={1} width={SLIDE_WIDTH} height={SLIDE_HEIGHT} durationInFrames={t.carousel.slides.length} defaultProps={{ part: undefined }} />
     ))}
   </Folder>
   <Folder name="Reels">

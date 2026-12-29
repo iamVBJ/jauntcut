@@ -9,12 +9,14 @@ import { sceneLines } from "../src/story/timing";
 import { stories } from "../src/topics.generated";
 import { readMono } from "./audio";
 import { sameSound } from "./mix-rules";
+import { passed, unpass } from "./post-files";
 
 const slug = process.argv[2];
 const t = stories.find((s) => s.story.slug === slug);
 if (!t) throw new Error(`no story ${slug}`);
 const { lines, estimated } = voiceOf(t);
 if (estimated) throw new Error(`${slug}: ${estimated}, so there is nothing to check the video against: npm run voice ${slug}`);
+unpass(".", slug); // until it passes again
 let fails = 0;
 const say = (ok: boolean, what: string) => {
   if (!ok) fails++;
@@ -64,5 +66,6 @@ for (const file of [`out/${slug}.mp4`, `out/instagram/${slug}.mp4`]) {
     say(peak <= -1, `loudest peak: ${peak} dBFS (at most -1)`);
   }
 }
+if (!fails) passed(".", slug); // only this very file can go out: see post-files.ts
 console.log(`${fails} failed`);
 process.exit(fails ? 1 : 0);

@@ -6,7 +6,9 @@
 //   npm run frames <slug> strip 5  the same, for one line
 // Works before the voice is recorded: the times are then estimated from the words, and it says so.
 // A line whose words leave the safe area is reported, the rest are still drawn, and it exits 1. So is
-// one whose words can't be read over a photo; words over a drawing are not measured.
+// one whose words can't be read, over a photo or a drawing, in the still, at the end of the line, or for
+// half a second in between. That is measured every half second.
+// A number that is only drawn, not said, needs a source that `shows` it, in story.ts.
 // Writes out/stories/<slug>/<n>.png at full size, or strip-<n>.jpg, and
 // credits.txt with the credit of every photo, to go under the post.
 import { execFileSync } from "node:child_process";
@@ -16,12 +18,15 @@ import { join } from "node:path";
 import { openBrowser, renderFrames, renderStill, selectComposition } from "@remotion/renderer";
 import type { DrawnText } from "../src/carousel/words";
 import { HEIGHT, WIDTH } from "../src/lib";
+import type { Part } from "../src/measure";
 import { creditLine } from "../src/photos";
 import { sec } from "../src/story/motion";
 import { lineStarts, REPORT, storyFrames, voiceOf } from "../src/story/StoryReel";
 import { stories } from "../src/topics.generated";
-import { makeBundle } from "./bundle";
-import { hardToRead, pixelsOf } from "./over-photo";
+import { makeBundle, STORY_GL } from "./bundle";
+import { hardIn, momentsIn, overTime, partsOf } from "./legible";
+import { drawMoments } from "./moments";
+import { onlyDrawn, shownWrong } from "./script-rules";
 
 (async () => {
   const [slug, ...rest] = process.argv.slice(2);
@@ -29,6 +34,7 @@ import { hardToRead, pixelsOf } from "./over-photo";
   const only = strip ? rest.slice(1) : rest;
   const t = stories.find((s) => s.story.slug === slug);
   if (!t) throw new Error(`no story ${slug}: it needs story.ts and scenes.tsx, and map.json if the scenes draw a map`);
+  if (!t.story.lines.length) throw new Error(`${slug} has no lines yet: write them in topics/${slug}/story.ts, then: npm run script ${slug}`);
   const { lines: times, estimated } = voiceOf(t);
   const starts = lineStarts(times), all = starts.map((_, i) => i + 1);
   if (only[0] === "first" && !(Number(only[1]) >= 1)) throw new Error("first how many? npm run frames <slug> first 6");
@@ -39,7 +45,7 @@ import { hardToRead, pixelsOf } from "./over-photo";
   const dir = join("out/stories", slug);
   mkdirSync(dir, { recursive: true });
   const serveUrl = await makeBundle();
-  let browser = await openBrowser("chrome");
+  let browser = await openBrowser("chrome", { chromiumOptions: { gl: STORY_GL } });
   const composition = await selectComposition({ serveUrl, id: slug, puppeteerInstance: browser, inputProps: { stills: true } });
   const failed: string[] = [];
   // Closing the browser of a stopped drawing rejects whatever it still had open. Only that, and
@@ -50,7 +56,7 @@ import { hardToRead, pixelsOf } from "./over-photo";
     process.exit(1);
   });
   type Seen = { f: number; texts: DrawnText[]; photos: string[] };
-  const still = async (frame: number, output: string, how: { bare?: boolean; report?: boolean }): Promise<Seen | undefined> => {
+  const still = async (frame: number, output: string, how: { part?: Part; report?: boolean }): Promise<Seen | undefined> => {
     const inputProps = { ...how, stills: true };
     let seen: Seen | undefined;
     await renderStill({
@@ -63,22 +69,34 @@ import { hardToRead, pixelsOf } from "./over-photo";
     return seen;
   };
   const shown = new Map<string, number[]>(); // photo: the lines it is seen in
-  // The words of a line over its photos, in the still and just before they clear.
-  const overPhotos = async (first: Seen, last: number) => {
+  const skipped = new Set<string>();
+  const brief: string[] = [];
+  const drawn = new Map<number, Set<string>>(); // line: all the words that were on the screen
+  // The same frames of a line, one every half second, drawn in one go.
+  const passes = (frames: number[], tmp: string, part?: Part) => drawMoments({ composition, serveUrl, browser, inputProps: { stills: true }, report: REPORT }, frames, tmp, part);
+  // Whether the words of a line can be read, from its start until just before they clear.
+  const unreadable = async (n: number, first: Seen, start: number, last: number) => {
     const tmp = mkdtempSync(join(tmpdir(), "over-"));
     try {
-      const end = last > first.f ? (await still(last, join(tmp, "end.png"), { report: true }))! : first, hard = new Set<string>();
-      for (const at of end === first ? [first] : [first, end]) {
-        if (!at.photos.length) continue;
-        await still(at.f, join(tmp, "bare.png"), { bare: true });
-        // Words still fading in are judged at the end, when they are there.
-        const texts = at.texts.map((t) => {
-          const later = at === end ? undefined : end.texts.find((u) => u.text === t.text);
-          return { ...t, inks: t.inks?.filter((ink, i) => !((later?.inks?.[i]?.colour[3] ?? 0) > ink.colour[3] + 0.01)) };
+      const ground = join(tmp, "ground.png"), letters = join(tmp, "letters.png"), between = momentsIn(start, last);
+      await Promise.all([still(first.f, ground, { part: "ground" }), still(first.f, letters, { part: "letters" })]);
+      const moments = [{ f: first.f, texts: first.texts, must: true, files: [join(dir, `${n}.png`), ground, letters] }];
+      if (between.length) {
+        const [whole, under, alone] = await Promise.all([passes(between, tmp), passes(between, tmp, "ground"), passes(between, tmp, "letters")]);
+        between.forEach((f, i) => {
+          const texts = whole.texts.get(f)!;
+          if (f !== first.f) moments.push({ f, texts, must: f === last, files: [whole.files[i], under.files[i], alone.files[i]] });
         });
-        for (const h of hardToRead(texts, pixelsOf(join(tmp, "bare.png"), WIDTH, HEIGHT))) hard.add(h);
       }
-      return [...hard];
+      moments.sort((a, b) => a.f - b.f);
+      drawn.set(n, new Set(moments.flatMap((m) => m.texts.filter((x) => !x.hidden && !x.counting).map((x) => x.text))));
+      const said = overTime(moments, (texts, i) => {
+        const [whole, under, alone] = moments[i].files;
+        return hardIn(texts, partsOf(whole, under, alone, WIDTH, HEIGHT));
+      });
+      for (const s of said.skipped) skipped.add(`${n}. ${s}`);
+      for (const s of said.brief) brief.push(`${n}. ${s}`);
+      return said.fails;
     } finally {
       rmSync(tmp, { recursive: true });
     }
@@ -102,7 +120,9 @@ import { hardToRead, pixelsOf } from "./over-photo";
     const seen = (await still(frame, join(dir, `${n}.png`), { report: true }))!;
     console.log(`${n}. ${(frame / 60).toFixed(1)}s  ${t.story.lines[n - 1].caption}${seen.photos.map((p) => `\n     photo ${p}: "${t.photos![p].title}"${t.photos![p].people ? ", shows people who can be recognised" : ""}`).join("")}`);
     for (const p of seen.photos) shown.set(p, [...(shown.get(p) ?? []), n]);
-    if (seen.photos.length) for (const h of await overPhotos(seen, next - 1 - sec(0.25))) failed.push(`${n}. ${h}`);
+    for (const h of await unreadable(n, seen, starts[n - 1], next - 1 - sec(0.25))) failed.push(`${n}. ${h}`);
+    const numbers = new Set([...drawn.get(n)!].flatMap((words) => onlyDrawn(words, t.story)));
+    if (numbers.size) failed.push(`${n}. ${[...numbers].map((x) => `"${x}"`).join(", ")} ${numbers.size > 1 ? "are" : "is"} only drawn, not said, and no source shows ${numbers.size > 1 ? "them" : "it"}: add the words to the \`shows\` of a source in story.ts. (One still counting up to the real number can be marked data-counting; <Counter> does that itself.)`);
   };
   for (const n of lines) {
     try {
@@ -111,10 +131,13 @@ import { hardToRead, pixelsOf } from "./over-photo";
       failed.push(`${n}. ${(e as Error).message.split("\n")[0]}`);
       // A stopped drawing can take its browser with it, so the next line gets a new one.
       await browser.close({ silent: true }).catch(() => undefined);
-      browser = await openBrowser("chrome");
+      browser = await openBrowser("chrome", { chromiumOptions: { gl: STORY_GL } });
     }
   }
   await browser.close({ silent: true });
+  // Only once every line was drawn whole can it be said that a source shows something that is not there.
+  if (drawn.size === starts.length) failed.push(...shownWrong(t.story, [...drawn.values()].flatMap((d) => [...d])));
+  else if (!strip && t.story.sources.some((s) => s.shows?.length)) console.log("not every line was drawn, so whether each source's `shows` is on the screen was not checked");
   const onFile = Object.entries(t.photos ?? {});
   if (onFile.length) {
     writeFileSync(join(dir, "credits.txt"), onFile.flatMap(([, p]) => creditLine(p) ?? []).map((c) => `${c}\n`).join(""));
@@ -122,6 +145,8 @@ import { hardToRead, pixelsOf } from "./over-photo";
     const unseen = onFile.filter(([name]) => !shown.has(name)).map(([name]) => name);
     if (!strip && !only.length && unseen.length) console.log(`on file but in none of these stills: ${unseen.join(", ")}. If the story does not use one, take it out of topics/${slug}/photos.json, or it is credited all the same`);
   }
+  if (brief.length) console.log(`\nFor a moment: ${brief.length}, hard to read at a single half second. Look whether it matters\n${brief.map((s) => `  ${s}`).join("\n")}`);
+  if (skipped.size) console.log(`\nNot measured: ${skipped.size}\n${[...skipped].map((s) => `  ${s}`).join("\n")}`);
   for (const f of failed) console.error(`FAIL ${f}`);
   process.exit(failed.length ? 1 : 0); // a stopped drawing may leave something open that would wait for ever
 })().catch((e) => {

@@ -1,4 +1,5 @@
 // Small queries about a topic's reel for the shell scripts.
+//   ready                every reel that has clips; one that has none yet is named on the error output
 //   music-source <slug>  path of the library song's guide (empty if the reel uses topics/<slug>/music/)
 //   music-meta <slug>    merge the song's title/artist/guide kind into topics/<slug>/music.json
 //   mode <slug>          "embed" or "instagram"
@@ -8,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { reelSchema } from "../src/schema";
 import { topics } from "../src/topics.generated";
+import { NO_CLIPS, started } from "./reels";
 import { FPS, bpmOf, clipStarts, totalFrames } from "../src/lib";
 
 const [cmd, slug] = process.argv.slice(2);
@@ -16,7 +18,9 @@ const raw = t as unknown as { music?: { song?: string; mode?: string } } | undef
 const song = raw?.music?.song;
 const songJson = song ? join("music", song, "song.json") : null;
 
-if (cmd === "music-source") {
+if (cmd === "ready") {
+  for (const x of topics) if (started(x)) console.log(x.slug); else console.error(`left out ${x.slug}: ${NO_CLIPS}`);
+} else if (cmd === "music-source") {
   if (!song) process.exit(0);
   const guide = join("music", song, "guide.wav");
   if (!existsSync(guide)) {
@@ -70,6 +74,6 @@ if (cmd === "music-source") {
   writeFileSync(join("out/instagram", `${slug}-audio.txt`), lines.join("\n") + "\n");
   console.log(`sync card out/instagram/${slug}-audio.txt`);
 } else {
-  console.error("usage: reel-info music-source|music-meta|mode|sound|sync-card <slug>");
+  console.error("usage: reel-info ready|music-source|music-meta|mode|sound|sync-card <slug>");
   process.exit(1);
 }

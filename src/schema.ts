@@ -329,6 +329,9 @@ export const reelSchema = z.object({
   layout: z.object({ hookY: z.number().optional(), closingY: z.number().optional() }).passthrough().default({}),
   // Renders without text; used by the layout step to see the bare frames.
   hideText: z.boolean().default(false),
+  // For `npm run titles` alone: say on the console where the words are, or draw only a part (measure.ts).
+  report: z.boolean().default(false),
+  part: z.enum(["ground", "letters"]).optional(),
   grade: z
     .object({
       warmth: z.number().min(0).max(0.3).default(0.07),
@@ -360,7 +363,7 @@ export const reelSchema = z.object({
     .default({ warmth: 0.07, contrast: 1.06, saturation: 1.05, grain: 0.05, vignette: 0.22, exposure: 0, temperature: 0, tint: 0 }),
 });
 
-export type ReelInput = Omit<z.input<typeof reelSchema>, "track" | "layout" | "hideText" | "media" | "tracks">;
+export type ReelInput = Omit<z.input<typeof reelSchema>, "track" | "layout" | "hideText" | "report" | "part" | "media" | "tracks">;
 export type Reel = z.output<typeof reelSchema>;
 export type Clip = z.output<typeof clipSchema>;
 export type Motion = z.output<typeof motionSchema>;

@@ -1,13 +1,14 @@
 // Checks the whole way from a finished video to both services, with stand-ins for them. No network.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Saved } from "./account-file";
 import type { Held } from "./instagram";
 import { cancel, follow, type Links, look, send } from "./post-steps";
+import { passed } from "./post-files";
 import type { State, Upload } from "./youtube";
 
 const now = new Date("2026-12-25T12:00:00Z");
@@ -28,6 +29,7 @@ const setup = (to = ["places-ig", "places-yt"]) => {
     utimesSync(join(root, "topics/tide/post.ts"), t, t);
     mkdirSync(join(root, "out/instagram"), { recursive: true });
     writeFileSync(join(root, "out/instagram/tide.mp4"), readFileSync(film));
+    passed(root, "tide");
   };
   write("A <b>tide</b> & more. #sea");
   const s = { held: [] as Held[], videos: {} as Record<string, State>, sent: [] as string[], down: "", breakYouTube: 0, igAccounts: ["17"] };
@@ -35,7 +37,11 @@ const setup = (to = ["places-ig", "places-yt"]) => {
     instagram: () => ({
       list: async () => { if (s.down === "instagram") throw new Error("the posting service said 500"); return { accounts: s.igAccounts.map((id) => ({ id, name: "places.daily" })), posts: s.held }; },
       send: async (r, account, code) => { s.sent.push(`ig ${account} ${code}`); const id = `${r.slug}-${account}-${code}`; s.held = [...s.held.filter((h) => h.id !== id), { id, slug: r.slug, code, account, at: Date.parse(r.at), state: "waiting" }]; return id; },
-      cancel: async (id) => { s.held.find((h) => h.id === id)!.state = "cancelled"; },
+      cancel: async (id) => {
+        const h = s.held.find((x) => x.id === id)!;
+        if (["posted", "cancelled"].includes(h.state)) throw new Error(`already ${h.state}`); // as poster.ts does
+        h.state = "cancelled";
+      },
     }),
     youtube: (a) => ({
       works: async () => { if (s.down === a.name) throw new Error("This channel has to sign in again"); },
@@ -164,4 +170,39 @@ test("an account removed later is still listed, as unknown", async () => {
   const { rows, wrong } = await follow({ ...o, accounts: rest });
   assert.deepEqual([rows[0].state, wrong], ["unknown", 1]);
   rmSync(o.root, { recursive: true });
+});
+
+// A topic renamed after it was sent: the service still has the post under the old name.
+const renamed = (root: string) => renameSync(join(root, "posts/tide.json"), join(root, "posts/coast.json"));
+test("cancelling after a rename reaches the post that was sent", async () => {
+  const { s, o, root } = setup(), { code } = await look("tide", o);
+  await send("tide", code!, o);
+  renamed(root);
+  await cancel("coast", o);
+  assert.deepEqual([s.held[0].state, s.videos.v1.state], ["cancelled", "stopped"]);
+});
+test("cancelling a new topic with the old name leaves the renamed one alone", async () => {
+  const { s, o, root, write } = setup(["places-ig"]);
+  await send("tide", (await look("tide", o)).code!, o);
+  renamed(root);
+  write("Another tide");
+  await send("tide", (await look("tide", o)).code!, o);
+  await cancel("tide", o);
+  assert.deepEqual(s.held.map((h) => h.state), ["waiting", "cancelled"]);
+});
+test("a post the service does not know, or that is out already, is never said to be cancelled", async () => {
+  for (const [spoil, says] of [[(h: Held[]) => void h.splice(0), /NOT cancelled.*does not know/], [(h: Held[]) => void (h[0].state = "posted"), /NOT cancelled.*already posted/]] as const) {
+    const { s, o } = setup(["places-ig"]);
+    await send("tide", (await look("tide", o)).code!, o);
+    spoil(s.held);
+    await assert.rejects(cancel("tide", o), says);
+    await assert.rejects(cancel("tide", o), says, "and not the second time either");
+  }
+});
+test("a video that did not pass its last check can't be approved", async () => {
+  const { o, root } = setup();
+  rmSync(join(root, "out/instagram/tide-checked.txt"));
+  const { code, problems } = await look("tide", o);
+  assert.equal(code, undefined);
+  assert.match(problems.join(), /has not passed its last check/);
 });
