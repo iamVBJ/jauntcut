@@ -1,6 +1,9 @@
 // Finds topics worth making in the next weeks: stories, places in season, offbeat places, trips, tips.
 //   npm run ideas            gathers candidates into ideas/<today>/found.json
 //   npm run ideas -- check   checks and ranks ideas/<latest>/shortlist.json
+//   npm run ideas -- for India, Japan      who they are for: the questions, news and searches read
+//   npm run ideas -- about Oman, Japan     the countries they are about, or: about anywhere
+//   npm run ideas -- choice                says what is chosen
 // Looks at three places: dates coming up 2 to 6 weeks from now (Wikipedia, "on this day"),
 // places looked up far more than usual this week (Wikipedia page views), and today's
 // trending searches that are a place (Google Trends); and, for travel, at what travel.ts gathers.
@@ -11,6 +14,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { get, today, unread } from "./ask";
+import { keepChoice, onPages, readChoice } from "./countries";
+import { anywhere, type Choice, codesIn, inChosen, nameOf, OFFBEAT, pageUrl, sayChoice, searchedIn } from "./country-rules";
 import { checkShortlist, type DatedEvent, eventsWithPlace, type FeedEvent, type Idea, lookupJump, missingKinds, postingDays, trendTitles } from "./idea-rules";
 import { learn, standings } from "./result-rules";
 import { readResults, tell } from "./results";
@@ -18,11 +23,10 @@ import { type Found, gatherTravel, readAdvice } from "./travel";
 import { MONTHS } from "./travel-rules";
 
 const DIR = "ideas";
-const COUNTRIES = ["IN", "US", "GB"];
 const TOP_DAYS = 7;
 const STEADY_DAYS = [21, 35]; // most-read on both of these days: always popular, so not a jump
 const JUMP = 2; // times the usual, to be printed; every one is in found.json
-const SHOWN = 25; // of each travel list, to be printed; every one is in found.json
+const SHOWN = 25; // of each list, to be printed; every one is in found.json
 
 const daysAgo = (n: number) => new Date(Date.parse(today) - n * 86_400_000).toISOString().slice(0, 10);
 
@@ -54,7 +58,9 @@ const wiki = async (what: string, titles: string[], prop: string) => {
   return { pages: [...pages.values()], find };
 };
 
-const comingDates = async () => {
+const wikipedia = (title: string) => pageUrl("en.wikipedia.org", title);
+
+const comingDates = async (about: string[]) => {
   const events: DatedEvent[] = [];
   let noPlace = 0;
   for (const date of postingDays(today)) {
@@ -64,7 +70,9 @@ const comingDates = async () => {
     events.push(...day.kept);
     noPlace += day.noPlace;
   }
-  return { events, noPlace };
+  const at = about.length ? await onPages("places of events", events.flatMap((e) => e.places.map((p) => wikipedia(p.name)))) : undefined;
+  const { kept, elsewhere, unknown } = inChosen(events, about, (e) => e.places.flatMap((p) => at?.get(wikipedia(p.name))?.countries ?? []));
+  return { events: kept, noPlace, elsewhere: elsewhere.length, noCountry: unknown };
 };
 
 const mostRead = async (daysBack: number) => {
@@ -75,12 +83,14 @@ const mostRead = async (daysBack: number) => {
   return articles.filter((a) => !a.article.includes(":")).map((a) => a.article.replaceAll("_", " "));
 };
 
-const placesLookedUp = async () => {
+const placesLookedUp = async (about: string[]) => {
   const looked = new Set<string>();
   for (let n = 2; n < 2 + TOP_DAYS; n++) for (const title of await mostRead(n)) looked.add(title);
   const [a, b] = [new Set(await mostRead(STEADY_DAYS[0])), new Set(await mostRead(STEADY_DAYS[1]))];
   const asked = [...looked].filter((t) => !(a.has(t) && b.has(t)));
-  const places = (await wiki("most-read pages, which are places", asked, "coordinates|description")).pages.filter((p) => p.coordinates);
+  const all = (await wiki("most-read pages, which are places", asked, "coordinates|description")).pages.filter((p) => p.coordinates);
+  const at = about.length ? await onPages("places looked up", all.map((p) => wikipedia(p.title))) : undefined;
+  const { kept: places, elsewhere, unknown: noCountry } = inChosen(all, about, (p) => at?.get(wikipedia(p.title))?.countries ?? []);
   const views = await wiki("daily views of places", places.map((p) => p.title), "pageviews");
   const unknown: string[] = [];
   const jumps = places
@@ -90,20 +100,23 @@ const placesLookedUp = async () => {
       return jump ? [{ place: p.title, about: p.description ?? "", ...jump }] : [];
     })
     .sort((a, b) => b.times - a.times);
-  return { looked: looked.size, steady: looked.size - asked.length, places: places.length, jumps, unknown };
+  return { looked: looked.size, steady: looked.size - asked.length, places: places.length, elsewhere: elsewhere.length, noCountry: noCountry.map((p) => p.title), jumps, unknown };
 };
 
-const trendingSearches = async () => {
+const trendingSearches = async (choice: Choice) => {
   const searches: { country: string; search: string; size: string; news: string }[] = [];
-  for (const country of COUNTRIES) {
+  for (const country of searchedIn(choice)) {
     const body = await get(`trending searches in ${country}`, `https://trends.google.com/trending/rss?geo=${country}`);
     if (body) searches.push(...trendTitles(body).map((t) => ({ country, ...t })));
   }
   const known = await wiki("trending searches, which are places", [...new Set(searches.map((s) => s.search))], "coordinates|description");
-  return searches.map((s) => {
+  const all = searches.map((s) => {
     const page = known.find(s.search);
     return { ...s, place: page?.coordinates ? page.title : null };
   });
+  const spots = all.filter((s) => s.place), at = choice.about.length ? await onPages("trending places", spots.map((s) => wikipedia(s.place!))) : undefined;
+  const { kept, elsewhere, unknown } = inChosen(spots, choice.about, (s) => at?.get(wikipedia(s.place!))?.countries ?? []);
+  return { all, spots: kept, elsewhere: elsewhere.length, noCountry: unknown.map((s) => s.place!) };
 };
 
 const short = (months: number[]) => months.map((m) => MONTHS[m - 1].slice(0, 3)).join(" ");
@@ -113,46 +126,57 @@ const list = (rows: string[]) => {
 };
 const warned = { none: "", part: "; part of the country has a warning", whole: "", unknown: "; travel advice not known" };
 
-const showTravel = ({ coming, spots, trips, yearly, questions, news }: Awaited<ReturnType<typeof gatherTravel>>) => {
+// What a choice of countries leaves out, so that nothing goes unsaid.
+const others = (about: string[], elsewhere: number, unknown: string[] | number) => {
+  if (!about.length) return "";
+  const n = typeof unknown === "number" ? unknown : unknown.length, said = typeof unknown === "number" ? [] : unknown;
+  return `; ${elsewhere} are in other countries, ${n} have no country on Wikidata${said.length ? ` (${said.slice(0, 5).join(", ")}${n > 5 ? " and others, in found.json" : ""})` : ""}`;
+};
+
+const showTravel = ({ about }: Choice, { coming, spots, trips, yearly, questions, news }: Awaited<ReturnType<typeof gatherTravel>>) => {
   const line = (f: Found) => `${f.name}${f.country ? `, ${f.country}` : ""}: good in ${short(f.good!)}${f.km === undefined ? warned[f.advice] : `; ${f.km} km across, check the travel advice`}`;
-  const show = (what: string, all: Found[], others: string) => {
+  const show = (what: string, all: Found[], rest: string) => {
     const safe = all.filter((f) => f.advice !== "whole"), now = safe.filter((f) => f.season);
-    console.log(`\n${what}: ${all.length} judged, ${now.length} in season in ${short(coming)}; ${safe.filter((f) => f.now.length && !f.season).length} good now and most of the year, ${all.length - safe.length} where a government advises against all travel, ${all.filter((f) => !f.good).length} with no climate record${others}`);
+    console.log(`\n${what}: ${all.length} judged, ${now.length} in season in ${short(coming)}; ${safe.filter((f) => f.now.length && !f.season).length} good now and most of the year, ${all.length - safe.length} where a government advises against all travel, ${all.filter((f) => !f.good).length} with no climate record${rest}`);
     list(now.map(line));
   };
   show("OFFBEAT", spots.found.filter((f) => f.list === "offbeat"), "");
   show("WELL KNOWN", spots.found.filter((f) => f.list === "known"), "");
+  if (about.length) console.log(`  offbeat: Wikipedia has it in ${OFFBEAT} languages at most; ${spots.more} more places have a guide and were not judged; ${spots.elsewhere} featured ones are in other countries`);
   if (spots.left.length) console.log(`  not judged: ${spots.left.join("; ")}`);
-  show("TRIPS", trips.found, `; of ${trips.pages} routes, ${trips.long.length} are too long for one season and ${trips.left.length} give fewer than two positions`);
+  show("TRIPS", trips.found, `; of ${trips.pages} routes, ${trips.long.length} are too long for one season and ${trips.left.length} give fewer than two positions${others(about, trips.elsewhere, trips.noCountry)}`);
   const open = yearly.events.filter((e) => e.advice !== "whole");
-  console.log(`\nFESTIVALS: ${open.length} in ${short(coming)}; left out ${yearly.film} film festivals, ${yearly.noCountry} with no country, ${yearly.events.length - open.length} where a government advises against all travel`);
+  console.log(`\nFESTIVALS: ${open.length} in ${short(coming)}; left out ${yearly.film} film festivals, ${yearly.noCountry} with no country, ${yearly.events.length - open.length} where a government advises against all travel${about.length ? `, ${yearly.elsewhere} in other countries` : ""}`);
   list(open.map((e) => `${short(e.months)}  ${e.name}, ${e.country}${warned[e.advice]}`));
   console.log(`\nQUESTIONS people type into Google`);
-  for (const q of questions) console.log(`  ${q.start}: ${q.questions.map((s) => s.replace(q.start, "").trim()).join(", ") || "none"}`);
+  for (const q of questions) console.log(`  ${q.country}  ${q.start}: ${q.questions.map((s) => s.replace(q.start, "").trim()).join(", ") || "none"}`);
   console.log(`\nNEWS, leads only: ${news.length} in two weeks`);
   list(news.map((n) => `${n.day}  ${n.title} (${n.from})`));
 };
 
 const gather = async () => {
+  const choice = readChoice();
+  console.log(`${sayChoice(choice)}\n`);
   // Dates come from another part of Wikipedia with its own limit, so they can be read meanwhile.
   // So do the travel sources.
-  const [{ events, noPlace }, { looked, steady, places, jumps, unknown }, travel] = await Promise.all([comingDates(), placesLookedUp(), gatherTravel()]);
-  const trending = await trendingSearches();
+  const [{ events, noPlace, elsewhere, noCountry }, lookups, travel] = await Promise.all([comingDates(choice.about), placesLookedUp(choice.about), gatherTravel(choice)]);
+  const { looked, steady, places, jumps, unknown } = lookups, trending = await trendingSearches(choice);
 
   mkdirSync(join(DIR, today), { recursive: true });
-  writeFileSync(join(DIR, today, "found.json"), JSON.stringify({ made: today, events, jumps, unknown, trending, travel, unread }, null, 1) + "\n");
+  writeFileSync(join(DIR, today, "found.json"), JSON.stringify({ made: today, choice, events, jumps, unknown, trending: trending.all, travel, noCountry: { events: noCountry, lookups: lookups.noCountry, trending: trending.noCountry }, unread }, null, 1) + "\n");
 
   const round = events.filter((e) => e.round);
-  console.log(`DATES: ${events.length} events with a place, ${round.length} of them round anniversaries; ${noPlace} have no place and were left out`);
-  for (const e of round) console.log(`  ${e.date}  ${String(e.years).padStart(4)} years  ${e.text}  [${e.places.map((p) => p.name).join(", ")}]`);
+  console.log(`DATES: ${events.length} events with a place, ${round.length} of them round anniversaries; ${noPlace} have no place and were left out${others(choice.about, elsewhere, noCountry.length)}`);
+  const shown = choice.about.length ? events : round; // few enough to show, once the countries are chosen
+  for (const e of shown.slice(0, choice.about.length ? SHOWN : undefined)) console.log(`  ${e.date}  ${String(e.years).padStart(4)} years  ${e.text}  [${e.places.map((p) => p.name).join(", ")}]`);
+  if (choice.about.length && events.length > SHOWN) console.log(`  and ${events.length - SHOWN} more in found.json`);
   const big = jumps.filter((j) => j.times >= JUMP);
-  console.log(`\nLOOKUPS: ${looked} most-read pages, ${steady} always popular and not asked about; ${places} of the rest are places, ${big.length} at ${JUMP}x usual or more; ${unknown.length} could not be compared (too little history, or views not read)`);
+  console.log(`\nLOOKUPS: ${looked} most-read pages, ${steady} always popular and not asked about; ${places} of the rest are places, ${big.length} at ${JUMP}x usual or more; ${unknown.length} could not be compared (too little history, or views not read)${others(choice.about, lookups.elsewhere, lookups.noCountry)}`);
   for (const j of big) console.log(`  ${`${j.times}x`.padStart(7)}  ${j.place} (${j.about}): ${j.peak} against ${j.usual}`);
   if (unknown.length) console.log(`  not compared: ${unknown.join(", ")}`);
-  const spots = trending.filter((t) => t.place);
-  console.log(`\nSEARCHES: ${trending.length} trending, ${spots.length} are places; the rest are in found.json`);
-  for (const t of spots) console.log(`  ${t.country}  ${t.search} -> ${t.place} (${t.size}): ${t.news}`);
-  showTravel(travel);
+  console.log(`\nSEARCHES: ${trending.all.length} trending in ${searchedIn(choice).map(nameOf).join(", ")}, ${trending.spots.length} are places${choice.about.length ? " in the chosen countries" : ""}; the rest are in found.json${others(choice.about, trending.elsewhere, trending.noCountry)}`);
+  for (const t of trending.spots) console.log(`  ${t.country}  ${t.search} -> ${t.place} (${t.size}): ${t.news}`);
+  showTravel(choice, travel);
   console.log(`\nideas: wrote ${join(DIR, today, "found.json")}`);
   if (unread.length) {
     console.error(`ideas: ${unread.length} not read, run again to fill in:\n${unread.map((u) => `  ${u}`).join("\n")}`);
@@ -183,8 +207,14 @@ const check = async () => {
 };
 
 (async () => {
-  const mode = process.argv[2];
-  if (mode && mode !== "check") throw new Error("usage: npm run ideas [-- check]");
+  const [mode, ...rest] = process.argv.slice(2), said = rest.join(" ");
+  if ((mode === "for" || mode === "about") && said) {
+    const choice = readChoice(), countries = mode === "about" && anywhere(said) ? [] : codesIn(said);
+    keepChoice({ ...choice, [mode]: countries });
+    return console.log(sayChoice(readChoice()));
+  }
+  if (mode === "choice" && !said) return console.log(sayChoice(readChoice()));
+  if (mode && (mode !== "check" || said)) throw new Error("usage: npm run ideas [-- check | choice | for <countries> | about <countries, or anywhere>], with commas between countries");
   await (mode ? check() : gather());
 })().catch((e) => {
   console.error(e.message);

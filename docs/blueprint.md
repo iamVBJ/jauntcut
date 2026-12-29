@@ -32,6 +32,7 @@ ideas -> you pick -> script -> script check -> you approve -> map -> scenes -> s
 | Step | Do this | You get |
 | --- | --- | --- |
 | 1. Find | `npm run ideas` | `ideas/<date>/found.json`: raw candidates for stories, places in season, offbeat places, trips and tips |
+| | `npm run ideas -- for <countries>`, `npm run ideas -- about <countries>` | `ideas/choice.json`: who ideas are for, and the countries they are about. Until you choose: for India, about anywhere |
 | 2. Shortlist | write `ideas/<date>/shortlist.json`, then `npm run ideas -- check` | 8 to 10 ideas, at least one of each kind, scored and ranked |
 | 3. Pick | set `decision` to `picked`, `later` or `no`, and `topic` to the post's name once it has one | the same idea is not offered twice, and its results are known by kind |
 | 4. Script | `npm run new <slug> story`, write `topics/<slug>/story.ts`, then `npm run script <slug>` | the script by scene, each viewer question beside its answer, and anything missing |
@@ -376,6 +377,7 @@ Raw footage is never uploaded: all picture analysis runs on this Mac.
 | To change | Go to | Then run |
 | --- | --- | --- |
 | How ideas are found or scored | `scripts/ideas.ts`, `scripts/travel.ts` and their rules in `scripts/idea-rules.ts`, `scripts/travel-rules.ts` | `npm run ideas-test` |
+| The choice of countries, their names, and what is asked for each | `scripts/country-rules.ts`, `scripts/countries.ts` | `npm run ideas-test` |
 | What results teach, and when they count | `scripts/result-rules.ts`, `scripts/results.ts` | `npm run ideas-test` |
 | How stories are drawn, or the order of a render | `scripts/render.sh`, and `STORY_GL` in `scripts/bundle.ts` for the graphics chip | `npm run story-test` and `npm run gates-test` |
 | Voice timing, sound, the scene kit, the script check or the map | `src/story/`, `scripts/script-rules.ts`, `scripts/mix-rules.ts` | `npm run story-test` |

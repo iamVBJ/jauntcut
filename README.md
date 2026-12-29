@@ -123,7 +123,22 @@ media, voice, stills, slides and finished files to `posted/<slug>/`. Nothing is 
 ```bash
 npm run ideas                 # candidates for the next weeks -> ideas/<date>/found.json
 npm run ideas -- check        # checks and ranks ideas/<date>/shortlist.json
+npm run ideas -- for India, Australia     # who the ideas are for
+npm run ideas -- about Oman, Japan        # the countries they are about, or: about anywhere
+npm run ideas -- choice                   # says what is chosen
 ```
+
+**You choose the countries**, by their English names with commas between them. The choice stays until you
+change it, and every run starts by saying it. Until you choose, ideas are for India and about anywhere.
+
+- *for* sets whose questions, news and trending searches are read, and whose passport the visa questions
+  are about. Trending searches are always read in the USA and UK too.
+- *about* keeps dates, lookups, trending places, routes and festivals to those countries, and asks what
+  people want to know about each. For each country it also judges up to 40 towns and 40 parks or rural areas
+  with a usable guide on Wikivoyage. One that Wikipedia has in 30 languages or fewer counts as offbeat.
+
+What is in other countries is counted, and what has no country on Wikidata is counted and kept in
+`found.json`, so that nothing is left out unsaid.
 
 One list holds five kinds of idea:
 

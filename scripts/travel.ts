@@ -1,18 +1,19 @@
 // Gathers travel ideas: places and routes in season one to three months ahead, yearly events,
 // and what people ask and read about visas, fares and booking. The rules are in travel-rules.ts.
 import { get, today, unread } from "./ask";
+import { onPages } from "./countries";
+import { type Choice, codeOf, guideName, inChosen, listFor, namedIn, nameOf, newsAbout, pageUrl, questionsFor } from "./country-rules";
 import { type Advice, adviceLevel, comingMonths, cutShort, germanAdvice, type GermanPage, goodMonths, MONTH_IDS, monthPicks, newsItems, type Pick, routeSpot, samePlace, worst, yearlyEvents } from "./travel-rules";
 
-// Whose questions and news to read. Tips are written for this passport first.
-const READER = { country: "IN", language: "en" };
-const QUESTIONS = ["visa free countries for indian", "do indians need visa for", "cheapest way to get to", "when to book flights to", "is it worth visiting", "things to know before travelling to", "best time to visit", "how many days are enough for"];
-const NEWS = ["visa rules Indians travellers", "visa free Indians", "new direct flight from India", "e-visa launch tourists"];
+const LANGUAGE = "en"; // of the questions and the news
 const NEWS_DAYS = 14;
 const FEATURED = { offbeat: "Previously Off the beaten path", known: "Previous Destinations of the month" };
 const ROUTES = ["Star", "Guide", "Usable"];
 const LONG = 800; // km between the furthest stops: more than one season, so not judged
 const SEASONAL = 7; // good months at most, for a place to have a season worth naming
 const KNOWN = 3; // languages Wikipedia covers an event in, at least
+const ALL_KNOWN = 1; // the same, once the countries are chosen
+const PER_COUNTRY = 40; // towns to judge, and as many parks and rural areas
 
 const UK = "https://www.gov.uk/api/content/foreign-travel-advice", GERMANY = "https://www.auswaertiges-amt.de/opendata/travelwarning";
 // The UK's names for the countries that English names on their own do not match.
@@ -90,16 +91,39 @@ const climate = async (name: string, lat: number, lon: number) => {
 };
 
 export type Found = { name: string; url: string; list: string; country: string | null; advice: Advice; good: number[] | null; now: number[]; season: boolean; featured?: string; km?: number };
-const page = (title: string) => `https://en.wikivoyage.org/wiki/${encodeURIComponent(title.replaceAll(" ", "_"))}`;
+const page = (title: string) => pageUrl("en.wikivoyage.org", title);
 
 const judge = async (coming: number[], place: Omit<Found, "advice" | "good" | "now" | "season">, at: { lat: number; lon: number }): Promise<Found> => {
   const good = await climate(place.name, at.lat, at.lon), now = (good ?? []).filter((m) => coming.includes(m));
   return { ...place, advice: "unknown", good, now, season: now.length > 0 && good!.length <= SEASONAL };
 };
 
-const places = async (coming: number[]) => {
+// The towns, parks and rural areas of a country with at least a usable guide, those most linked to first.
+const guides = async (coming: number[], country: string) => {
+  const found: Found[] = [], left: string[] = [], from = guideName(country);
+  let more = 0;
+  for (const kind of ["City articles", "Park articles|Rural area articles"]) {
+    const what = `${kind.startsWith("City") ? "towns" : "parks and rural areas"} of ${nameOf(country)}`;
+    const search = `deepcat:"${from}" incategory:"Star articles|Guide articles|Usable articles" incategory:"${kind}"`;
+    const body = await get(what, voyage({ action: "query", generator: "search", gsrsearch: search, gsrlimit: String(PER_COUNTRY), gsrinfo: "totalhits", prop: "coordinates", colimit: "max" }), { seconds: 40 });
+    if (!body) continue;
+    const j = JSON.parse(body) as { warnings?: { search?: { "*": string } }; query?: { searchinfo?: { totalhits: number }; pages?: Record<string, { title: string; index: number; coordinates?: { lat: number; lon: number }[] }> } };
+    if (j.warnings?.search) unread.push(`${what}: ${j.warnings.search["*"]}`);
+    const pages = Object.values(j.query?.pages ?? {}).sort((a, b) => a.index - b.index);
+    more += Math.max(0, (j.query?.searchinfo?.totalhits ?? 0) - pages.length);
+    const about = await onPages(what, pages.map((p) => page(p.title)));
+    for (const p of pages) {
+      const at = p.coordinates?.[0];
+      if (!at) left.push(`${p.title}: no position on its guide`);
+      else found.push(await judge(coming, { name: p.title, url: page(p.title), list: listFor(about.get(page(p.title))?.links), country: nameOf(country) }, at));
+    }
+  }
+  return { found, left, more };
+};
+
+const places = async (coming: number[], about: string[]) => {
   const picks: (Pick & { list: string })[] = [], left: string[] = [];
-  let listed = 0;
+  let listed = 0, elsewhere = 0;
   for (const [list, title] of Object.entries(FEATURED)) {
     const body = await get(`Wikivoyage: ${title}`, voyage({ action: "parse", prop: "wikitext", page: title }), { seconds: 40 });
     if (!body) continue;
@@ -112,15 +136,19 @@ const places = async (coming: number[]) => {
   const lands = await entities("countries on Wikidata", picks.flatMap((p) => (claim(known[p.id], "P17") as { id: string } | undefined)?.id ?? []), "labels");
   const found: Found[] = [];
   for (const p of picks) {
-    const at = claim(known[p.id], "P625") as { latitude: number; longitude: number } | undefined, land = claim(known[p.id], "P17") as { id: string } | undefined;
+    const at = claim(known[p.id], "P625") as { latitude: number; longitude: number } | undefined, land = claim(known[p.id], "P17") as { id: string } | undefined, country = (land && lands[land.id]?.labels?.en?.value) ?? null;
     if (known[p.id] && !samePlace(p.name, known[p.id].sitelinks)) left.push(`${p.name}: linked to the entry for ${known[p.id].sitelinks?.enwikivoyage?.title ?? "something with no page there"}`);
     else if (!at) left.push(`${p.name}: no position on Wikidata`);
-    else found.push(await judge(coming, { name: p.name, url: page(p.name), list: p.list, country: (land && lands[land.id]?.labels?.en?.value) ?? null, featured: `${p.year}-${String(p.month).padStart(2, "0")}` }, { lat: at.latitude, lon: at.longitude }));
+    else if (about.length && country && !about.includes(codeOf(country) ?? "")) elsewhere++;
+    else if (about.length && !country) left.push(`${p.name}: no country on Wikidata`);
+    else found.push(await judge(coming, { name: p.name, url: page(p.name), list: p.list, country, featured: `${p.year}-${String(p.month).padStart(2, "0")}` }, { lat: at.latitude, lon: at.longitude }));
   }
-  return { found, left, listed };
+  const all = await Promise.all(about.map((c) => guides(coming, c))), featured = new Set(found.map((f) => f.name));
+  for (const g of all) found.push(...g.found.filter((f) => !featured.has(f.name)));
+  return { found, left: [...left, ...all.flatMap((g) => g.left)], listed, elsewhere, more: all.reduce((sum, g) => sum + g.more, 0) };
 };
 
-const routes = async (coming: number[]) => {
+const routes = async (coming: number[], about: string[]) => {
   const found: Found[] = [], left: string[] = [], long: string[] = [];
   const pages: { title: string; text: string; list: string }[] = [];
   for (const level of ROUTES) {
@@ -136,52 +164,61 @@ const routes = async (coming: number[]) => {
       more = j.continue;
     }
   }
-  for (const { title, text, list } of pages) {
+  const where = about.length ? await onPages("routes", pages.map((p) => page(p.title))) : undefined;
+  const countries = (p: { title: string; text: string }) => {
+    const known = where?.get(page(p.title))?.countries ?? [];
+    return known.length ? known : namedIn(p.text, about);
+  };
+  const { kept, elsewhere, unknown } = inChosen(pages, about, countries);
+  for (const { title, text, list } of kept) {
     const spot = routeSpot(text);
     if (!spot) left.push(title);
     else if (spot.km > LONG) long.push(title);
-    else found.push(await judge(coming, { name: title, url: page(title), list, country: null, km: spot.km }, spot));
+    else found.push(await judge(coming, { name: title, url: page(title), list, country: countries({ title, text }).map(nameOf).join(", ") || null, km: spot.km }, spot));
   }
-  return { found, left, long, pages: pages.length };
+  return { found, left, long, pages: pages.length, elsewhere: elsewhere.length, noCountry: unknown.map((p) => p.title) };
 };
 
-const events = async (coming: number[]) => {
+const events = async (coming: number[], about: string[]) => {
   const query = `SELECT ?e ?eLabel ?month ?countryLabel ?links ?film WHERE {
  VALUES ?month { ${coming.map((m) => `wd:${MONTH_IDS[m - 1]}`).join(" ")} }
- ?e wdt:P2922 ?month ; wikibase:sitelinks ?links . FILTER(?links >= ${KNOWN})
+ ?e wdt:P2922 ?month ; wikibase:sitelinks ?links . FILTER(?links >= ${about.length ? ALL_KNOWN : KNOWN})
  ?e wdt:P31/wdt:P279* wd:Q132241 .
  BIND(EXISTS { ?e wdt:P31/wdt:P279* wd:Q220505 } AS ?film)
  OPTIONAL { ?e wdt:P17 ?country }
  SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } }`;
   const body = await get("yearly festivals on Wikidata", `https://query.wikidata.org/sparql?${new URLSearchParams({ format: "json", query })}`, { seconds: 60 });
-  return yearlyEvents(body ? (JSON.parse(body) as { results: { bindings: Parameters<typeof yearlyEvents>[0] } }).results.bindings : []);
+  const all = yearlyEvents(body ? (JSON.parse(body) as { results: { bindings: Parameters<typeof yearlyEvents>[0] } }).results.bindings : []);
+  const { kept, elsewhere, unknown } = inChosen(all.events, about, (e) => [codeOf(e.country) ?? []].flat());
+  return { ...all, events: kept, elsewhere: elsewhere.length, noCountry: all.noCountry + unknown.length };
 };
 
-const asked = async () => {
-  const all: { start: string; questions: string[] }[] = [];
-  for (const start of QUESTIONS) {
-    const q = new URLSearchParams({ client: "firefox", hl: READER.language, gl: READER.country.toLowerCase(), q: start });
-    const body = await get(`searches starting "${start}"`, `https://suggestqueries.google.com/complete/search?${q}`);
-    if (body) all.push({ start, questions: (JSON.parse(body) as [string, string[]])[1].filter((s) => s !== start) });
+const asked = async (choice: Choice) => {
+  const all: { start: string; country: string; questions: string[] }[] = [];
+  for (const { start, country } of questionsFor(choice)) {
+    const q = new URLSearchParams({ client: "firefox", hl: LANGUAGE, gl: country.toLowerCase(), q: start });
+    const body = await get(`searches in ${nameOf(country)} starting "${start}"`, `https://suggestqueries.google.com/complete/search?${q}`);
+    if (body) all.push({ start, country, questions: (JSON.parse(body) as [string, string[]])[1].filter((s) => s !== start) });
   }
   return all;
 };
 
-const news = async () => {
+const news = async (choice: Choice) => {
   const all = new Map<string, ReturnType<typeof newsItems>[number]>();
-  for (const about of NEWS) {
-    const q = new URLSearchParams({ q: `${about} when:${NEWS_DAYS}d`, hl: `${READER.language}-${READER.country}`, gl: READER.country, ceid: `${READER.country}:${READER.language}` });
+  for (const { about, country } of newsAbout(choice)) {
+    // Where there is no edition in English, Google answers with the American one.
+    const q = new URLSearchParams({ q: `${about} when:${NEWS_DAYS}d`, hl: `${LANGUAGE}-${country}`, gl: country, ceid: `${country}:${LANGUAGE}` });
     const body = await get(`news about "${about}"`, `https://news.google.com/rss/search?${q}`);
     if (body) for (const n of newsItems(body)) all.set(n.title, n);
   }
   return [...all.values()].sort((a, b) => b.day.localeCompare(a.day));
 };
 
-export const gatherTravel = async () => {
+export const gatherTravel = async (choice: Choice) => {
   const coming = comingMonths(today);
   const known = countryList();
-  const [spots, trips, yearly, questions, headlines] = await Promise.all([places(coming), routes(coming), events(coming), asked(), news()]);
-  const slug = (await known).names, slugOf = (c: string | null) => (c ? slug.get(c) : undefined);
+  const [spots, trips, yearly, questions, headlines] = await Promise.all([places(coming, choice.about), routes(coming, choice.about), events(coming, choice.about), asked(choice), news(choice)]);
+  const slug = (await known).names, slugOf = (c: string | null) => (c ? (slug.get(c) ?? slug.get(nameOf(codeOf(c) ?? "")) ?? OTHER_NAMES[codeOf(c) ?? ""]) : undefined);
   const { advice, says } = await readAdvice([...spots.found, ...yearly.events].flatMap((x) => slugOf(x.country) ?? []));
   for (const f of spots.found) f.advice = advice[slugOf(f.country) ?? ""] ?? "unknown";
   const happening = yearly.events.map((e) => ({ ...e, advice: advice[slugOf(e.country) ?? ""] ?? ("unknown" as Advice) }));
