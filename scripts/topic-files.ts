@@ -60,3 +60,15 @@ export const codeOf = (slug: string) => readdirSync(join("topics", slug), { recu
 export const folderIn = (slug: string) => new RegExp(`(["'\`](?:(?:\\.\\.?|topics|public)/)*)${slug}/`, "g");
 // Files of other topics that name this one's folder.
 export const usedBy = (slug: string) => readdirSync("topics", { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== slug).flatMap((d) => codeOf(d.name)).filter((f) => folderIn(slug).test(readFileSync(f, "utf8")));
+
+// The one thing a story or carousel still needs before it can be drawn, and what to run for it.
+export const missingToDraw = (slug: string, kind: "story" | "carousel"): string | undefined => {
+  const dir = join("topics", slug), has = (f: string) => existsSync(join(dir, f)), look = kind === "story" ? "scenes.tsx" : "slides.tsx";
+  if (!has("")) return `there is no topics/${slug}`;
+  if (!has(`${kind}.ts`)) {
+    const other = kind === "story" && has("carousel.ts") ? `${slug} is a carousel: npm run carousel ${slug}` : has("reel.ts") ? `${slug} is a reel, from footage: npm run peek ${slug}` : undefined;
+    return other ?? `topics/${slug} has no ${kind}.ts yet: npm run new ${slug} ${kind}`;
+  }
+  if (!has(look)) return `${dir}/${look} is not there: it is where the ${kind === "story" ? "scenes" : "slides"} are designed`;
+  if (!has("map.json") && readFileSync(join(dir, look), "utf8").includes("./map.json")) return `its ${look.replace(".tsx", "")} need a map: npm run map ${slug}`;
+};

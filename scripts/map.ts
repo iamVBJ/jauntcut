@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url";
 import { type Box, clipRing, type Point, unwrap } from "../src/story/geo";
 import type { Carousel } from "../src/carousel/schema";
 import type { Story } from "../src/story/schema";
+import { sayNext } from "./next-step";
 import { writeChanged } from "./topic-files";
 
 const SOURCE = ".cache/geo/land-10m.json";
@@ -44,6 +45,7 @@ const URL_ = "https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/land-10m.json";
   if (!rings.length) throw new Error(`no land inside ${box}`);
   writeChanged(join("topics", slug, "map.json"), JSON.stringify(rings) + "\n");
   console.log(`map: ${rings.length} pieces of land, ${rings.reduce((n, r) => n + r.length, 0)} points`);
+  await sayNext(slug);
 })().catch((e) => {
   console.error(e.message);
   process.exit(1);

@@ -50,7 +50,7 @@ if (name === "render" && slug === "long") {
 }
 if (name === "render" && slug === "slow") setTimeout(() => console.log("rendered"), 2500);
 `;
-const COMMANDS = ["new", "media", "review", "check", "peek", "script", "voice", "map", "frames", "sound", "carousel", "photos", "ideas", "render", "post", "posts", "pack", "accounts", "typecheck"];
+const COMMANDS = ["new", "media", "review", "check", "peek", "script", "voice", "map", "frames", "sound", "carousel", "photos", "ideas", "render", "post", "posts", "pack", "accounts", "typecheck", "status"];
 
 const open: Client[] = [], roots: string[] = [];
 after(async () => {
@@ -287,6 +287,14 @@ test("a post is packed for posting by hand, and the person is told where it is",
   for (const f of ["caption.txt", "slide-01.jpg"]) assert.ok(r.said.includes(f), r.said);
   assert.match(r.said, /Nothing has been sent/);
   assert.match((await s.call("list_topics")).said, /out\/packs\/coast\/steps\.html \(20/);
+});
+
+test("an app can ask where every post stands, or one, and what comes next", async () => {
+  const s = await setup();
+  for (const args of [{}, { slug: "coast" }]) assert.ok(!(await s.call("post_status", args)).failed);
+  assert.deepEqual(s.calls(), [["status"], ["status", "coast"]]);
+  for (const slug of ["coast send", "--help", "../coast", ""]) assert.ok((await s.call("post_status", { slug })).failed, slug);
+  assert.equal(s.calls().length, 2);
 });
 
 test("a pack that is gone by the time it is asked about is said to be gone", async () => {

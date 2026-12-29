@@ -16,6 +16,7 @@ else
   slugs=$target
 fi
 mkdir -p out
+export PART_OF_RUN=1   # the checks below leave it to the end to say what comes next
 # Runs a command with a time limit. The command gets its own process group and the whole
 # group is killed on timeout: killing only the launcher left Chrome and the encoder running
 # (an orphaned render kept going for an hour and could have overwritten the next output).
@@ -38,6 +39,7 @@ for s in $slugs; do
     bash scripts/strip-meta.sh "out/$s.mp4"
     bash scripts/export-ig.sh "$s"
     npx tsx scripts/story-qa.ts "$s"
+    npx tsx scripts/status.ts "$s" || true   # what comes next; the video itself is done and passed
     continue
   fi
   npx tsx scripts/derive.ts "$s"   # reverse / smooth slow-mo / stabilise clips
@@ -60,4 +62,5 @@ for s in $slugs; do
   bash scripts/strip-meta.sh "out/$s.mp4"   # no "Made with Remotion" / encoder tags
   bash scripts/export-ig.sh "$s"
   python3 scripts/qa.py "$s" --post
+  npx tsx scripts/status.ts "$s" || true
 done

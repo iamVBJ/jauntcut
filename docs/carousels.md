@@ -19,6 +19,10 @@ carousel.ts -> check -> slides.tsx -> look -> you approve -> export -> post
 | 6. Export | `npm run carousel <slug>` | the slides, caption, picture descriptions and sources, only if every check passes |
 | 7. File away | once posted, `npm run post-topic <slug>` | everything moved to `posted/<slug>/`; `back` at the end brings it back |
 
+Starting from an idea in the list instead: `npm run ideas -- start <number> <slug>` puts its hook on the cover and
+its sources in `facts`, each without the day it was read, so the check asks you to read it again.
+`npm run status <slug>` says how far it is and what comes next.
+
 `npm run studio` shows it too, under Carousels: one frame is one slide.
 
 Slides draw their own words and shapes. `src/story/geo.ts` turns places into pixels and

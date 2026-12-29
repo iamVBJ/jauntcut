@@ -24,10 +24,8 @@ const sentNotes = (root: string, slug: string, now: Date) => {
       : `already sent to ${nick}, for ${s.at}`);
 };
 
-export const pack = async (slug: string, root: string, now: Date): Promise<{ problems: string[]; notes: string[]; dir?: string }> => {
-  if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) throw new Error(`no topics/${slug}`);
-  const dir = join(root, "out", "packs", slug);
-  rmSync(dir, { recursive: true, force: true });
+// The post as it would be packed, and all that is wrong with it. Makes nothing.
+export const readyToPack = async (slug: string, root: string, now: Date) => {
   const { ready: r, problems, song, freshUntil } = await gather(slug, root, now, true);
 
   const at = r.at ? timeOf(r.at) : undefined;
@@ -36,6 +34,14 @@ export const pack = async (slug: string, root: string, now: Date): Promise<{ pro
   problems.push(...checkPost({ ...r, at: new Date(now.getTime() + 86_400_000).toISOString().replace(/\.\d+/, ""), to: r.youtube ? ["instagram", "youtube"] : ["instagram"] }, HERE, now));
   const tags = r.caption.match(/#[\p{L}\p{N}_]+/gu)?.length ?? 0;
   if (tags > TAGS) problems.push(`Instagram: ${tags} hashtags, the app takes ${TAGS}`);
+  return { r, at, problems, song, freshUntil };
+};
+
+export const pack = async (slug: string, root: string, now: Date): Promise<{ problems: string[]; notes: string[]; dir?: string }> => {
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) throw new Error(`no topics/${slug}`);
+  const dir = join(root, "out", "packs", slug);
+  rmSync(dir, { recursive: true, force: true });
+  const { r, at, problems, song, freshUntil } = await readyToPack(slug, root, now);
   const notes = sentNotes(root, slug, now);
   if (problems.length) return { problems, notes };
 

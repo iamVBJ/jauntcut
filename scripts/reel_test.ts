@@ -117,6 +117,19 @@ test("preparing again leaves what has not changed, and takes a replaced file", (
   assert.match(readFileSync(join(pub, ".a.mp4.from"), "utf8"), /^a\.mov\t\d+\t[\d.]+$/);
   assert.deepEqual(readdirSync(pub).filter((f) => f.includes("part")), []);
 });
+test("footage that was prepared ends with what comes next, one that failed or was one of many does not", () => {
+  const { root, raw, media } = topic(), log = join(root, "asked.txt"), asked = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
+  writeFileSync(join(root, "bin/npx"), `#!/bin/sh\necho "$@" >> "${log}"\n`);
+  film(join(raw, "a.mov"), "red");
+  assert.equal(media("all").status, 0);
+  assert.doesNotMatch(asked(), /status\.ts/);
+  assert.equal(media().status, 0);
+  assert.match(asked(), /tsx scripts\/status\.ts tide\n$/);
+  rmSync(log);
+  writeFileSync(join(raw, "b.mov"), "not a film");
+  assert.equal(media().status, 1);
+  assert.doesNotMatch(asked(), /status\.ts/);
+});
 test("two files that would share one prepared file are said, and it exits with an error", () => {
   const { raw, pub, media } = topic();
   for (const [f, colour] of [["my film.mov", "red"], ["My Film.mp4", "blue"], ["a.mov", "red"]]) film(join(raw, f), colour);

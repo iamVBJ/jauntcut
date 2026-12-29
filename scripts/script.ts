@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Story } from "../src/story/schema";
 import { sceneLines, spokenText } from "../src/story/timing";
+import { sayNext } from "./next-step";
 import { checkScript } from "./script-rules";
 
 (async () => {
@@ -24,6 +25,7 @@ import { checkScript } from "./script-rules";
   for (const p of problems) console.error(`FAIL  ${p}`);
   console.log(`script: ${answered.length} questions answered, ${open.length} left open, ${problems.length} problems`);
   if (problems.length) process.exitCode = 1;
+  else await sayNext(slug);
 })().catch((e) => {
   console.error(e.message);
   process.exit(1);

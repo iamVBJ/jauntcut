@@ -286,4 +286,5 @@ sheet.save(os.path.join(out_dir, "overview.jpg"), quality=85)
 
 with open(os.path.join(out_dir, "report.json"), "w") as fh:
     json.dump(report, fh, indent=1)
-print(f"\n{len(report)} clips -> {out_dir}/overview.jpg, strips/, report.json")
+print(f"\n{len(report)} clips -> {out_dir}/overview.jpg, strips/, report.json", flush=True)
+subprocess.run(["npx", "tsx", "scripts/status.ts", slug])  # what comes next

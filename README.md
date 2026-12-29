@@ -13,6 +13,8 @@ It also [finds topics](#finding-topics) and [posts](#posting) what you approve.
 Website and install guide: [jauntcut.com](https://jauntcut.com)  
 How the whole tool fits together: [docs/blueprint.md](docs/blueprint.md)
 
+Lost track? `npm run status` lists every post, how far it is and the one thing to do next.
+
 For footage reels:
 
 - **Edits are code.** Each reel is one `reel.ts` file: clips, lengths in beats, speed,
@@ -97,14 +99,19 @@ npm run sort                  # inbox/ -> topics/<place>/raw by GPS and time
 npm run sort -- --dry         # show the plan without moving anything
 npm run sort -- --undo        # put the last batch back in inbox/
 npm run rename-topic new-2026-10-12-1 night-market
-npm run new night-market      # writes its reel.ts; also starts a topic without sorting (story and carousel: see below)
+npm run new night-market      # writes its reel.ts, and post.ts for the caption; also starts a topic without sorting (story and carousel: see below)
 # put a track in music/, and media in raw/ if it was not sorted in
 npm run media night-market    # convert media, analyse the beat
 npm run review night-market   # frame strips, blur/shake, activity, internal cuts, burned-in text
 # write the clip list in reel.ts (check fails videos that were not reviewed)
 npm run studio                # preview and tweak
 npm run render night-market   # checks, then renders out/night-market.mp4
+npm run status                # where every post stands and what comes next; a name after it: only that one
 ```
+
+`status` works for every kind of post. It reads the files each time, so there is no list to keep up, and the
+commands that make something end by saying the same next step. It knows nothing you did outside
+the tool, like posting by hand.
 
 `npm run media all` prepares every topic with footage; one that fails is named and the others go on.
 `npm run render all` renders every reel that has clips, and stops at the first that fails a check.
@@ -176,10 +183,19 @@ reel. The check also wants:
   passport the rule is for. Whether the page really is the official one is for you to judge;
 - **one idea of each kind** in the list.
 
-Set `decision` to `picked`, `later` or `no`; ideas picked or turned down are refused in later weeks.
+Then pick one by its number in the check:
 
-**The list learns from your posts.** Set `topic` on a picked idea to the name of the post you make from
-it. A week after posting, type in what the app shows:
+```bash
+npm run ideas -- start 3 <name>          # story, carousel or reel after the name chooses another kind
+```
+
+It starts the post with the idea's title, hook, questions and sources in place, and marks the idea as picked. An
+idea for a reel becomes a narrated video, unless you say `reel`, for your own clips. What the idea doesn't know,
+like which words a source stands behind, is left empty for the check to ask for. For the others set `decision` to
+`later` or `no`; ideas picked or turned down are refused in later weeks.
+
+**The list learns from your posts.** It knows a post by the `topic` on its idea, which `start` fills in; for a
+post you started yourself, add it. A week after posting, type in what the app shows:
 
 ```bash
 npm run results <name> insta views=12.4K saves=310 posted=2027-01-26
@@ -196,7 +212,7 @@ A narrated video about a real place, with no footage. You write `topics/<slug>/s
 words, their sources, the questions a viewer will ask) and `scenes.tsx` (the picture).
 
 ```bash
-npm run new <slug> story # starts story.ts, with notes on what goes where
+npm run new <slug> story # starts story.ts, with notes on what goes where, and post.ts for the caption
 npm run script <slug>    # is it 75 to 120 s, are 5 questions answered, does every number have a source?
 npm run map <slug>       # the coastline it needs
 npm run photos <slug> find "words"   # real photos and old pictures, with their licences
@@ -357,6 +373,7 @@ Run one of these at a time: `peek`, `frames`, `carousel` and `render` share one 
 - `npm run timing-test`: exact frame-number test of speed, ramps, reverse, slow-mo.
 - `npm run gates-test`: proves the gates report what they can't check (unreviewed footage, a silent upload copy, replaced footage, a lost sound).
 - `npm run reel-test`: proves that replaced footage and songs are noticed, and that sorting and installing don't say all is well when it isn't.
+- `npm run topic-test`: proves that starting, renaming and filing away move the right files, and that `status` names the step that really comes next.
 - `npm run path-test`: runs the commands one after another in a copy of the project, and proves that what one leaves, the next can use.
 - `npm run title-test`: proves that a title that is cut off or can't be read is caught, in every title style. It takes 2 to 3 minutes.
 - `npm run drawn-test`: proves that words lost in a drawing, or covered by it, are caught in narrated videos and carousels.

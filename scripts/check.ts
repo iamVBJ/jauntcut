@@ -13,6 +13,7 @@ import { basename, extname, join } from "node:path";
 import { LIMITS, STYLES } from "../src/config";
 import { reelSchema } from "../src/schema";
 import { topics } from "../src/topics.generated";
+import { sayNext } from "./next-step";
 import { NO_CLIPS, notReel, started } from "./reels";
 import { type Made, musicProblem, type Original, originalProblem, outOfDate, soundProblem } from "./reel-rules";
 import {
@@ -310,4 +311,7 @@ for (const t of chosen) {
   }
 }
 console.log(`\n${checked} checked, ${failed} failed, ${warnings} warnings`);
-process.exit(failed ? 1 : 0);
+(async () => {
+  if (!failed && target !== "all") await sayNext(target, true);
+  process.exit(failed ? 1 : 0);
+})();

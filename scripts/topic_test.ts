@@ -46,16 +46,28 @@ test("a new topic is a reel unless a kind is given, with its two folders", () =>
   assert.match(r.said, /npm run media night-market/);
 });
 
-for (const [kind, file, next] of [["story", "story.ts", /npm run script tide/], ["carousel", "carousel.ts", /npm run carousel tide check/]] as const)
+for (const [kind, file, next, files] of [["story", "story.ts", /npm run script tide/, ["post.ts", "story.ts"]], ["carousel", "carousel.ts", /npm run carousel tide check/, ["carousel.ts"]]] as const)
   test(`a new ${kind} has its own file and nothing of a reel's, and says what comes next`, () => {
     const s = folder();
     const r = s.run("new-topic.ts", "tide", kind);
     assert.equal(r.exit, 0, r.said);
-    assert.deepEqual(readdirSync(join(s.root, "topics/tide")), [file]);
+    assert.deepEqual(readdirSync(join(s.root, "topics/tide")).sort(), files);
     assert.match(s.read(`topics/tide/${file}`), /slug: "tide"/);
     assert.doesNotMatch(s.read(`topics/tide/${file}`), /__SLUG__/);
     assert.match(r.said, next);
   });
+
+test("a reel and a story are started with an empty caption to write, which is not taken for one", async () => {
+  for (const kind of ["reel", "story"]) {
+    const s = folder();
+    s.run("new-topic.ts", "tide", kind);
+    const { post } = await import(pathToFileURL(join(s.root, "topics/tide/post.ts")).href);
+    assert.deepEqual(post, { caption: "" }, "nothing is filled in for you");
+  }
+  const s = folder({ "topics/tide/raw/a.mov": "film", "topics/tide/post.ts": "mine" });
+  s.run("new-topic.ts", "tide");
+  assert.equal(s.read("topics/tide/post.ts"), "mine");
+});
 
 test("a story just started is checked, and is not ready", async () => {
   const s = folder();
@@ -110,6 +122,72 @@ test("a topic with footage and nothing written yet is named in the list, with wh
   const { said } = s.run("topics.ts");
   assert.match(said, /coast.*no reel\.ts yet: npm run new coast/);
   assert.doesNotMatch(said, /low-water.*npm run new/);
+});
+
+// ---- starting from an idea ----
+const IDEAS = [
+  { title: "The slow fort", place: "Galle", hook: "One fort, three slow days.", gives: "A plan by the hour", kind: "trip", format: "carousel", questions: ["How do I get there?"], now: { why: "dry season" }, months: [1, 2],
+    scores: { surprise: 1, useful: 1, now: 1, fresh: 1 }, sources: [{ claim: "trains run\n*/ daily", url: "https://a.example/x" }], official: { url: "https://rail.example/times", checked: "2026-12-22" }, passport: "Indian" },
+  { title: 'The "lost" wave', place: "Japan", hook: "Nobody felt the quake for $& years.", turn: "Trees gave the year", questions: ["Why did nobody feel it?", "Can it happen again?"], now: { why: "it was on 26 January", date: "2027-01-26" },
+    scores: { surprise: 2, map: 2, now: 2, fresh: 2 }, sources: [{ claim: "waves in Japan", url: "https://b.example/1" }, { claim: "dead trees", url: "https://c.example/2" }] },
+  { title: "Night market", place: "Tainan", hook: "Eat here at midnight.", gives: "Where to eat", kind: "offbeat", format: "reel", questions: [], now: { why: "any" }, scores: { surprise: 0, useful: 0, now: 0, fresh: 0 }, sources: [] },
+];
+const LIST = "ideas/2026-12-25/shortlist.json";
+const shortlist = (ideas: object[] = IDEAS) => folder({ [LIST]: JSON.stringify(ideas, null, 1), "ideas/2026-12-18/shortlist.json": "[]" });
+
+test("a story started from an idea has its hook, questions and sources, and the idea names its post", async () => {
+  const s = shortlist(), r = s.run("ideas.ts", "start", "1", "tide"); // the highest score is first, wherever it is in the file
+  assert.equal(r.exit, 0, r.said);
+  const { story } = await import(pathToFileURL(join(s.root, "topics/tide/story.ts")).href);
+  assert.equal(story.slug, "tide");
+  assert.equal(story.title, IDEAS[1].title);
+  assert.deepEqual(story.lines, [{ caption: IDEAS[1].hook }]);
+  assert.deepEqual(story.questions.map((q: { ask: string }) => q.ask), IDEAS[1].questions);
+  assert.deepEqual(story.sources, IDEAS[1].sources.map((x) => ({ ...x, backs: [] })));
+  for (const words of ["Trees gave the year", "2027-01-26", "it was on 26 January"]) assert.ok(s.read("topics/tide/story.ts").includes(words), words);
+  assert.match(s.read("topics/tide/post.ts"), /2027-01-26/);
+  const ideas = JSON.parse(s.read(LIST));
+  assert.deepEqual(ideas, IDEAS.map((i, n) => (n === 1 ? { ...i, decision: "picked", topic: "tide" } : i)));
+  assert.match(r.said, /npm run script tide/);
+  // Nothing is made up to fill a gap: what is missing is a problem the check names.
+  const { problems } = checkScript(story);
+  assert.ok(problems.some((p) => /Why did nobody feel it\?.*does not say/.test(p)), problems.join("\n"));
+});
+test("a carousel started from an idea is a plan or tips, and no source counts as read", async () => {
+  const s = shortlist();
+  assert.equal(s.run("ideas.ts", "start", "2", "fort").exit, 0);
+  const { carousel } = await import(pathToFileURL(join(s.root, "topics/fort/carousel.ts")).href), text = s.read("topics/fort/carousel.ts");
+  assert.equal(carousel.title, "The slow fort");
+  assert.equal(carousel.type, "itinerary");
+  assert.deepEqual(carousel.slides, [{ kind: "cover", alt: "", words: { title: "One fort, three slow days." } }]);
+  assert.deepEqual(carousel.facts, [{ backs: [], url: "https://a.example/x", checked: "" }, { backs: [], url: "https://rail.example/times", checked: "2026-12-22" }]);
+  for (const words of ["trains run", "A plan by the hour", "How do I get there?", "Indian"]) assert.ok(text.includes(words), words);
+  assert.ok(checkCarousel(carousel, "2026-12-25").problems.some((p) => /a\.example.*not a day/.test(p)));
+  assert.ok(!s.has("topics/fort/post.ts"), "its caption is in carousel.ts");
+});
+test("an idea for a reel is a narrated video unless you say it is from your own clips", async () => {
+  const s = shortlist();
+  assert.equal(s.run("ideas.ts", "start", "3", "market").exit, 0);
+  assert.ok(s.has("topics/market/story.ts"));
+  const own = shortlist(), r = own.run("ideas.ts", "start", "3", "market", "reel");
+  assert.equal(r.exit, 0, r.said);
+  const { reel } = await import(pathToFileURL(join(own.root, "topics/market/reel.ts")).href);
+  assert.equal(reel.hook, "Eat here at midnight.");
+  assert.equal(reel.place, "Tainan");
+  assert.ok(own.has("topics/market/raw"));
+});
+test("nothing is started from a number that is not there, an idea already started, or over a topic", () => {
+  const s = folder({ [LIST]: JSON.stringify([IDEAS[0], { ...IDEAS[1], topic: "wave" }], null, 1), ...topic("coast") }), before = s.all();
+  for (const [args, why] of [
+    [["9", "tide"], /no idea 9.*2 in/], [["0", "tide"], /no idea 0/], [["1", "tide"], /already.*topics\/wave|wave.*already/], [["2", "coast"], /topics\/coast is already there/],
+    [["2", "The Fort"], /small letters/], [["2"], /usage/], [["2", "fort", "video"], /"video" is not a kind/],
+  ] as const) {
+    const r = s.run("ideas.ts", "start", ...args);
+    assert.equal(r.exit, 1, `${args}: ${r.said}`);
+    assert.match(r.said, why);
+    assert.deepEqual(s.all(), before, String(args));
+  }
+  assert.match(folder().run("ideas.ts", "start", "1", "tide").said, /no shortlist yet/);
 });
 
 // ---- filing away ----

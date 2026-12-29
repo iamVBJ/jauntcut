@@ -144,20 +144,33 @@ const checkOfficial = (idea: Idea, today: string) => {
 
 const isTravel = (idea: Idea): idea is TravelIdea => idea.kind !== undefined && idea.kind !== "story";
 
+const testsOf = (idea: Idea) => ["surprise", isTravel(idea) ? "useful" : "map", "now", "fresh"];
+const sitesOf = (idea: Idea) => new Set(idea.sources.map((s) => site(s.url))).size;
+// Its score, and what your own results add to it.
+const pointsOf = (idea: Idea, learned: Record<string, number>) => {
+  const scores = idea.scores as Record<string, Score | undefined>, sites = sitesOf(idea);
+  return { learned: learned[idea.kind ?? "story"] ?? 0, total: testsOf(idea).reduce((sum, t) => sum + (scores[t] ?? 0), 0) + (sites > 2 ? 2 : sites > 1 ? 1 : 0) };
+};
+// The best first: the order the check numbers them in, and `start` takes them by.
+export const rankIdeas = <T extends Idea>(ideas: T[], learned: Record<string, number> = {}): T[] => {
+  const points = new Map(ideas.map((i) => [i, pointsOf(i, learned)]));
+  return [...ideas].sort((a, b) => points.get(b)!.total + points.get(b)!.learned - points.get(a)!.total - points.get(a)!.learned);
+};
+
 export const missingKinds = (ideas: Idea[]) => KINDS.filter((k) => !ideas.some((i) => (i.kind ?? "story") === k));
 
 export const checkShortlist = (ideas: Idea[], days: string[], earlier: Idea[], known?: Known, learned: Record<string, number> = {}) => {
   const problems: string[] = [];
-  const ranked = ideas.map((idea) => {
+  for (const idea of ideas) {
     const say = (what: string) => problems.push(`${idea.title}: ${what}`);
-    const scores = idea.scores as Record<string, Score | undefined>, tests = ["surprise", isTravel(idea) ? "useful" : "map", "now", "fresh"];
+    const scores = idea.scores as Record<string, Score | undefined>, tests = testsOf(idea);
     if (!KINDS.includes(idea.kind ?? "story")) say(`"${idea.kind}" is not a kind of idea`);
     for (const test of tests) if (scores[test] !== 1 && scores[test] !== 2) say(`${test} scores ${scores[test] ?? "nothing"}, needs 1 or 2`);
     if (isTravel(idea)) {
       if (!known) throw new Error("travel ideas are checked against today and the travel advice: pass both");
       checkTravel(idea, known).forEach(say);
     }
-    const sites = new Set(idea.sources.map((s) => site(s.url))).size;
+    const sites = sitesOf(idea);
     if (sites < 2) say(`sources come from ${sites} site, needs 2`);
     const { date } = idea.now;
     if (date && !days.includes(date)) say(`${date} is outside ${days[0]} to ${days.at(-1)}`);
@@ -170,7 +183,6 @@ export const checkShortlist = (ideas: Idea[], days: string[], earlier: Idea[], k
     const before = earlier.find((e) => same(e.title, idea.title) && (e.decision === "picked" || e.decision === "no"));
     if (before) say(`already decided: ${before.decision}`);
     if (known) checkOfficial(idea, known.today).forEach(say);
-    return { ...idea, learned: learned[idea.kind ?? "story"] ?? 0, total: tests.reduce((sum, t) => sum + (scores[t] ?? 0), 0) + (sites > 2 ? 2 : sites > 1 ? 1 : 0) };
-  });
-  return { problems, ranked: ranked.sort((a, b) => b.total + b.learned - a.total - a.learned) };
+  }
+  return { problems, ranked: rankIdeas(ideas, learned).map((idea) => ({ ...idea, ...pointsOf(idea, learned) })) };
 };

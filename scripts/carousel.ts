@@ -15,7 +15,9 @@ import { makeBundle } from "./bundle";
 import { checkCarousel, slideProblems } from "./carousel-rules";
 import { jpegProblems } from "./jpeg";
 import { hardToRead, notMeasured, partsOf } from "./legible";
+import { sayNext } from "./next-step";
 import { creditLine, type Photo, photoProblems } from "./photo-rules";
+import { missingToDraw } from "./topic-files";
 
 (async () => {
   const [slug, mode = "export"] = process.argv.slice(2);
@@ -35,14 +37,17 @@ import { creditLine, type Photo, photoProblems } from "./photo-rules";
   list("Travel times we worked out ourselves", estimates);
   list("No source, and no number (fine if it states no fact)", unsourced);
 
-  const finish = () => {
+  const finish = async () => {
     console.log("");
     for (const p of problems) console.error(`FAIL  ${p}`);
     console.log(`carousel ${mode}: ${problems.length} problems`);
+    if (!problems.length) await sayNext(slug);
     process.exit(problems.length ? 1 : 0); // a stopped drawing may leave something open that would wait for ever
   };
   if (mode === "check") return finish();
   if (!c.slides.length) throw new Error(`${slug} has no slides yet: write them in topics/${slug}/carousel.ts, then: npm run carousel ${slug} check`);
+  const missing = missingToDraw(slug, "carousel");
+  if (missing) throw new Error(missing);
   const dir = join("out", "carousels", slug);
   mkdirSync(dir, { recursive: true });
   // The last export goes first, so after a failed one there are no old slides to post by mistake.
@@ -121,7 +126,7 @@ import { creditLine, type Photo, photoProblems } from "./photo-rules";
     rmSync(tmp, { recursive: true, force: true });
     await browser.close({ silent: true }).catch(() => undefined);
   }
-  finish();
+  await finish();
 })().catch((e) => {
   console.error(e.message);
   process.exit(1);

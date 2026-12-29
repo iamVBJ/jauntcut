@@ -112,7 +112,7 @@ bash install.sh</code></pre>
         <li><strong>Create a reel</strong>
 <pre><code>cd ~/jauntcut
 npm run new night-market</code></pre>
-          <p>This makes <code>topics/night-market/</code> with an empty edit file and two folders.</p></li>
+          <p>This makes <code>topics/night-market/</code> with an empty edit file, a file for the caption and two folders. Every step ends by saying the next one, and <code>npm run status</code> says it again whenever you ask.</p></li>
         <li><strong>Add footage and a song</strong>
           <p>Put photos and videos in <code>topics/night-market/raw/</code> and one song in <code>topics/night-market/music/</code>. Straight from your phone is ideal: vertical, at least 1080×1920.</p></li>
         <li><strong>Prepare the media</strong>
@@ -168,6 +168,7 @@ npm run new night-market</code></pre>
           <thead><tr><th>Command</th><th>What it does</th></tr></thead>
           <tbody>
             <tr><td><code>npm run new &lt;name&gt;</code></td><td>Starts a reel. Add <code>story</code> or <code>carousel</code> after the name for the other two</td></tr>
+            <tr><td><code>npm run status</code></td><td>Lists every post, how far it is and what to do next</td></tr>
             <tr><td><code>npm run sort</code></td><td>Sorts everything in <code>inbox/</code> into reels by GPS and time</td></tr>
             <tr><td><code>npm run media &lt;name&gt;</code></td><td>Converts media and analyses the beat</td></tr>
             <tr><td><code>npm run review &lt;name&gt;</code></td><td>Frame strips, blur and shake, activity and burned-in text, to pick moments; the checks need it</td></tr>
@@ -176,6 +177,7 @@ npm run new night-market</code></pre>
             <tr><td><code>npm run render &lt;name&gt;</code></td><td>Checks, renders, and makes the Instagram copy</td></tr>
             <tr><td><code>npm run song -- search "&lt;title&gt;"</code></td><td>Finds a song to cut a guide copy of an Instagram sound</td></tr>
             <tr><td><code>npm run ideas</code></td><td>Gathers topics for stories, trips and tips</td></tr>
+            <tr><td><code>npm run ideas -- start 3 &lt;name&gt;</code></td><td>Starts a post from idea 3 on your list, with its hook, questions and sources filled in</td></tr>
             <tr><td><code>npm run ideas -- about Oman, Japan</code></td><td>Chooses the countries the topics are about; <code>for</code> in place of <code>about</code> chooses who they are for</td></tr>
             <tr><td><code>npm run results &lt;name&gt; &lt;account&gt; views=12.4K</code></td><td>Notes how a post did, so better kinds of idea move up the list. You type the numbers; no account is connected</td></tr>
             <tr><td><code>npm run script &lt;name&gt;</code></td><td>Checks a story's script before it is recorded</td></tr>

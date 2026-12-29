@@ -3,7 +3,7 @@
 // Shares .cache/bundle with frames, carousel, peek, render and gates-test: run it on its own.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
@@ -56,9 +56,12 @@ ${[...MOVING, ...NUMBERS].map((c) => `  (f, t) => <><Dark />${c.draw}</>,`).join
 `;
 
 const said: Record<"frames" | "carousel", { status: number | null; out: string; fails: string[] }> = {} as never;
+// A story with nothing wrong, for the note that its stills passed. It has two lines, so one alone is not all.
+const CLEAN = "zz-drawn-clean", clean = join("topics", CLEAN), note = join("out/stories", CLEAN, "checked.txt"), failedNote = join(outs[0], "checked.txt");
+const noted: Record<"one" | "all", { status: number | null; out: string; there: boolean; began: number; at: number }> = {} as never;
 let mine = false;
 before(() => {
-  for (const d of [topic, ...outs]) assert.ok(!existsSync(d), `${d} already exists: move it away first`);
+  for (const d of [topic, ...outs, clean, join("out/stories", CLEAN)]) assert.ok(!existsSync(d), `${d} already exists: move it away first`);
   mine = true;
   mkdirSync(topic, { recursive: true });
   writeFileSync(join(topic, "pictures.tsx"), PICTURES);
@@ -66,7 +69,17 @@ before(() => {
   writeFileSync(join(topic, "scenes.tsx"), `import React from "react";\nimport { useCurrentFrame } from "remotion";\nimport { MOVING, PICTURES } from "./pictures";\nexport const Scene: React.FC<{ scene: number; lines: { frames: number }[] }> = ({ scene, lines }) => {\n  const f = useCurrentFrame();\n  return <>{PICTURES[scene] ?? MOVING[scene - PICTURES.length](f, f / lines[0].frames)}</>;\n};\n`);
   writeFileSync(join(topic, "carousel.ts"), `export const carousel = ${JSON.stringify({ slug: SLUG, title: "Test", type: "tips", slides: CASES.map((c, i) => ({ kind: i === 0 ? "cover" : i === CASES.length - 1 ? "summary" : "tip", alt: c.words, words: { a: c.words } })), caption: "Test", facts: [] })} as any;\n`);
   writeFileSync(join(topic, "slides.tsx"), `import React from "react";\nimport { PICTURES } from "./pictures";\nexport const Slide: React.FC<{ n: number }> = ({ n }) => <>{PICTURES[n - 1]}</>;\n`);
+  mkdirSync(clean, { recursive: true });
+  writeFileSync(join(clean, "story.ts"), `export const story = ${JSON.stringify({ slug: CLEAN, title: "Test", voice: { id: "none", name: "none" }, map: [0, 0, 1, 1], lines: [{ caption: "Clear on the dark." }, { caption: "And clear again." }], questions: [], sources: [] })} as any;\n`);
+  writeFileSync(join(clean, "scenes.tsx"), `import React from "react";\nexport const Scene: React.FC<{ scene: number }> = ({ scene }) => <div style={{ position: "absolute", inset: 0, background: "#0A1B40" }}><p style={{ position: "absolute", left: 150, top: 700, margin: 0, width: 780, fontFamily: "Helvetica", fontWeight: 700, fontSize: 80, color: "#fff" }}>{["Clear on the dark", "And clear again"][scene]}</p></div>;\n`);
   assert.equal(spawnSync("npx", ["tsx", "scripts/topics.ts"]).status, 0);
+  // Left by an earlier check that passed: it may not outlive one that fails.
+  mkdirSync(outs[0], { recursive: true });
+  writeFileSync(failedNote, "");
+  for (const [name, args] of [["one", ["1"]], ["all", []]] as const) {
+    const began = Date.now(), r = spawnSync("npx", ["tsx", "scripts/frames.ts", CLEAN, ...args], { encoding: "utf8" }), there = existsSync(note);
+    noted[name] = { status: r.status, out: r.stdout + r.stderr, there, began, at: there ? statSync(note).mtimeMs : 0 };
+  }
   for (const [name, args] of [["frames", ["scripts/frames.ts", SLUG]], ["carousel", ["scripts/carousel.ts", SLUG, "look"]]] as const) {
     const r = spawnSync("npx", ["tsx", ...args], { encoding: "utf8" }), out = r.stdout + r.stderr;
     said[name] = { status: r.status, out, fails: out.split("\n").filter((l) => l.startsWith("FAIL")) };
@@ -74,7 +87,7 @@ before(() => {
 });
 after(() => {
   if (!mine) return;
-  for (const d of [topic, ...outs]) rmSync(d, { recursive: true, force: true });
+  for (const d of [topic, ...outs, clean, join("out/stories", CLEAN)]) rmSync(d, { recursive: true, force: true });
   assert.equal(spawnSync("npx", ["tsx", "scripts/topics.ts"]).status, 0);
 });
 
@@ -113,3 +126,15 @@ for (const [i, { words, wrong }] of NUMBERS.entries())
     assert.match(got[0], wrong);
   });
 test("a source for something no line draws is refused", () => assert.ok(said.frames.fails.some((l) => /"Dated to 1066".*no line draws/.test(l)), said.frames.out));
+
+// `npm run status` goes by the note, so it may be there only when every line was drawn and passed.
+test("stills that all pass are noted, one line alone is not, and a failure takes the note away", () => {
+  assert.equal(noted.one.status, 0, noted.one.out);
+  assert.equal(noted.one.there, false);
+  assert.equal(noted.all.status, 0, noted.all.out);
+  assert.equal(noted.all.there, true);
+  assert.ok(noted.all.at >= noted.all.began && noted.all.at < statSync(join("out/stories", CLEAN, "1.png")).mtimeMs, "it is from when the drawing began, so a file changed since is not covered");
+  assert.match(noted.all.out, /^next  npm run script zz-drawn-clean /m); // its two lines are too short a script, so not the voice yet
+  assert.equal(existsSync(failedNote), false);
+  assert.doesNotMatch(said.frames.out, /^next /m);
+});

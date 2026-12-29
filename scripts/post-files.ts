@@ -47,7 +47,14 @@ export const videoFacts = (file: string): VideoFacts => {
 const sha = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 const passFile = (root: string, slug: string) => join(root, "out", "instagram", `${slug}-checked.txt`);
 export const unpass = (root: string, slug: string) => rmSync(passFile(root, slug), { force: true });
+export const hasPassed = (root: string, slug: string) => existsSync(passFile(root, slug)) && readFileSync(passFile(root, slug), "utf8").trim() === sha(readFileSync(join(root, "out", "instagram", `${slug}.mp4`)));
 export const passed = (root: string, slug: string) => writeFileSync(passFile(root, slug), `${sha(readFileSync(join(root, "out", "instagram", `${slug}.mp4`)))}\n`);
+
+// What of a topic a finished file was made from, and which of it changed since: that file is out of date.
+const FROM = { carousel: ["carousel.ts", "slides.tsx", "photos.json", "map.json"], story: ["story.ts", "scenes.tsx", "voice.json", "sound.json", "map.json", "photos.json"], reel: ["reel.ts", "layout.json", "music.json"] };
+export const changedSince = (root: string, slug: string, kind: keyof typeof FROM, made: string): string[] =>
+  [...FROM[kind].map((f) => join("topics", slug, f)), ...(kind === "story" ? [join("public", slug, "voice.mp3")] : [])]
+    .filter((f) => existsSync(join(root, f)) && statSync(join(root, f)).mtimeMs > statSync(join(root, made)).mtimeMs);
 
 const mediaOf = (path: string, type: Media["type"], alt?: string): Media => {
   const data = readFileSync(path);
@@ -65,14 +72,15 @@ export const gather = async (slug: string, root: string, now: Date, byHand = fal
   if (!kind) throw new Error(`topics/${slug} has no carousel.ts, story.ts or reel.ts`);
   if (!has("post.ts") && !byHand) throw new Error(`write topics/${slug}/post.ts first: docs/posting.md shows how`);
   if (!has("post.ts") && kind !== "carousel") throw new Error(`write topics/${slug}/post.ts first, with the caption: docs/posting.md shows how`);
-  const given: HandPost = has("post.ts") ? (await load("post.ts")).post : {};
+  const given: HandPost = has("post.ts") ? ((await load("post.ts")).post ?? {}) : {};
   const missing = byHand ? [] : (["at", "to", "generated"] as const).filter((k) => given[k] === undefined).map((k) => `\`${k}\``);
   if (missing.length) throw new Error(`to send it, topics/${slug}/post.ts also needs ${missing.join(", ")}: docs/posting.md shows how. To post it by hand it is enough: npm run pack ${slug}`);
   const post = byHand ? { at: "", to: [], generated: { instagram: kind === "story", youtube: false }, ...given } : (given as Post);
   const base = { slug, kind, at: post.at, to: post.to, generated: post.generated } as const;
   // Anything changed after the file that is about to go out was made from it.
-  const newer = (made: string, from: string[]) => {
-    for (const f of from) if (existsSync(f) && statSync(f).mtimeMs > statSync(made).mtimeMs) problems.push(`${f.slice(resolve(root).length + 1)} changed after ${made.slice(resolve(root).length + 1)} was made: make it again`);
+  const newer = (path: string) => {
+    const made = path.slice(resolve(root).length + 1);
+    problems.push(...changedSince(root, slug, kind, made).map((f) => `${f} changed after ${made} was made: make it again`));
   };
 
   if (kind === "carousel") {
@@ -84,7 +92,7 @@ export const gather = async (slug: string, root: string, now: Date, byHand = fal
     const files = Array.from({ length: count }, (_, i) => at(`${i + 1}.jpg`));
     for (const f of files) if (!existsSync(f)) throw new Error(`${f} is missing`);
     files.forEach((f, i) => problems.push(...jpegProblems(readFileSync(f)).map((p) => `slide ${i + 1}: ${p}`)));
-    newer(files[0], ["carousel.ts", "slides.tsx", "photos.json", "map.json"].map((f) => join(topic, f)));
+    newer(files[0]);
     const caption = readFileSync(at("caption.txt"), "utf8").replace(/\n$/, "");
     if (caption !== c.caption && !caption.startsWith(`${c.caption}\n\nPhotos:\n`)) problems.push("caption.txt is not the caption in carousel.ts with its photo credits");
     if (post.caption !== undefined) problems.push("a carousel's caption belongs in carousel.ts, not in post.ts");
@@ -99,7 +107,7 @@ export const gather = async (slug: string, root: string, now: Date, byHand = fal
   if (kind === "story") {
     const { story } = (await load("story.ts")) as { story: Story };
     const voice = resolve(root, "public", slug, "voice.mp3");
-    newer(file, [...["story.ts", "scenes.tsx", "voice.json", "sound.json", "map.json", "photos.json"].map((f) => join(topic, f)), voice]);
+    newer(file);
     for (const b of story.sound ? borrowed(story.sound) : [])
       if (![b.title, b.by, b.licence, b.url].every((w) => caption.includes(w))) problems.push(`the caption has to credit "${b.title}" by ${b.by}, ${b.licence}, ${b.url}`);
     const photos = has("photos.json") ? (JSON.parse(readFileSync(join(topic, "photos.json"), "utf8")) as Record<string, Photo>) : {};
@@ -114,17 +122,16 @@ export const gather = async (slug: string, root: string, now: Date, byHand = fal
     else if (dayOf(statSync(voice).mtime) < since) problems.push(`the voice was recorded on ${dayOf(statSync(voice).mtime)}, before the paid plan started on ${since}: npm run voice ${slug} again`);
   } else {
     const { reel } = (await load("reel.ts")) as { reel: { music?: { mode?: string } } };
-    const from = ["reel.ts", "layout.json", "music.json"].map((f) => join(topic, f));
     if (reel.music?.mode === "instagram") {
       const card = resolve(root, "out", "instagram", `${slug}-audio.txt`);
       if (!byHand) problems.push(`this reel's song is added in Instagram, so it has to be posted by hand there: npm run pack ${slug}`);
       else if (!existsSync(card)) problems.push(`out/instagram/${slug}-audio.txt is missing, which says how to line up the song: npm run render ${slug}`);
       else {
         song = readFileSync(card, "utf8");
-        newer(card, from);
+        newer(card);
       }
     }
-    newer(file, from);
+    newer(file);
   }
   const film = mediaOf(file, "video/mp4"), pass = passFile(root, slug);
   if (!existsSync(pass)) problems.push(`the video has not passed its last check. See what it says: ${kind === "story" ? `npx tsx scripts/story-qa.ts ${slug}` : `npm run qa ${slug}`}. If something is wrong, make it again: npm run render ${slug}`);

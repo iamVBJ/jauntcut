@@ -10,6 +10,7 @@
   "scripts": {
     "studio": "tsx scripts/topics.ts && remotion studio",
     "new": "tsx scripts/new-topic.ts",
+    "status": "tsx scripts/status.ts",
     "media": "bash scripts/prepare.sh",
     "check": "tsx scripts/topics.ts && tsx scripts/check.ts",
     "render": "bash scripts/render.sh",
@@ -47,7 +48,7 @@
     "accounts": "node --env-file-if-exists=.env --import tsx scripts/accounts.ts",
     "posting-test": "tsx --test scripts/post_test.ts scripts/youtube_test.ts scripts/poster_test.ts scripts/accounts_test.ts scripts/post_command_test.ts scripts/pack_test.ts",
     "poster-live-test": "tsx --test scripts/poster_live_test.ts",
-    "topic-test": "tsx --test scripts/topic_test.ts",
+    "topic-test": "tsx --test scripts/topic_test.ts scripts/status_test.ts",
     "drawn-test": "tsx --test scripts/drawn_test.ts",
     "mcp": "tsx scripts/mcp.ts",
     "mcp-test": "tsx --test scripts/mcp_test.ts",

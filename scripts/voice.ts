@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url";
 import type { Story } from "../src/story/schema";
 import { type Alignment, lineTimes, matchSound, spokenText } from "../src/story/timing";
 import { pausesIn } from "./audio";
+import { sayNext } from "./next-step";
 import { checkScript } from "./script-rules";
 import { writeChanged } from "./topic-files";
 
@@ -34,7 +35,8 @@ const save = (story: Story, mp3: string, json: string, heard: Alignment) => {
     const old = JSON.parse(readFileSync(json, "utf8"));
     if (old.text === text && old.voice === story.voice.id && old.model === MODEL) {
       console.log("voice: words unchanged, nothing recorded or charged; timing matched to the sound again");
-      return save(story, mp3, json, old.heard ?? old.alignment);
+      save(story, mp3, json, old.heard ?? old.alignment);
+      return sayNext(slug);
     }
   }
   const { problems } = checkScript(story);
@@ -53,6 +55,7 @@ const save = (story: Story, mp3: string, json: string, heard: Alignment) => {
   writeFileSync(mp3, Buffer.from(audio_base64, "base64"));
   console.log(`voice: ${res.headers.get("character-cost")} credits`);
   save(story, mp3, json, alignment);
+  await sayNext(slug);
 })().catch((e) => {
   console.error(e.message);
   process.exit(1);

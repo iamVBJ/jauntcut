@@ -21,7 +21,7 @@ Try it by asking: *list my Jauntcut topics*.
 
 | | Tools |
 | --- | --- |
-| Read | `list_topics`, `read_guide`, `read_topic_file` |
+| Read | `list_topics`, `post_status` (how far each post is and what comes next), `read_guide`, `read_topic_file` |
 | Write | `write_topic_file`, `edit_topic_file`, `new_topic` |
 | Check and look | `check`, `check_types`, `look` |
 | Gather | `find_ideas`, `find_photos`, `take_photo`, `make_map`, `prepare_reel`, `look_at_clip`, `mix_sound` |

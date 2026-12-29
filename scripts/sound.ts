@@ -15,6 +15,7 @@ import { cueTime } from "../src/story/timing";
 import { pausesIn, readStereo, writeSound } from "./audio";
 import { effect, place } from "./effects";
 import { balance, bed, RATE, spokenSpans, type Stereo } from "./mix-rules";
+import { sayNext } from "./next-step";
 import { readVoice } from "./voice-file";
 
 (async () => {
@@ -68,6 +69,7 @@ import { readVoice } from "./voice-file";
   writeFileSync(made, JSON.stringify({ sound, lines: voice.lines }) + "\n");
   for (const c of borrowed(sound)) console.log(`credit: "${c.title}" by ${c.by}, ${c.licence}, ${c.url}`);
   await import("./topics"); // the story now has a mix
+  await sayNext(slug);
 })().catch((e) => {
   console.error(e.message);
   process.exit(1);

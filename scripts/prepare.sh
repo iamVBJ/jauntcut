@@ -180,10 +180,11 @@ if [ "${1:-}" = "all" ]; then
     why=""; [ -d "topics/$s/raw" ] || why=$(footless "$s")
     if [ -n "$why" ]; then echo "$why"; continue; fi
     if [ ! -d "topics/$s/raw" ]; then echo "FAIL $s: there is no topics/$s/raw to prepare"; failed=1; continue; fi
-    bash scripts/prepare.sh "$s" || { echo "FAIL $s: not prepared, or only in part"; failed=1; }
+    PART_OF_RUN=1 bash scripts/prepare.sh "$s" || { echo "FAIL $s: not prepared, or only in part"; failed=1; }
   done
 else
   prepare "${1:?usage: npm run media <slug>|all}"
 fi
 npx tsx scripts/topics.ts
+if [ $failed = 0 ] && [ "$1" != "all" ] && [ -z "${PART_OF_RUN:-}" ]; then npx tsx scripts/status.ts "$1" || true; fi   # what comes next
 exit $failed

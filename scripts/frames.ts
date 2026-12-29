@@ -10,9 +10,10 @@
 // half a second in between. That is measured every half second.
 // A number that is only drawn, not said, needs a source that `shows` it, in story.ts.
 // Writes out/stories/<slug>/<n>.png at full size, or strip-<n>.jpg, and
-// credits.txt with the credit of every photo, to go under the post.
+// credits.txt with the credit of every photo, to go under the post. When every line was drawn and nothing
+// failed it leaves checked.txt, which `npm run status` goes by; anything that fails takes it away.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openBrowser, renderFrames, renderStill, selectComposition } from "@remotion/renderer";
@@ -26,14 +27,16 @@ import { stories } from "../src/topics.generated";
 import { makeBundle, STORY_GL } from "./bundle";
 import { hardIn, momentsIn, overTime, partsOf } from "./legible";
 import { drawMoments } from "./moments";
+import { sayNext } from "./next-step";
 import { onlyDrawn, shownWrong } from "./script-rules";
+import { missingToDraw } from "./topic-files";
 
 (async () => {
-  const [slug, ...rest] = process.argv.slice(2);
+  const [slug, ...rest] = process.argv.slice(2), began = new Date();
   const strip = rest[0] === "strip";
   const only = strip ? rest.slice(1) : rest;
   const t = stories.find((s) => s.story.slug === slug);
-  if (!t) throw new Error(`no story ${slug}: it needs story.ts and scenes.tsx, and map.json if the scenes draw a map`);
+  if (!t) throw new Error(slug ? (missingToDraw(slug, "story") ?? `topics/${slug}/story.ts says another slug`) : "usage: npm run frames <slug> [lines | first 6 | strip]");
   if (!t.story.lines.length) throw new Error(`${slug} has no lines yet: write them in topics/${slug}/story.ts, then: npm run script ${slug}`);
   const { lines: times, estimated } = voiceOf(t);
   const starts = lineStarts(times), all = starts.map((_, i) => i + 1);
@@ -148,6 +151,15 @@ import { onlyDrawn, shownWrong } from "./script-rules";
   if (brief.length) console.log(`\nFor a moment: ${brief.length}, hard to read at a single half second. Look whether it matters\n${brief.map((s) => `  ${s}`).join("\n")}`);
   if (skipped.size) console.log(`\nNot measured: ${skipped.size}\n${[...skipped].map((s) => `  ${s}`).join("\n")}`);
   for (const f of failed) console.error(`FAIL ${f}`);
+  const note = join(dir, "checked.txt");
+  if (failed.length) rmSync(note, { force: true });
+  else {
+    if (drawn.size === starts.length) {
+      writeFileSync(note, `every line was drawn and passed, begun ${began.toISOString()}\n`);
+      utimesSync(note, began, began); // a file changed while it was drawing is newer, so it is not covered
+    }
+    await sayNext(slug);
+  }
   process.exit(failed.length ? 1 : 0); // a stopped drawing may leave something open that would wait for ever
 })().catch((e) => {
   console.error(e.message);

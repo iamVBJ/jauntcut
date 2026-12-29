@@ -1,0 +1,70 @@
+// Makes topics/<name>/ with the files a post starts from, for `npm run new` and `npm run ideas -- start`.
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Idea } from "./idea-rules";
+import { type Kind, MAIN, SLUG } from "./mcp-files";
+
+const NEXT: Record<Kind, (s: string) => string> = {
+  reel: (s) => `Put photos and videos in topics/${s}/raw and one song in topics/${s}/music, then: npm run media ${s}`,
+  story: (s) => `Write the script in topics/${s}/story.ts, then: npm run script ${s}`,
+  carousel: (s) => `Write the words in topics/${s}/carousel.ts, then: npm run carousel ${s} check`,
+};
+
+const text = (s: string) => JSON.stringify(s);
+const note = (s: string) => `// ${s.replace(/\s+/g, " ").trim()}`; // one line, whatever is in it
+// Puts words from an idea in their place in a starter file. A place that is gone is a mistake here, not a gap to pass over.
+const put = (body: string, places: [at: string, becomes: string][]) => places.reduce((b, [at, becomes]) => {
+  if (b.split(at).length !== 2) throw new Error(`the starter file has no single "${at.trim()}"`);
+  return b.replace(at, () => becomes);
+}, body);
+
+// What an idea already says, in the starter file. What it does not say stays empty, for the check to ask for.
+const filled = (kind: Kind, body: string, idea: Idea, list: string) => {
+  const { official } = idea, day = idea.now.date;
+  const about = [
+    `From the idea list of ${list}. Why now: ${idea.now.why}${day ? `, ${day}` : ""}`, `Place: ${idea.place}`,
+    "gives" in idea ? `What it gives the viewer: ${idea.gives}` : `The turn at the end: ${idea.turn}`,
+    ...(idea.passport ? [`Its visa rule is for this passport: ${idea.passport}`] : []),
+    ...(kind === "story" ? [] : idea.questions.map((q) => `A viewer will ask: ${q}`)),
+    ...(kind === "reel" ? idea.sources.map((s) => `Source: ${s.claim} ${s.url}`) : []),
+  ];
+  const head: [string, string] = ["export const ", `${about.map(note).join("\n")}\nexport const `];
+  if (kind === "reel") return put(body, [head, ['hook: "Your opening line"', `hook: ${text(idea.hook)}`], ['place: "Place · City"', `place: ${text(idea.place)}`]]);
+  const title: [string, string] = ['title: "",', `title: ${text(idea.title)},`], rows = (all: string[]) => all.map((l) => `    ${l}\n`).join("");
+  if (kind === "story") {
+    const pages = [...idea.sources, ...(official && !idea.sources.some((s) => s.url === official.url) ? [{ claim: `the official page, read ${official.checked}`, url: official.url }] : [])];
+    return put(body, [head, title,
+      ["  lines: [\n", `  lines: [\n${rows([`{ caption: ${text(idea.hook)} },`])}`],
+      ["  questions: [\n", `  questions: [\n${rows(idea.questions.map((q) => `{ ask: ${text(q)}, answer: "" },`))}`],
+      ["  sources: [\n", `  sources: [\n${rows(pages.map((s) => `{ claim: ${text(s.claim)}, url: ${text(s.url)}, backs: [] },`))}`]]);
+  }
+  // The day a page was read is only known for the official one, so the check asks for the others.
+  const facts = [...idea.sources, ...(official && !idea.sources.some((s) => s.url === official.url) ? [{ claim: "the official page", url: official.url }] : [])]
+    .flatMap((s) => [note(s.claim), `{ backs: [], url: ${text(s.url)}, checked: "${s.url === official?.url ? official.checked : ""}" },`]);
+  return put(body, [head, title,
+    ['type: "itinerary", // or "tips", which needs at least 3 tip slides', idea.kind === "trip" ? 'type: "itinerary", // or "tips", which needs at least 3 tip slides' : 'type: "tips", // at least 3 tip slides; or "itinerary"'],
+    ["  slides: [\n", `  slides: [\n${rows([`{ kind: "cover", alt: "", words: { title: ${text(idea.hook)} } },`])}`],
+    ["  facts: [\n", `  facts: [\n${rows(facts)}`]]);
+};
+
+// Returns what to say once it is there.
+export const startTopic = async (slug: string, kind: string, from?: { idea: Idea; list: string }): Promise<string> => {
+  if (!SLUG.test(slug)) throw new Error(`"${slug}" can't be a name: small letters, numbers and dashes`);
+  if (!Object.hasOwn(MAIN, kind)) throw new Error(`"${kind}" is not a kind: reel, story or carousel`);
+  const k = kind as Kind, dir = join("topics", slug), file = MAIN[k], post = join(dir, "post.ts");
+  if (existsSync(join("posted", slug))) throw new Error(`${slug} was filed away. Pick another name, or bring it back: npm run post-topic ${slug} back`);
+  const main = Object.values(MAIN).find((f) => existsSync(join(dir, f)));
+  if (main) throw new Error(`${dir} is already there, with a ${main}`);
+  const starter = (f: string) => readFileSync(join("topics", "_template", f), "utf8").replace("__SLUG__", slug);
+  const body = from ? filled(k, starter(file), from.idea, from.list) : starter(file);
+  const day = from?.idea.now.date;
+  const words = day ? put(starter("post.ts"), [["export const ", `${note(`Planned for ${day}: ${from.idea.now.why}`)}\nexport const `]]) : starter("post.ts");
+  mkdirSync(dir, { recursive: true });
+  if (k === "reel") for (const d of ["raw", "music"]) mkdirSync(join(dir, d), { recursive: true });
+  writeFileSync(join(dir, file), body);
+  if (k !== "carousel" && !existsSync(post)) writeFileSync(post, words); // a carousel's caption is in carousel.ts
+  await import("./topics");
+  const footage = k === "reel" ? readdirSync(join(dir, "raw")).filter((f) => !f.startsWith(".")).length : 0;
+  const next = footage ? `Put one song in ${dir}/music, then: npm run media ${slug}` : NEXT[k](slug);
+  return `\nStarted a ${kind}: ${dir}/${file}${footage ? `, for the ${footage} file${footage > 1 ? "s" : ""} in ${dir}/raw` : ""}${k === "carousel" ? "" : `, and post.ts for its caption`}\n${next}\nWhat comes next at any time: npm run status ${slug}`;
+};

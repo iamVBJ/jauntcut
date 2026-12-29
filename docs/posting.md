@@ -18,7 +18,8 @@ of this guide.
 | `add-the-song.txt` | only for a reel whose song is added in Instagram: how to line it up |
 
 A carousel needs nothing more. A reel or story takes its caption from `topics/<slug>/post.ts`, where
-the time and accounts can be left out:
+the time and accounts can be left out. `npm run new` makes that file with an empty caption, so you can write it
+whenever it comes to you:
 
 ```ts
 import type { HandPost } from "../../scripts/post-rules";

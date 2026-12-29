@@ -22,6 +22,10 @@ Both are drawn by the same engine (Remotion) and leave through the same export s
 It also makes **carousels**: posts of still slides, for itineraries and tips. Those have their own
 guide, [carousels.md](carousels.md).
 
+**Where was I?** `npm run status` lists every post with how far it is and the one thing to do next, for all three
+kinds. It works that out from the files, so it can't fall behind, and it calls a check passed only if it
+runs it itself or its pass was noted. Most commands below end by saying the same next step.
+
 ## Making a story
 
 ```
@@ -34,8 +38,8 @@ ideas -> you pick -> script -> script check -> you approve -> map -> scenes -> s
 | 1. Find | `npm run ideas` | `ideas/<date>/found.json`: raw candidates for stories, places in season, offbeat places, trips and tips |
 | | `npm run ideas -- for <countries>`, `npm run ideas -- about <countries>` | `ideas/choice.json`: who ideas are for, and the countries they are about. Until you choose: for India, about anywhere |
 | 2. Shortlist | write `ideas/<date>/shortlist.json`, then `npm run ideas -- check` | 8 to 10 ideas, at least one of each kind, scored and ranked |
-| 3. Pick | set `decision` to `picked`, `later` or `no`, and `topic` to the post's name once it has one | the same idea is not offered twice, and its results are known by kind |
-| 4. Script | `npm run new <slug> story`, write `topics/<slug>/story.ts`, then `npm run script <slug>` | the script by scene, each viewer question beside its answer, and anything missing |
+| 3. Pick | `npm run ideas -- start <number> <slug>`; for the others set `decision` to `later` or `no` | the post, with the idea's hook, questions and sources in its file. The same idea is not offered twice, and its results are known by kind |
+| 4. Script | write `topics/<slug>/story.ts`, then `npm run script <slug>` | the script by scene, each viewer question beside its answer, and anything missing. Without an idea from the list, start with `npm run new <slug> story` |
 | 5. Map | `npm run map <slug>` | `topics/<slug>/map.json`: the coastline this story needs |
 | 6. Photos | `npm run photos <slug> find "words"`, then `take <id> <name>` | real photos and old pictures with their licences, if the story wants them: [below](#real-photos-and-old-pictures) |
 | 7. Scenes | write `topics/<slug>/scenes.tsx` | one scene for each line, or for several lines that share it |
@@ -45,7 +49,7 @@ ideas -> you pick -> script -> script check -> you approve -> map -> scenes -> s
 | 10. Sound | add `sound` to `story.ts`, then `npm run sound <slug>` | the sounds of the place, effects and any music mixed under the voice, and `out/stories/<slug>/sound.m4a` to listen to |
 | 11. Watch | `npm run studio` | live preview with sound, no file made |
 | 12. Render | `npm run render <slug>` | master, upload copy and the final checks |
-| 13. Post | by hand: `npm run pack <slug>`. Or write `post.ts`, `npm run post <slug>`, approve, then `send <code>` | it goes out at its time: [posting.md](posting.md) |
+| 13. Post | write the caption in `topics/<slug>/post.ts`. By hand: `npm run pack <slug>`. Or add its time and accounts, `npm run post <slug>`, approve, then `send <code>` | it goes out at its time: [posting.md](posting.md) |
 | 14. File away | `npm run post-topic <slug>` | everything moved to `posted/<slug>/`: [below](#filing-away) |
 | 15. Learn | a week later, `npm run results <slug> <account> views=12.4K` | how it did against your usual post, and a better ranking next time: [below](#learning-from-results) |
 
@@ -229,7 +233,7 @@ inbox -> sort -> media -> review -> write reel.ts -> studio -> render -> post
 | 4. Edit | write `topics/<slug>/reel.ts` | the cut: clips, lengths in beats, transitions, title |
 | 5. Watch | `npm run studio`, `npm run peek <slug> 7.5` | live preview, or a few frames |
 | 6. Render | `npm run render <slug>` | the finished files, if every check passes |
-| 7. Post | by hand: `npm run pack <slug>`. Or `npm run post <slug>`, approve, then `send <code>`: [posting.md](posting.md) | it goes out at its time |
+| 7. Post | write the caption in `topics/<slug>/post.ts`. By hand: `npm run pack <slug>`. Or `npm run post <slug>`, approve, then `send <code>`: [posting.md](posting.md) | it goes out at its time |
 | 8. File away | `npm run post-topic <slug>` | everything moved to `posted/<slug>/`: [below](#filing-away) |
 
 `npm run render` does this, and stops at the first failure:
@@ -272,7 +276,8 @@ that was sorted in before a rename.
 | Part | Where | Job |
 | --- | --- | --- |
 | Entry point | `src/Root.tsx` | lists every story and reel for the studio and the renderer |
-| Start, rename and file away | `scripts/new-topic.ts`, `rename-topic.ts`, `post-topic.ts`; `topic-files.ts` knows what belongs to a topic | makes a new topic, gives one another name, and moves a finished one out of the way and back |
+| Where a post stands | `scripts/status.ts`, `next-step.ts` | works out from the files how far each post is and what comes next |
+| Start, rename and file away | `scripts/new-topic.ts`, `start-topic.ts`, `rename-topic.ts`, `post-topic.ts`; `topic-files.ts` knows what belongs to a topic | makes a new topic, gives one another name, and moves a finished one out of the way and back |
 | Which reels | `scripts/reels.ts` | finds the reels a command is to work on, and says why one can't be used |
 | Topic list | `scripts/topics.ts` | scans `topics/` and writes `src/topics.generated.ts` |
 | Footage engine | `src/Reel.tsx`, `src/Media.tsx` | titles, transitions, camera moves, colour |

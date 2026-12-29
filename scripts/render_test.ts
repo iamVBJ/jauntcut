@@ -53,3 +53,16 @@ for (const [kind, main, check] of [["narrated video", "story.ts", "scripts/frame
     assert.equal(videoIn(asked(main, check)), "");
   });
 }
+
+test("a finished video ends with what comes next for that post", () => {
+  const root = mkdtempSync(join(tmpdir(), "render-")), log = join(root, "asked.txt");
+  roots.push(root);
+  for (const d of ["bin", "scripts", "topics/tide"]) mkdirSync(join(root, d), { recursive: true });
+  writeFileSync(join(root, "topics/tide/story.ts"), "");
+  for (const f of ["npx", "python3"]) writeFileSync(join(root, "bin", f), `#!/bin/sh\necho "$@" >> "${log}"\n`, { mode: 0o755 });
+  for (const f of ["strip-meta.sh", "export-ig.sh"]) writeFileSync(join(root, "scripts", f), "exit 0\n");
+  cpSync("scripts/render.sh", join(root, "scripts/render.sh"));
+  const { status } = spawnSync("bash", ["scripts/render.sh", "tide"], { cwd: root, encoding: "utf8", env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}` } });
+  assert.equal(status, 0);
+  assert.equal(readFileSync(log, "utf8").trim().split("\n").at(-1), "tsx scripts/status.ts tide");
+});
