@@ -26,13 +26,15 @@ Try it by asking: *list my Jauntcut topics*.
 | Check and look | `check`, `check_types`, `look` |
 | Gather | `find_ideas`, `find_photos`, `take_photo`, `make_map`, `prepare_reel`, `look_at_clip`, `mix_sound` |
 | **Asks you first** | `record_voice`, `render_video` |
-| Finish | `export_carousel`, `prepare_post`, `list_posts` |
+| Finish | `export_carousel`, `pack_post`, `prepare_post`, `list_posts` |
 | Long commands | `job`, `stop_job` |
 
 ## What it can't do
 
-- **Send, change or cancel a post, or touch your accounts.** `prepare_post` checks the post and makes
-  the page to look at. You send it yourself, in Terminal: [posting.md](posting.md).
+- **Send, change or cancel a post, or touch your accounts.** `pack_post` puts all you need to post by
+  hand in one folder, with no account ([what is in it](posting.md#by-hand)). If you have connected accounts,
+  `prepare_post` checks the post and makes the page to look at. You send it yourself, in Terminal:
+  [posting.md](posting.md).
 - **Spend voice credits or render without your yes.** The question comes from the app, not from
   words in the chat, and says how many credits. A yes counts for the files as they were when you were asked.
   If the app can't ask, nothing starts, and you get the command to run yourself.

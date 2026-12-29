@@ -5,7 +5,8 @@ of this guide.
 
 ## By hand
 
-`npm run pack <slug>` puts all a post needs into `out/packs/<slug>/`:
+`npm run pack <slug>`, or asking an [assistant app](mcp.md) to pack it, puts all a post needs into
+`out/packs/<slug>/`:
 
 | File | What it is |
 | --- | --- |

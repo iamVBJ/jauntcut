@@ -36,6 +36,12 @@ if (name === "photos" && rest[1] === "found") {
   writeFileSync(".cache/photos/coast.json", JSON.stringify({ 'Commons, "found"': [photo(7)], 'Commons, "earlier"': [photo(8)] }));
   console.log('Commons, "found": 1 usable');
 }
+if (name === "pack") {
+  if (slug === "unfit") { console.log("note  already sent to main"); console.error("FAIL  Instagram: 9 hashtags, the app takes 5"); process.exit(1); }
+  mkdirSync("out/packs/" + slug, { recursive: true });
+  for (const f of ["steps.html", "caption.txt", "slide-01.jpg"]) writeFileSync("out/packs/" + slug + "/" + f, f);
+  console.log("out/packs/" + slug);
+}
 if (name === "render" && slug === "long") {
   const helper = spawn("sleep", ["60"], { detached: true, stdio: "ignore" });
   writeFileSync("helper.pid", String(helper.pid));
@@ -44,7 +50,7 @@ if (name === "render" && slug === "long") {
 }
 if (name === "render" && slug === "slow") setTimeout(() => console.log("rendered"), 2500);
 `;
-const COMMANDS = ["new", "media", "review", "check", "peek", "script", "voice", "map", "frames", "sound", "carousel", "photos", "ideas", "render", "post", "posts", "accounts", "typecheck"];
+const COMMANDS = ["new", "media", "review", "check", "peek", "script", "voice", "map", "frames", "sound", "carousel", "photos", "ideas", "render", "post", "posts", "pack", "accounts", "typecheck"];
 
 const open: Client[] = [], roots: string[] = [];
 after(async () => {
@@ -269,6 +275,40 @@ test("any kind of post can be started, and the kind has to be said", async () =>
   assert.deepEqual(s.calls(), [["new", "new-reel", "reel"], ["new", "new-story", "story"], ["new", "new-carousel", "carousel"]]);
   assert.ok((await s.call("new_topic", { slug: "unsaid" })).failed);
   assert.equal(s.calls().length, 3);
+});
+
+test("a post is packed for posting by hand, and the person is told where it is", async () => {
+  const s = await setup();
+  const r = await s.call("pack_post", { slug: "coast", what: "send" });
+  assert.ok(!r.failed, r.said);
+  assert.deepEqual(s.calls(), [["pack", "coast"]]);
+  // The whole path: the app and its assistant don't know which folder Jauntcut is in.
+  assert.ok(r.said.includes(join(s.root, "out/packs/coast/steps.html")), r.said);
+  for (const f of ["caption.txt", "slide-01.jpg"]) assert.ok(r.said.includes(f), r.said);
+  assert.match(r.said, /Nothing has been sent/);
+  assert.match((await s.call("list_topics")).said, /out\/packs\/coast\/steps\.html \(20/);
+});
+
+test("a pack that is gone by the time it is asked about is said to be gone", async () => {
+  const s = await setup();
+  await s.call("pack_post", { slug: "coast" });
+  rmSync(join(s.root, "out/packs/coast"), { recursive: true });
+  const r = await s.call("job", { id: 1 });
+  assert.match(r.said, /Job 1 went well/);
+  assert.match(r.said, /not there any more/);
+  assert.doesNotMatch(r.said, /ENOENT|steps\.html/);
+});
+
+test("a post that can't be packed says why, and names no folder to open", async () => {
+  const s = await setup();
+  s.topic("unfit", { "carousel.ts": "" });
+  const r = await s.call("pack_post", { slug: "unfit" });
+  assert.ok(r.failed);
+  assert.match(r.said, /9 hashtags/);
+  assert.match(r.said, /already sent to main/);
+  assert.doesNotMatch(r.said, /steps\.html/);
+  for (const slug of ["coast send", "coast;touch gone", "--help", "../coast", ""]) assert.ok((await s.call("pack_post", { slug })).failed, slug);
+  assert.deepEqual(s.calls(), [["pack", "unfit"]]);
 });
 
 test("an export keeps the one before it", async () => {

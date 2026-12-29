@@ -76,7 +76,7 @@ export class Files {
         slug: name,
         kinds: this.kinds(name),
         files: readdirSync(this.at("topics", name)).filter((f) => !f.startsWith(".")).sort(),
-        made: [`out/${name}.mp4`, `out/instagram/${name}.mp4`, `out/carousels/${name}/look.jpg`, `out/carousels/${name}/1.jpg`, `out/posts/${name}/look.html`].flatMap(made),
+        made: [`out/${name}.mp4`, `out/instagram/${name}.mp4`, `out/carousels/${name}/look.jpg`, `out/carousels/${name}/1.jpg`, `out/packs/${name}/steps.html`, `out/posts/${name}/look.html`].flatMap(made),
       }));
   }
 }
