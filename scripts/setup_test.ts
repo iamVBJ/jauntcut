@@ -2,7 +2,7 @@
 // when it is not. The installer finds stand-ins for the tools it would download with.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
@@ -62,16 +62,21 @@ test("a folder named after a topic that was filed away stays in the inbox, and s
 
 // ---- installing ----
 const good = "#!/bin/sh\nexit 0\n";
-const install = (bin: Record<string, string>) => {
+const node = (version: string) => `#!/bin/sh\necho v${version}\n`;
+// `managed`: a Node from nvm, whose folder goes before the others. `more`: options of the installer.
+const install = (bin: Record<string, string>, { managed, more = ["--yes"] }: { managed?: string; more?: string[] } = {}) => {
   const root = folder({
-    "bin/xcode-select": good, "bin/swiftc": "#!/bin/sh\necho Swift 6\n", "bin/brew": "#!/bin/sh\necho Homebrew 4\n", "bin/node": '#!/bin/sh\n[ "$1" = -p ] && echo 24 || echo v24.0.0\n',
+    "bin/xcode-select": good, "bin/swiftc": "#!/bin/sh\necho Swift 6\n", "bin/brew": "#!/bin/sh\necho Homebrew 4\n", "bin/node": node("24.0.0"),
     "bin/ffmpeg": "#!/bin/sh\necho ffmpeg version 8\n", "bin/ffprobe": good, "bin/python3": good, "bin/npm": good,
     "bin/git": '#!/bin/sh\ncase "$*" in *get-url*) echo https://example.test/jauntcut.git;; *rev-parse*) echo abc1234;; esac\nexit 0\n',
     "app/.git/HEAD": "", "app/places.example.json": "[]", "app/scripts/saliency.swift": "",
     ...Object.fromEntries(Object.entries(bin).map(([k, v]) => [`bin/${k}`, v])),
+    ...(managed ? { ".nvm/bin/node": node(managed) } : {}),
   });
-  const r = spawnSync("bash", [resolve("install.sh"), "--dir", join(root, "app"), "--no-depth", "--yes"], { encoding: "utf8", env: { ...process.env, HOME: root, PATH: `${join(root, "bin")}:${process.env.PATH}` } });
-  return { code: r.status, said: r.stdout + r.stderr, root };
+  if (managed) chmodSync(join(root, ".nvm/bin/node"), 0o755);
+  const before = managed ? `${join(root, ".nvm/bin")}:` : "", log = join(root, "brew.log");
+  const r = spawnSync("bash", [resolve("install.sh"), "--dir", join(root, "app"), "--no-depth", ...more], { encoding: "utf8", env: { ...process.env, HOME: root, PATH: `${before}${join(root, "bin")}:${process.env.PATH}` } });
+  return { code: r.status, said: r.stdout + r.stderr, root, brewed: existsSync(log) ? readFileSync(log, "utf8").trim() : "" };
 };
 test("an install whose checks all pass says it is ready", () => {
   const r = install({});
@@ -97,4 +102,60 @@ test("an update that could not be fetched is not passed over", () => {
   assert.match(r.said, /could not resolve host/);
   assert.match(r.said, /not updated/);
   assert.match(r.said, /is ready/);
+});
+
+// Notes what it was asked to install. The first puts a new Node in place, the second changes nothing.
+const brew = (then: string) => `#!/bin/sh\n[ "$1" = install ] || { echo Homebrew 4; exit 0; }\necho "$*" >> "$(dirname "$0")/../brew.log"\n${then}\n`;
+const brings = brew(`printf '#!/bin/sh\\necho v26.15.1\\n' > "$(dirname "$0")/node"`), bringsNothing = brew(":");
+test("a Node too old for some commands is replaced, and one that is new enough is left alone", () => {
+  for (const old of ["18.18.0", "20.11.0", "21.6.2", "22.8.0"]) {
+    const r = install({ node: node(old), brew: brings });
+    assert.equal(r.brewed, "install node", `${old}: ${r.said}`);
+    assert.match(r.said, new RegExp(`Node v${old.replaceAll(".", "\\.")} is too old.*22\\.9`));
+    assert.match(r.said, /is ready/);
+  }
+  for (const fine of ["22.9.0", "22.21.1", "23.0.0", "24.0.0", "26.15.1"]) {
+    const r = install({ node: node(fine), brew: brings });
+    assert.equal(r.brewed, "", `${fine}: ${r.said}`);
+    assert.match(r.said, /is ready/);
+  }
+});
+test("a Node that is still too old after installing one stops the install, and says which it is", () => {
+  const r = install({ node: node("20.11.0"), brew: bringsNothing });
+  assert.equal(r.code, 1, r.said);
+  assert.match(r.said, /still v20\.11\.0.*bin\/node/);
+  assert.doesNotMatch(r.said, /is ready/);
+});
+test("a Node that is there but does not start is not called old", () => {
+  const broken = "#!/bin/sh\necho 'dyld: Library not loaded' >&2\nexit 134\n";
+  const r = install({ node: broken, brew: bringsNothing });
+  assert.equal(r.code, 1, r.said);
+  assert.match(r.said, /Node does not start \(.*bin\/node\)/);
+  assert.doesNotMatch(r.said, /too old|not found/);
+  assert.match(install({ node: broken, brew: brings }).said, /is ready/);
+});
+test("an old Node from a version manager is not covered up with another one, and the way to update it is given", () => {
+  const r = install({ brew: brings }, { managed: "20.11.0" });
+  assert.equal(r.code, 1, r.said);
+  assert.equal(r.brewed, "");
+  assert.match(r.said, /nvm install/);
+  assert.doesNotMatch(r.said, /is ready/);
+  assert.match(install({ brew: brings }, { managed: "24.21.0" }).said, /is ready/);
+});
+test("only checking says an old Node is too old, and changes nothing", () => {
+  for (const o of [{}, { managed: "21.6.2" }]) {
+    const r = install({ node: node("21.6.2"), brew: brings }, { ...o, more: ["--check"] });
+    assert.match(r.said, /Node v21\.6\.2 is too old.*22\.9/);
+    assert.doesNotMatch(r.said, /everything is in place/);
+    assert.equal(r.brewed, "");
+  }
+});
+test("the installer, npm and the guides ask for the same Node", () => {
+  const { engines } = JSON.parse(readFileSync("package.json", "utf8")) as { engines?: { node: string } };
+  assert.equal(/^NODE_MIN=(\S+)$/m.exec(readFileSync("install.sh", "utf8"))?.[1], "22.9");
+  assert.equal(engines?.node, ">=22.9");
+  for (const f of ["README.md", "site/start.html"]) {
+    const said = [...readFileSync(f, "utf8").matchAll(/\bNode (\d[\d.]*\d) or newer/g)].map((m) => m[1]);
+    assert.ok(said.length > 0 && said.every((v) => v === "22.9"), `${f}: ${said.join(", ")}`);
+  }
 });

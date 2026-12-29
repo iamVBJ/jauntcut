@@ -4,6 +4,9 @@
   "description": "Turn raw phone footage into beat-cut travel reels: edits as code, on-device vision, and quality gates before every render.",
   "license": "MIT",
   "private": true,
+  "engines": {
+    "node": ">=22.9"
+  },
   "scripts": {
     "studio": "tsx scripts/topics.ts && remotion studio",
     "new": "tsx scripts/new-topic.ts",

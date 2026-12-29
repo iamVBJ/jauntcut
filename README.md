@@ -49,7 +49,7 @@ curl -fsSL https://jauntcut.com/install.sh | bash
 ```
 
 It checks the Mac and Apple's command-line tools, installs Node, ffmpeg, NumPy and Pillow if
-they are missing (Homebrew), clones Jauntcut into `~/jauntcut`, installs its packages,
+they are missing or Node is too old (Homebrew), clones Jauntcut into `~/jauntcut`, installs its packages,
 downloads the depth model (checksums verified) and runs a self-check. It never uses `sudo`,
 and running it again updates an existing install. Options: `--check` (report only, change
 nothing), `--dir <path>`, `--no-depth`, `--yes`; pass them after `bash -s --`.
@@ -59,7 +59,7 @@ Read [install.sh](install.sh) first if you prefer.
 
 - macOS 14 (Sonoma) or newer; Apple silicon recommended (Intel works, the vision steps are slower)
 - The Xcode command-line tools (`swiftc`), for the analysis steps
-- Node 20 or newer; `voice`, `photos`, `post` and `accounts` need 22.9 or newer
+- Node 22.9 or newer
 - ffmpeg and ffprobe (`brew install ffmpeg`)
 - Python 3 with NumPy and Pillow (`pip3 install numpy pillow`)
 
