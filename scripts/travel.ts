@@ -5,7 +5,7 @@ import { onPages } from "./countries";
 import { type Choice, codeOf, guideName, inChosen, listFor, namedIn, nameOf, newsAbout, pageUrl, questionsFor } from "./country-rules";
 import { type Advice, adviceLevel, comingMonths, cutShort, germanAdvice, type GermanPage, goodMonths, MONTH_IDS, monthPicks, newsItems, type Pick, routeSpot, samePlace, worst, yearlyEvents } from "./travel-rules";
 
-const LANGUAGE = "en"; // of the questions and the news
+export const LANGUAGE = "en"; // of the questions and the news
 const NEWS_DAYS = 14;
 const FEATURED = { offbeat: "Previously Off the beaten path", known: "Previous Destinations of the month" };
 const ROUTES = ["Star", "Guide", "Usable"];
@@ -193,9 +193,10 @@ const events = async (coming: number[], about: string[]) => {
   return { ...all, events: kept, elsewhere: elsewhere.length, noCountry: all.noCountry + unknown.length };
 };
 
-const asked = async (choice: Choice) => {
+// What Google suggests after each start.
+export const askedAfter = async (starts: { start: string; country: string }[]) => {
   const all: { start: string; country: string; questions: string[] }[] = [];
-  for (const { start, country } of questionsFor(choice)) {
+  for (const { start, country } of starts) {
     const q = new URLSearchParams({ client: "firefox", hl: LANGUAGE, gl: country.toLowerCase(), q: start });
     const body = await get(`searches in ${nameOf(country)} starting "${start}"`, `https://suggestqueries.google.com/complete/search?${q}`);
     if (body) all.push({ start, country, questions: (JSON.parse(body) as [string, string[]])[1].filter((s) => s !== start) });
@@ -203,9 +204,9 @@ const asked = async (choice: Choice) => {
   return all;
 };
 
-const news = async (choice: Choice) => {
+export const newsOn = async (subjects: { about: string; country: string }[]) => {
   const all = new Map<string, ReturnType<typeof newsItems>[number]>();
-  for (const { about, country } of newsAbout(choice)) {
+  for (const { about, country } of subjects) {
     // Where there is no edition in English, Google answers with the American one.
     const q = new URLSearchParams({ q: `${about} when:${NEWS_DAYS}d`, hl: `${LANGUAGE}-${country}`, gl: country, ceid: `${country}:${LANGUAGE}` });
     const body = await get(`news about "${about}"`, `https://news.google.com/rss/search?${q}`);
@@ -217,7 +218,7 @@ const news = async (choice: Choice) => {
 export const gatherTravel = async (choice: Choice) => {
   const coming = comingMonths(today);
   const known = countryList();
-  const [spots, trips, yearly, questions, headlines] = await Promise.all([places(coming, choice.about), routes(coming, choice.about), events(coming, choice.about), asked(choice), news(choice)]);
+  const [spots, trips, yearly, questions, headlines] = await Promise.all([places(coming, choice.about), routes(coming, choice.about), events(coming, choice.about), askedAfter(questionsFor(choice)), newsOn(newsAbout(choice))]);
   const slug = (await known).names, slugOf = (c: string | null) => (c ? (slug.get(c) ?? slug.get(nameOf(codeOf(c) ?? "")) ?? OTHER_NAMES[codeOf(c) ?? ""]) : undefined);
   const { advice, says } = await readAdvice([...spots.found, ...yearly.events].flatMap((x) => slugOf(x.country) ?? []));
   for (const f of spots.found) f.advice = advice[slugOf(f.country) ?? ""] ?? "unknown";

@@ -1,6 +1,7 @@
 // What a post needs before it may go out, and the code that ties an approval to one exact post.
 // The guide is docs/posting.md.
 import { createHash } from "node:crypto";
+import { day } from "../src/carousel/words";
 
 export type Service = "instagram" | "youtube";
 // An account by the nickname posts use for it. `id` is the service's own, so a renamed account is still the same.
@@ -14,6 +15,7 @@ export type Post = {
   caption?: string; // a carousel brings its own
   youtube?: { title: string; category: "travel" | "education"; description?: string }; // the caption, unless given
   generated: Label;
+  goodUntil?: string; // news: the last day it may go out, 2027-01-12
   paidVoiceSince?: string; // the day the paid voice plan started: the free one allows no commercial use
 };
 
@@ -27,7 +29,7 @@ export type VideoFacts = {
   audio?: { codec: string; rate: number; channels: number };
 };
 // A post with its files read and its words settled.
-export type Ready = Omit<Post, "youtube" | "caption" | "paidVoiceSince"> & {
+export type Ready = Omit<Post, "youtube" | "caption" | "paidVoiceSince" | "goodUntil"> & {
   slug: string; kind: "carousel" | "story" | "reel"; caption: string; media: Media[]; video?: VideoFacts;
   youtube?: Required<NonNullable<Post["youtube"]>>;
 };
@@ -41,6 +43,13 @@ export const timeOf = (at: string): Date | undefined => {
   if (!m || Number.isNaN(t.getTime())) return undefined;
   const offset = m[4] ? (m[4] === "-" ? -1 : 1) * (Number(m[5]) * 60 + Number(m[6])) : 0;
   return new Date(t.getTime() + offset * 60_000).toISOString().startsWith(m[1]) ? t : undefined;
+};
+
+// `days`: today, and the day it is planned for.
+export const tooOld = ({ goodUntil }: HandPost, days: string[]): string[] => {
+  if (goodUntil === undefined) return [];
+  if (day(goodUntil) === undefined) return [`goodUntil "${goodUntil}" in post.ts is not a day like 2027-01-12`];
+  return days.some((d) => d > goodUntil) ? [`it was only good until ${goodUntil}: read its sources again, and give a later goodUntil in post.ts only if it still holds`] : [];
 };
 
 const unknown = (nick: string) => `"${nick}" is not one of your accounts: npm run accounts`;
@@ -80,7 +89,7 @@ export const checkPost = (r: Ready, accounts: Accounts, now: Date): string[] => 
 
   if (!r.caption.trim()) problems.push("no caption");
   if (on.has("instagram")) {
-    const tags = r.caption.match(/#[\p{L}\p{N}_]+/gu)?.length ?? 0, names = r.caption.match(/(?<![\p{L}\p{N}_.])@[\p{L}\p{N}_.]+/gu)?.length ?? 0;
+    const tags = r.caption.match(/#[\p{L}\p{M}\p{N}_]+/gu)?.length ?? 0, names = r.caption.match(/(?<![\p{L}\p{M}\p{N}_.])@[\p{L}\p{M}\p{N}_.]+/gu)?.length ?? 0;
     if (r.caption.length > 2200) problems.push(`Instagram: the caption is ${r.caption.length} letters, 2200 at most`);
     if (tags > 30) problems.push(`Instagram: ${tags} hashtags, 30 at most`);
     if (names > 20) problems.push(`Instagram: ${names} accounts named, 20 at most`);

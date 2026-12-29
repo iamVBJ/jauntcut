@@ -11,15 +11,30 @@ import { checkCarousel } from "./carousel-rules";
 import { type Kind, MAIN, SLUG } from "./mcp-files";
 import { readyToPack } from "./pack";
 import { changedSince, hasPassed } from "./post-files";
-import type { HandPost } from "./post-rules";
+import { type HandPost, tooOld } from "./post-rules";
 import { checkScript } from "./script-rules";
 import { list, readJson } from "./topic-files";
 
-export type Step = { kind?: Kind; stage: string; next: string; notes: string[] };
+// `phase`: still being made, ready for you to post, or sent, on its way out or posted.
+export type Step = { kind?: Kind; phase: "making" | "ready" | "out"; stage: string; next: string; notes: string[] };
 type Sent = Record<string, { at: string; done: boolean; cancelled?: true }>;
 
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
-const dayOf = (d: Date) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+export const dayOf = (d: Date) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+
+// Whether a file was made after all it was made from.
+export const newest = (root: string, made: string, from: string[]) => {
+  const when = (f: string) => statSync(join(root, f)).mtimeMs, has = (f: string) => existsSync(join(root, f));
+  return has(made) && from.filter(has).every((f) => when(f) <= when(made));
+};
+// A story's voice, if one is recorded, and whether it is of these words by this speaker.
+export const voiceOn = (root: string, slug: string, s: Story) => {
+  const json = join(root, "topics", slug, "voice.json");
+  const voice = existsSync(json) && existsSync(join(root, "public", slug, "voice.mp3")) ? readJson<{ text: string; voice: string; lines: { from: number; to: number }[] }>(json) : undefined;
+  return { voice, recorded: voice?.text === spokenText(s.lines) && voice.voice === s.voice.id };
+};
+// What a story's stills are drawn from, besides the times of its voice.
+export const DRAWN_FROM = ["story.ts", "scenes.tsx", "map.json", "photos.json"];
 
 // The kind that is packed and sent, where a topic has files of more than one.
 export const kindIn = (dir: string): Kind | undefined => (["carousel", "story", "reel"] as const).find((k) => existsSync(join(dir, MAIN[k])));
@@ -34,26 +49,27 @@ export const stepOf = async (slug: string, root: string, now: Date): Promise<Ste
     if (it.slug !== slug) throw new Error(`${mine(file)} says its slug is ${it.slug}`);
     return it;
   };
-  const when = (f: string) => statSync(at(f)).mtimeMs;
-  const newest = (made: string, from: string[]) => has(made) && from.filter(has).every((f) => when(f) <= when(made));
+  const newer = (made: string, from: string[]) => newest(root, made, from);
   const footage = list(at(mine("raw"))).filter((f) => !f.startsWith(".")).length;
   const kind = kindIn(at(topic)), notes: string[] = [];
-  const say = (stage: string, next: string): Step => ({ kind, stage, next, notes });
+  const say = (stage: string, next: string, phase: Step["phase"] = "making"): Step => ({ kind, phase, stage, next, notes });
+  const out = (stage: string, next: string) => say(stage, next, "out");
   if (!kind) return footage ? say(`only footage, ${count(footage, "file")}`, `npm run new ${slug}`) : say("an empty folder", `npm run new ${slug}, or add story or carousel after the name`);
 
   // ---- once it is out, how its files stand no longer matters ----
   const sent = Object.entries(has(`posts/${slug}.json`) ? readJson<Sent>(at(`posts/${slug}.json`)) : {}).filter(([, s]) => !s.cancelled);
   const halfway = sent.filter(([, s]) => !s.done).map(([nick]) => nick), waiting = sent.filter(([, s]) => s.done && new Date(s.at) > now);
-  if (halfway.length) return say(`sending it to ${halfway.join(", ")} stopped halfway`, "npm run posts says how it stands");
-  if (waiting.length) return say(waiting.map(([nick, s]) => `goes out to ${nick} at ${s.at}`).join(", "), "nothing until then. How it stands: npm run posts");
+  if (halfway.length) return out(`sending it to ${halfway.join(", ")} stopped halfway`, "npm run posts says how it stands");
+  if (waiting.length) return out(waiting.map(([nick, s]) => `goes out to ${nick} at ${s.at}`).join(", "), "nothing until then. How it stands: npm run posts");
   const noted = (has("results.json") ? readJson<{ post: string; where: string }[]>(at("results.json")) : []).filter((r) => r.post === slug).map((r) => r.where);
   const unnoted = sent.map(([nick]) => nick).filter((nick) => !noted.includes(nick));
   const results = (where: string) => `a week after it went out: npm run results ${slug} ${where} views=...`;
-  if (unnoted.length) return say(`sent to ${sent.map(([nick, s]) => `${nick}, for ${s.at.slice(0, 10)}`).join("; ")}`, `see that it went out: npm run posts. Then, ${results(unnoted[0])}`);
-  if (noted.length) return say(`posted, results noted for ${[...new Set(noted)].join(", ")}`, `once you are done with it: npm run post-topic ${slug}`);
+  if (unnoted.length) return out(`sent to ${sent.map(([nick, s]) => `${nick}, for ${s.at.slice(0, 10)}`).join("; ")}`, `see that it went out: npm run posts. Then, ${results(unnoted[0])}`);
+  if (noted.length) return out(`posted, results noted for ${[...new Set(noted)].join(", ")}`, `once you are done with it: npm run post-topic ${slug}`);
 
   // ---- making it ----
   const post: HandPost = has(mine("post.ts")) ? ((await load("post.ts")).post ?? {}) : {};
+  notes.push(...tooOld(post, [dayOf(now)]));
   const captioned = kind === "carousel" || !!post.caption?.trim();
   // The map a drawing asks for, or its words do.
   const mapped = (file: string, asked: boolean) => has(mine("map.json")) || !(asked || (has(mine(file)) && readFileSync(at(mine(file)), "utf8").includes("./map.json")));
@@ -69,26 +85,25 @@ export const stepOf = async (slug: string, root: string, now: Date): Promise<Ste
       if (!mapped("slides.tsx", c.map !== undefined)) return cutMap();
       if (!has(mine("slides.tsx"))) return say("the words are ready", `design the slides in ${mine("slides.tsx")} (real photos: npm run photos ${slug} near), then: npm run carousel ${slug} look`);
       const from = ["carousel.ts", "slides.tsx", "photos.json", "map.json"].map(mine);
-      if (!newest(look, from)) return say("designed, not looked at yet", `npm run carousel ${slug} look`);
+      if (!newer(look, from)) return say("designed, not looked at yet", `npm run carousel ${slug} look`);
       return say("drawn, not exported yet", `look at ${look}. If it is right: npm run carousel ${slug}`);
     },
     story: async () => {
       const s = own(((await load("story.ts")) as { story: Story }).story, "story.ts");
       const check = `npm run script ${slug}`, frames = `npm run frames ${slug}`, dir = `out/stories/${slug}`;
       if (!s.lines.length) return say("started, no lines written yet", `write the script in ${mine("story.ts")}, then: ${check}`);
-      const voice = has(mine("voice.json")) && has(`public/${slug}/voice.mp3`) ? readJson<{ text: string; voice: string; lines: never[] }>(at(mine("voice.json"))) : undefined;
-      const recorded = voice?.text === spokenText(s.lines) && voice.voice === s.voice.id;
+      const { voice, recorded } = voiceOn(root, slug, s);
       const { problems } = checkScript(s), wrong = `${count(problems.length, "problem")} in the script`;
       if (problems.length && !recorded) return say(wrong, `${check} lists them; they are put right in ${mine("story.ts")}`);
       if (problems.length) notes.push(`${wrong}, though its voice is recorded: ${check}`);
       if (!captioned) notes.push(`no caption yet: it goes in ${mine("post.ts")}`);
       if (!has(mine("scenes.tsx"))) return say("the script is ready", `design the scenes in ${mine("scenes.tsx")} (a map: npm run map ${slug}; real photos: npm run photos ${slug} find "words"), then: ${frames}`);
       if (!mapped("scenes.tsx", false)) return cutMap();
-      const checked = `${dir}/checked.txt`, sources = ["story.ts", "scenes.tsx", "map.json", "photos.json"].map(mine);
-      if (!newest(checked, sources)) return has(`${dir}/1.png`) ? say("its stills have not passed since it last changed", frames) : say("designed, no stills yet", frames);
+      const checked = `${dir}/checked.txt`, sources = DRAWN_FROM.map(mine);
+      if (!newer(checked, sources)) return has(`${dir}/1.png`) ? say("its stills have not passed since it last changed", frames) : say("designed, no stills yet", frames);
       if (!recorded) return say(voice ? "its stills passed, and its voice is for other words or another speaker" : "its stills passed, with estimated times", `look at them in ${dir}. If they are right: npm run voice ${slug} (uses ElevenLabs credits)`);
-      if (!newest(checked, [mine("voice.json")])) return say("its voice is recorded, so the times have changed", frames);
-      if (s.sound && !(has(mine("sound.json")) && isFresh(readJson(at(mine("sound.json"))), s.sound, voice.lines))) return say("the sounds it asks for are not mixed for it as it is", `npm run sound ${slug}`);
+      if (!newer(checked, [mine("voice.json")])) return say("its voice is recorded, so the times have changed", frames);
+      if (s.sound && !(has(mine("sound.json")) && isFresh(readJson(at(mine("sound.json"))), s.sound, voice!.lines))) return say("the sounds it asks for are not mixed for it as it is", `npm run sound ${slug}`);
       return say("ready for its video", `npm run render ${slug} (takes a while)`);
     },
     reel: async () => {
@@ -116,8 +131,8 @@ export const stepOf = async (slug: string, root: string, now: Date): Promise<Ste
   const { problems } = await readyToPack(slug, root, now).catch((e: Error) => ({ problems: [e.message.replace(`${resolve(root)}/`, "")] }));
   if (problems.length) return say(`can't be packed: ${problems[0]}${problems.length > 1 ? `, and ${count(problems.length - 1, "more problem")}` : ""}`, `put it right, then: npm run pack ${slug}`);
   const steps = `out/packs/${slug}/steps.html`;
-  if (!newest(steps, [file, mine("post.ts")])) return say("ready to pack for posting by hand", `npm run pack ${slug}`);
-  return say("packed. Whether you posted it by hand is not known here", `open ${steps} and post it. Then, ${results("<account>")}`);
+  if (!newer(steps, [file, mine("post.ts")])) return say("ready to pack for posting by hand", `npm run pack ${slug}`, "ready");
+  return say("packed. Whether you posted it by hand is not known here", `open ${steps} and post it. Then, ${results("<account>")}`, "ready");
 };
 
 // For the end of a command that went well.

@@ -5,6 +5,7 @@ import type { Carousel } from "../../src/carousel/schema";
 export const carousel: Carousel = {
   slug: "__SLUG__",
   title: "",
+  // language: "hi", // Hindi, or "mr" for Marathi: write the words in Devanagari. English without it
   type: "itinerary", // or "tips", which needs at least 3 tip slides
   // map: [79.8, 5.8, 81.9, 7.4], // west, south, east, north: only if the slides draw a map
   slides: [

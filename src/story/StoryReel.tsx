@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useRef } from "react";
 import { AbsoluteFill, Audio, cancelRender, continueRender, delayRender, getRemotionEnvironment, Sequence, staticFile, useCurrentFrame } from "remotion";
+import { letterProblems, useDevanagari } from "../devanagari";
 import { FPS, WIDTH } from "../lib";
 import { drawPart, type Part, PARTS, photosIn, photosWaiting, textsIn } from "../measure";
 import { type Photo, photoProblems } from "../photos";
@@ -18,7 +19,7 @@ export type StoryTopic = { story: Story; voice?: Voice; mix?: unknown; photos?: 
 // Its recording, or estimated times until there is one. Worked out once: every frame asks.
 const voices = new WeakMap<StoryTopic, ReturnType<typeof voiceFor>>();
 export const voiceOf = (t: StoryTopic) => {
-  const v = voices.get(t) ?? voiceFor(t.story.lines, t.voice);
+  const v = voices.get(t) ?? voiceFor(t.story.lines, t.voice, t.story.language);
   voices.set(t, v);
   return v;
 };
@@ -32,7 +33,7 @@ export const storyFrames = (lines: LineTime[]) => frame(lines[lines.length - 1].
 // Stops the drawing at a picture with no licence on file, or one drawn larger than it is. With
 // `report` it also says on the console what this frame shows, for `npm run frames` to check.
 export const REPORT = "story frame measured ";
-const Watch: React.FC<{ slug: string; onFile: Record<string, Photo>; part?: Part; report?: boolean }> = ({ slug, onFile, part, report }) => {
+const Watch: React.FC<{ slug: string; onFile: Record<string, Photo>; part?: Part; report?: boolean; letters?: Set<string> }> = ({ slug, onFile, part, report, letters }) => {
   const f = useCurrentFrame(), ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const wait = delayRender(`looking for pictures in frame ${f}`);
@@ -42,6 +43,7 @@ const Watch: React.FC<{ slug: string; onFile: Record<string, Photo>; part?: Part
       const root = ref.current?.closest<HTMLElement>("[data-story]");
       if (!root?.getBoundingClientRect().width || photosWaiting(root)) return void requestAnimationFrame(look);
       const photos = photosIn(root, WIDTH), { problems, used } = photoProblems(slug, photos, onFile);
+      if (letters) problems.push(...letterProblems(root, letters));
       if (problems.length) cancelRender(new Error(problems.join("; ")));
       // Sent from a timer: with no code of ours on the stack, the renderer passes it on without printing it.
       if (report) setTimeout(console.debug, 0, REPORT + JSON.stringify({ f, texts: textsIn(root, WIDTH), photos: used }));
@@ -53,7 +55,7 @@ const Watch: React.FC<{ slug: string; onFile: Record<string, Photo>; part?: Part
       gone = true;
       continueRender(wait);
     };
-  }, [f, slug, onFile, part, report]);
+  }, [f, slug, onFile, part, report, letters]);
   return <span ref={ref} />;
 };
 const NONE: Record<string, Photo> = {};
@@ -66,9 +68,11 @@ export const StoryReel: React.FC<{ topic: StoryTopic; part?: Part; report?: bool
   const problem = videoProblem(story.slug, voice.estimated, { isRendering, stills });
   if (problem) throw new Error(problem);
   if (story.sound && !voice.estimated && !isFresh(mix, story.sound, voice.lines)) throw new Error(`the music and effects are not mixed for this story as it is now: npm run sound ${story.slug}`);
+  const letters = useDevanagari(story.language);
+  if (story.language && !letters) return null; // still loading: nothing is drawn, or judged, without them
   const starts = [...lineStarts(voice.lines), storyFrames(voice.lines)];
   return (
-    <AbsoluteFill data-story>
+    <AbsoluteFill data-story lang={story.language}>
       {part && <style>{PARTS}</style>}
       <Photos.Provider value={{ slug: story.slug, onFile: photos }}>
         {sceneLines(story.lines).map((held, scene) => {
@@ -81,7 +85,7 @@ export const StoryReel: React.FC<{ topic: StoryTopic; part?: Part; report?: bool
           );
         })}
       </Photos.Provider>
-      <Watch slug={story.slug} onFile={photos} part={part} report={report} />
+      <Watch slug={story.slug} onFile={photos} part={part} report={report} letters={letters} />
       {!voice.estimated && <Audio src={staticFile(`${story.slug}/voice.mp3`)} />}
       {!voice.estimated && story.sound ? <Audio src={staticFile(`${story.slug}/bed.wav`)} /> : null}
       {voice.estimated && isStudio && <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: 24, background: "#000", color: "#fff", font: "36px system-ui", textAlign: "center" }}>Silent, with estimated times: {voice.estimated}</div>}

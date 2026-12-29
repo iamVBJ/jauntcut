@@ -1,3 +1,4 @@
+import type { Language } from "../language";
 import type { Box, Point } from "../story/geo";
 
 // A post of still slides about a place: what each one says, and where every claim comes from.
@@ -27,6 +28,7 @@ export type Carousel = {
   slug: string;
   title: string;
   type: "itinerary" | "tips";
+  language?: Language; // English if not given
   map?: Box; // the part of the world the slides draw, if they draw one
   slides: Slide[];
   caption: string; // goes with the post, hashtags included

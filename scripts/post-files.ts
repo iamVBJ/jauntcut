@@ -10,7 +10,7 @@ import { borrowed } from "../src/story/sound";
 import { creditLine, type Photo } from "../src/photos";
 import { checkCarousel, freshUntil } from "./carousel-rules";
 import { jpegProblems } from "./jpeg";
-import { type HandPost, type Media, type Post, type Ready, timeOf, type VideoFacts } from "./post-rules";
+import { type HandPost, type Media, type Post, type Ready, timeOf, tooOld, type VideoFacts } from "./post-rules";
 
 const dayOf = (d: Date) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 
@@ -77,6 +77,7 @@ export const gather = async (slug: string, root: string, now: Date, byHand = fal
   if (missing.length) throw new Error(`to send it, topics/${slug}/post.ts also needs ${missing.join(", ")}: docs/posting.md shows how. To post it by hand it is enough: npm run pack ${slug}`);
   const post = byHand ? { at: "", to: [], generated: { instagram: kind === "story", youtube: false }, ...given } : (given as Post);
   const base = { slug, kind, at: post.at, to: post.to, generated: post.generated } as const;
+  problems.push(...tooOld(given, [dayOf(now), ...(post.at ? [post.at.slice(0, 10)] : [])]));
   // Anything changed after the file that is about to go out was made from it.
   const newer = (path: string) => {
     const made = path.slice(resolve(root).length + 1);
@@ -98,7 +99,7 @@ export const gather = async (slug: string, root: string, now: Date, byHand = fal
     if (post.caption !== undefined) problems.push("a carousel's caption belongs in carousel.ts, not in post.ts");
     // Its facts have to be fresh on the day it is read, and may not claim to be checked in the future.
     problems.push(...new Set([dayOf(now), ...(byHand && !((timeOf(post.at) ?? now) > now) ? [] : [post.at.slice(0, 10)])].filter((d) => /^\d{4}-\d\d-\d\d$/.test(d)).flatMap((d) => checkCarousel(c, d).problems)));
-    return { ready: { ...base, caption, media: files.map((f, i) => mediaOf(f, "image/jpeg", c.slides[i]?.alt)) }, problems, freshUntil: freshUntil(c) };
+    return { ready: { ...base, caption, media: files.map((f, i) => mediaOf(f, "image/jpeg", c.slides[i]?.alt)) }, problems, freshUntil: [freshUntil(c), given.goodUntil].filter((d) => d !== undefined).sort()[0] };
   }
 
   const file = resolve(root, "out", "instagram", `${slug}.mp4`), caption = post.caption ?? "";
@@ -138,6 +139,6 @@ export const gather = async (slug: string, root: string, now: Date, byHand = fal
   else if (readFileSync(pass, "utf8").trim() !== film.sha256) problems.push(`the video is not the file that passed its last check: npm run render ${slug}`);
   return {
     ready: { ...base, caption, media: [film], video: videoFacts(file), ...(post.youtube ? { youtube: { description: caption, ...post.youtube } } : {}) },
-    problems, song,
+    problems, song, freshUntil: given.goodUntil,
   };
 };

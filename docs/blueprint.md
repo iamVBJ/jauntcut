@@ -11,7 +11,7 @@ about any place or subject. There are two ways in:
 
 | | Story | Footage reel |
 | --- | --- | --- |
-| Starts from | an idea about a real place | your own photos and videos |
+| Starts from | an idea: a real place, or a subject that needs none | your own photos and videos |
 | Is cut to | a narrator's voice | the beat of a song |
 | You write | `story.ts` and `scenes.tsx` | `reel.ts` |
 | Picture | animated map and drawn scenes | your footage |
@@ -25,6 +25,7 @@ guide, [carousels.md](carousels.md).
 **Where was I?** `npm run status` lists every post with how far it is and the one thing to do next, for all three
 kinds. It works that out from the files, so it can't fall behind, and it calls a check passed only if it
 runs it itself or its pass was noted. Most commands below end by saying the same next step.
+`npm run app` shows it in the browser, with the pictures and what to fix. It is for looking, and changes nothing.
 
 ## Making a story
 
@@ -35,9 +36,10 @@ ideas -> you pick -> script -> script check -> you approve -> map -> scenes -> s
 
 | Step | Do this | You get |
 | --- | --- | --- |
-| 1. Find | `npm run ideas` | `ideas/<date>/found.json`: raw candidates for stories, places in season, offbeat places, trips and tips |
+| 1. Find | `npm run ideas` | `ideas/<date>/found.json`: raw candidates for history and places, travel, what if, space, how it works, facts, farming, defence and news explained |
 | | `npm run ideas -- for <countries>`, `npm run ideas -- about <countries>` | `ideas/choice.json`: who ideas are for, and the countries they are about. Until you choose: for India, about anywhere |
-| 2. Shortlist | write `ideas/<date>/shortlist.json`, then `npm run ideas -- check` | 8 to 10 ideas, at least one of each kind, scored and ranked |
+| | `npm run ideas -- kinds <kinds, or all>` | the kinds to look for, kept in the same file. Until you choose: all twelve |
+| 2. Shortlist | write `ideas/<date>/shortlist.json`, then `npm run ideas -- check` | 8 to 10 ideas, at least one of each kind it was gathered for, scored and ranked |
 | 3. Pick | `npm run ideas -- start <number> <slug>`; for the others set `decision` to `later` or `no` | the post, with the idea's hook, questions and sources in its file. The same idea is not offered twice, and its results are known by kind |
 | 4. Script | write `topics/<slug>/story.ts`, then `npm run script <slug>` | the script by scene, each viewer question beside its answer, and anything missing. Without an idea from the list, start with `npm run new <slug> story` |
 | 5. Map | `npm run map <slug>` | `topics/<slug>/map.json`: the coastline this story needs |
@@ -84,8 +86,8 @@ Turning the finished frames into a video file still uses the processor.
 ### Before the voice
 
 Until the voice is recorded, `npm run frames` and the live preview work on estimated times: 135 words
-a minute, with rests after commas and full stops as long as in the first recordings. On those two
-recordings, every line started within 1.2 seconds of where the narrator says it. So the look, the words on screen
+a minute in English, 150 in Hindi and 120 in Marathi, with rests after commas and full stops as long as in the first recordings. On those two,
+both in English, every line started within 1.2 seconds of where the narrator says it. So the look, the words on screen
 and the order of the movement can be judged before anything is paid for. The exact moment cannot, so look
 at the stills again once the voice is there. The preview is silent and says so along the bottom.
 
@@ -277,6 +279,8 @@ that was sorted in before a rename.
 | --- | --- | --- |
 | Entry point | `src/Root.tsx` | lists every story and reel for the studio and the renderer |
 | Where a post stands | `scripts/status.ts`, `next-step.ts` | works out from the files how far each post is and what comes next |
+| The screen | `scripts/app.ts`, `app-data.ts`, `app-pages.ts` | shows every post, the ideas and the results in the browser; reads only, and answers only this Mac |
+| Languages | `src/language.ts`, `src/devanagari.ts`, `scripts/number-rules.ts` | speaking speed, dates, typefaces and numbers in words, for English, Hindi and Marathi |
 | Start, rename and file away | `scripts/new-topic.ts`, `start-topic.ts`, `rename-topic.ts`, `post-topic.ts`; `topic-files.ts` knows what belongs to a topic | makes a new topic, gives one another name, and moves a finished one out of the way and back |
 | Which reels | `scripts/reels.ts` | finds the reels a command is to work on, and says why one can't be used |
 | Topic list | `scripts/topics.ts` | scans `topics/` and writes `src/topics.generated.ts` |
@@ -295,7 +299,7 @@ that was sorted in before a rename.
 | Map maths | `src/story/geo.ts` | places to pixels, camera moves, coastlines |
 | Carousels | `src/carousel/`, `scripts/carousel.ts`, `carousel-rules.ts` | checks the facts, days and slides of a carousel, draws and exports it |
 | Photos | `scripts/photos.ts`, `photo-rules.ts`, `src/carousel/Photo.tsx` | finds real photos for a carousel, keeps their licence and credit |
-| Idea rules | `scripts/idea-rules.ts` | scoring, dates, spotting sudden interest |
+| Idea rules | `scripts/idea-rules.ts`, `kinds.ts`, `knowledge-rules.ts` | the kinds, what each needs, scoring, dates, spotting sudden interest |
 | Results | `scripts/results.ts`, `result-rules.ts` | notes how posts did, and what that says about each kind of idea |
 | Vision tools | `scripts/*.swift` | faces, cutouts, depth, steadying, on this Mac only |
 | Render | `scripts/render.sh` | runs the steps above in order |
@@ -340,7 +344,8 @@ npm run results                 # every post, and what was learned
 `insta` is any name you give the account; keep to it. `likes` and `comments` can be noted too, and
 `read=2027-02-03` says you read them on another day. The day a post went out is only needed the first
 time, and not at all when this tool sent it. The kind of idea comes from the `topic` on its idea in the
-shortlist; without one, add `kind=story`, `seasonal`, `offbeat`, `trip` or `tip`.
+shortlist; without one, add `kind=` and the word in the list for its kind, like `kind=story` or `kind=farming`
+([all of them](../README.md#finding-topics)).
 
 - **Read them 7 to 30 days after posting.** Earlier or later numbers are kept, but not counted. With
   several readings, the one nearest a week counts.
@@ -359,7 +364,7 @@ A better kind is a hint, not a cause: the hook, the day and the place change bet
 
 | Service | Used for | Sent | Key |
 | --- | --- | --- | --- |
-| Wikipedia, Google Trends | topic finder | dates, countries, page names | none |
+| Wikipedia and its sister sites, Google's suggestions, trends and news, NASA, The Space Devs' launch list, UK and German travel advice | topic finder | dates, countries, places and page names, the first words of a question | none |
 | ElevenLabs | story voice | the script | `ELEVENLABS_API_KEY` |
 | YouTube | posting | the approved video and its words | your Google app, and a sign-in for each channel |
 | Cloudflare, then Instagram | posting | the approved files and words | your Cloudflare account, and a key for each Instagram account |
@@ -381,7 +386,7 @@ Raw footage is never uploaded: all picture analysis runs on this Mac.
 
 | To change | Go to | Then run |
 | --- | --- | --- |
-| How ideas are found or scored | `scripts/ideas.ts`, `scripts/travel.ts` and their rules in `scripts/idea-rules.ts`, `scripts/travel-rules.ts` | `npm run ideas-test` |
+| How ideas are found or scored | `scripts/ideas.ts`, `scripts/travel.ts`, `scripts/knowledge.ts` and their rules in `scripts/idea-rules.ts`, `scripts/travel-rules.ts`, `scripts/knowledge-rules.ts`; the kinds in `scripts/kinds.ts` | `npm run ideas-test` |
 | The choice of countries, their names, and what is asked for each | `scripts/country-rules.ts`, `scripts/countries.ts` | `npm run ideas-test` |
 | What results teach, and when they count | `scripts/result-rules.ts`, `scripts/results.ts` | `npm run ideas-test` |
 | How stories are drawn, or the order of a render | `scripts/render.sh`, and `STORY_GL` in `scripts/bundle.ts` for the graphics chip | `npm run story-test` and `npm run gates-test` |
@@ -395,9 +400,11 @@ Raw footage is never uploaded: all picture analysis runs on this Mac.
 | Speed, ramps or slow motion | `src/lib.ts` | `npm run timing-test` |
 | Whether words can be read | `src/measure.ts`, `scripts/legible.ts`, `scripts/photo-rules.ts` | `npm run story-test` and `npm run drawn-test` |
 | A quality rule | `scripts/check.ts`, `scripts/qa.py`, `scripts/reel-rules.ts`, `src/config.ts` | `npm run gates-test` and `npm run reel-test` |
+| A language: its numbers, dates, speed or typefaces | `src/language.ts`, `src/devanagari.ts`, `scripts/number-rules.ts` | `npm run language-test` and `npm run letters-test` |
+| The screen | `scripts/app*.ts` | `npm run app-test` |
 | Anything in TypeScript | | `npm run typecheck` |
 
-Run `gates-test`, `timing-test`, `drawn-test` and `title-test` one after the other: each adds a test post to the same list of
+Run `gates-test`, `timing-test`, `drawn-test`, `letters-test` and `title-test` one after the other: each adds a test post to the same list of
 topics, and they fail if they overlap.
 
 `npm run regress -- save` first, before changing the footage engine, so there is something to
@@ -407,5 +414,7 @@ compare with. It covers footage reels only, not stories.
 
 - **Scheduled making.** Posting at a chosen time works; finding and making the next post is started by hand.
 - **Trending videos as an idea source.** This needs a YouTube key.
+- **Hindi and Marathi** for the titles of footage reels, and for finding topics.
+- **Buttons on the screen** that start, pack or post something. It only shows.
 - **City maps** for carousels and stories. The map data has coastlines only.
 - **Automatic tests on GitHub.** Tests run on this Mac, by hand.

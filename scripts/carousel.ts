@@ -11,6 +11,7 @@ import { openBrowser, renderStill, selectComposition } from "@remotion/renderer"
 import { type Carousel, HEIGHT, WIDTH } from "../src/carousel/schema";
 import { type Drawn, REPORT } from "../src/carousel/words";
 import { outsideFonts } from "../src/fonts";
+import { DEVANAGARI } from "../src/language";
 import { makeBundle } from "./bundle";
 import { checkCarousel, slideProblems } from "./carousel-rules";
 import { jpegProblems } from "./jpeg";
@@ -94,7 +95,7 @@ import { missingToDraw } from "./topic-files";
         for (const s of notMeasured(measured.texts)) skipped.push(`slide ${n}: ${s}`);
       }
       for (const t of measured?.texts ?? []) {
-        const others = outsideFonts(t.text.trim());
+        const others = outsideFonts(t.text.trim()).filter((ch) => !c.language || !DEVANAGARI.test(ch)); // those are judged above
         if (others.length) foreign.push(`slide ${n}: ${others.join(" ")} in "${t.text.trim()}"`);
       }
     }

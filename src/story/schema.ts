@@ -1,3 +1,4 @@
+import type { Language } from "../language";
 import type { Box } from "./geo";
 import type { StorySound } from "./sound";
 import type { StoryLine } from "./timing";
@@ -12,8 +13,9 @@ export type Source = { claim: string; url: string; backs?: string[]; shows?: str
 export type Story = {
   slug: string;
   title: string;
+  language?: Language; // English if not given
   voice: { id: string; name: string };
-  map: Box; // the part of the world the story needs, with room to spare
+  map?: Box; // the part of the world the story needs, with room to spare; none if no scene draws a map
   lines: StoryLine[];
   questions?: Question[]; // the script check needs them; stories recorded before it have none
   sources: Source[];

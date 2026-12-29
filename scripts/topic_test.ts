@@ -165,6 +165,34 @@ test("a carousel started from an idea is a plan or tips, and no source counts as
   assert.ok(checkCarousel(carousel, "2026-12-25").problems.some((p) => /a\.example.*not a day/.test(p)));
   assert.ok(!s.has("topics/fort/post.ts"), "its caption is in carousel.ts");
 });
+const WHAT_IF = { title: "No Moon", hook: "What if the Moon vanished?", turn: "The tides would not stop", kind: "whatif", format: "reel", questions: ["Would the tides stop?"], now: { why: "asked every week" }, known: ["The Moon makes most of the tide"], guess: "How far the Earth would tilt",
+  scores: { surprise: 2, show: 2, now: 1, fresh: 1 }, sources: [{ claim: "tides", url: "https://nasa.example/tides" }] };
+const NEWS = { ...WHAT_IF, title: "The caretaker", hook: "The UN has no leader.", kind: "news", known: undefined, guess: undefined, happened: "2026-12-27", read: "2026-12-28", now: { why: "the vote is stuck", date: "2027-01-05" } };
+test("an idea without a place starts a story without a map, and a what if has to say what is a guess", async () => {
+  const s = shortlist([WHAT_IF]), r = s.run("ideas.ts", "start", "1", "moon");
+  assert.equal(r.exit, 0, r.said);
+  const { story } = await import(pathToFileURL(join(s.root, "topics/moon/story.ts")).href), said = s.read("topics/moon/story.ts");
+  assert.ok(!("map" in story));
+  for (const words of ["The Moon makes most of the tide", "How far the Earth would tilt"]) assert.ok(said.includes(words), words);
+  assert.doesNotMatch(said, /undefined|Place:/);
+  assert.equal(story.questions.length, 2);
+  assert.ok(checkScript(story).problems.some((p) => /guess/.test(p)), "left empty, so the check asks for it");
+  assert.deepEqual((await import(pathToFileURL(join(s.root, "topics/moon/post.ts")).href)).post, { caption: "" });
+  assert.equal(shortlist([WHAT_IF]).run("ideas.ts", "start", "1", "moon", "reel").exit, 0);
+});
+test("news started as any kind of post carries the day it must be out by", async () => {
+  for (const kind of ["story", "carousel", "reel"]) {
+    const s = shortlist([NEWS]), r = s.run("ideas.ts", "start", "1", "un", kind);
+    assert.equal(r.exit, 0, r.said);
+    assert.equal((await import(pathToFileURL(join(s.root, "topics/un/post.ts")).href)).post.goodUntil, "2027-01-05", kind);
+    assert.match(s.read(`topics/un/${kind}.ts`), /2026-12-27.*2026-12-28/s);
+    if (kind === "carousel") assert.doesNotMatch(s.read("topics/un/post.ts"), /video|caption:/);
+    const none = shortlist([{ ...NEWS, now: { why: "x" } }]), before = none.all(), no = none.run("ideas.ts", "start", "1", "un", kind);
+    assert.equal(no.exit, 1);
+    assert.match(no.said, /day to post it by/);
+    assert.deepEqual(none.all(), before);
+  }
+});
 test("nothing in an idea can become code in the file it starts", async () => {
   const bad = '" + (globalThis.ran = true) + "\u2028globalThis.ran = true;\n*/ ${1} `', say = { ...IDEAS[0], title: bad, place: bad, hook: bad, gives: bad, turn: bad, passport: bad, questions: [bad], now: { why: bad, date: bad }, sources: [{ claim: bad, url: `https://a.example/${bad}` }] };
   for (const kind of ["story", "carousel", "reel"]) {
@@ -177,6 +205,12 @@ test("nothing in an idea can become code in the file it starts", async () => {
     assert.equal(no.exit, 1, no.said);
     assert.match(no.said, /is not a day/);
     assert.deepEqual(wrong.all(), before);
+    for (const more of [{ kind: "whatif", known: [bad], guess: bad, place: undefined }, { kind: "news", happened: bad, read: bad, now: { why: bad, date: "2027-01-05" } }]) {
+      const k = shortlist([{ ...say, ...more }]), began = k.run("ideas.ts", "start", "1", "tide", kind);
+      assert.equal(began.exit, 0, began.said);
+      for (const f of readdirSync(join(k.root, "topics/tide")).filter((f) => f.endsWith(".ts"))) await import(pathToFileURL(join(k.root, "topics/tide", f)).href);
+      assert.equal((globalThis as { ran?: boolean }).ran, undefined, `${more.kind} as a ${kind}`);
+    }
   }
 });
 test("an idea for a reel is a narrated video unless you say it is from your own clips", async () => {

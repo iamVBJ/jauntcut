@@ -109,6 +109,9 @@ test("starts the way an app starts it: from the printed settings, another folder
     const r = (await client.callTool({ name: "read_guide", arguments: { name } })) as CallToolResult;
     assert.ok(!r.isError && r.content.length, `guide ${name}: ${JSON.stringify(r.content).slice(0, 200)}`);
   }
+  // The Hindi and Marathi typefaces that the instructions send it to.
+  const fonts = JSON.stringify(((await client.callTool({ name: "read_guide", arguments: { name: "fonts" } })) as CallToolResult).content);
+  for (const name of ["mukta", "baloo", "tiroHindi", "tiroMarathi", "kohinoor"]) assert.match(fonts, new RegExp(`export const ${name} `));
   // A real command, which needs npm, found without the PATH of a Terminal.
   const r = (await client.callTool({ name: "check", arguments: { slug: "no-such-topic" } })) as CallToolResult;
   assert.equal(r.isError, true);

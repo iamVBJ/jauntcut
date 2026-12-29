@@ -1,6 +1,14 @@
 // What `npm run check` asks about a footage reel besides its cut: that it is made from the footage and
 // the song that are there now, and that nothing asked for is lost on the way. No files are read here.
+import { DEVANAGARI } from "../src/language";
 import type { Clip } from "../src/schema";
+
+// The title styles are Latin typefaces, and most move letter by letter: Hindi or Marathi would come out broken.
+export const letterProblem = (reel: { hook: string; place: string; closing?: string | null; clips: object[] }): string | undefined => {
+  const onClips = reel.clips.flatMap((c) => Object.values(c)).flatMap((v) => (v && typeof v === "object" && "text" in v ? [String(v.text)] : []));
+  const words = [reel.hook, reel.place, reel.closing ?? "", ...onClips].filter((w) => DEVANAGARI.test(w));
+  return words.length ? `${words.map((w) => `"${w}"`).join(", ")}: a reel's titles are drawn letter by letter, which breaks Hindi and Marathi. Write them in Latin letters, or make a narrated video or a carousel` : undefined;
+};
 
 // prepare.sh leaves a note beside each prepared file of what it was made from: name, bytes and the
 // time it was last changed, in seconds, with tabs between. Files prepared before it did have none.

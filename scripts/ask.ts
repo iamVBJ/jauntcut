@@ -7,7 +7,9 @@ import { join } from "node:path";
 const PAUSE = 1000;
 const LONGEST_WAIT = 60;
 
-export const today = new Date().toISOString().slice(0, 10);
+const now = new Date();
+export const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); // here, as a person would write it
+export const wikiToday = now.toISOString().slice(0, 10); // Wikipedia's days begin and end in London
 export const unread: string[] = [];
 
 const turns = new Map<string, Promise<unknown>>();

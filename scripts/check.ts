@@ -15,7 +15,7 @@ import { reelSchema } from "../src/schema";
 import { topics } from "../src/topics.generated";
 import { sayNext } from "./next-step";
 import { NO_CLIPS, notReel, started } from "./reels";
-import { type Made, musicProblem, type Original, originalProblem, outOfDate, soundProblem } from "./reel-rules";
+import { type Made, letterProblem, musicProblem, type Original, originalProblem, outOfDate, soundProblem } from "./reel-rules";
 import {
   FPS, HEIGHT, MOTION_MAX_SCALE, PORTAL_INNER, PUSH_INTO_SCALE, WIDTH, settleScale, needsTrack, playPath, trackKey, beatFrame, bpmOf, hookEndFrame, clipStarts, derivedPath, isVideo, motionFor, musicStart, needsDerive,
   preparedPath, sourceSeconds, tailFrames, totalFrames, sketchPath, transitionOf, depthSlicePath
@@ -66,6 +66,11 @@ for (const t of chosen) {
   const S = STYLES[reel.style];
   console.log(`== ${reel.slug}  ${reel.clips.length} clips, ${secs.toFixed(2)}s at ${bpmOf(reel)} BPM, ${reel.style} style`);
   checked++;
+  const letters = letterProblem(reel);
+  if (letters) {
+    failed++;
+    console.log(`FAIL title ${letters}`);
+  }
   const minSecs = reel.minSeconds ?? LIMITS.minSeconds;
   if (secs < minSecs || secs > LIMITS.maxSeconds) {
     failed++;

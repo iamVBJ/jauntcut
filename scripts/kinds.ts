@@ -1,0 +1,37 @@
+// The kinds of idea the finder knows, and what they are called. No network here.
+export const TRAVEL = ["seasonal", "offbeat", "trip", "tip"] as const; // a place to go
+export const KNOWLEDGE = ["whatif", "space", "how", "fact", "farming", "defence", "news"] as const; // no place needed
+export const KINDS = ["story", ...TRAVEL, ...KNOWLEDGE] as const;
+export type IdeaKind = (typeof KINDS)[number];
+// Lists gathered before the kinds could be chosen were for these.
+export const FIRST_KINDS: readonly IdeaKind[] = ["story", ...TRAVEL];
+
+// The first name is the one shown.
+const NAMES: Record<IdeaKind, string[]> = {
+  story: ["history and places", "story", "stories", "history", "geography", "history and geography", "places"],
+  seasonal: ["in season", "seasonal", "season", "seasons"],
+  offbeat: ["offbeat", "offbeat places"],
+  trip: ["trip", "trips"],
+  tip: ["tip", "tips", "travel tips"],
+  whatif: ["what if", "whatif", "what ifs"],
+  space: ["space and technology", "space", "technology", "tech", "space tech"],
+  how: ["how it works", "how", "how things work"],
+  fact: ["facts", "fact", "general knowledge", "facts and general knowledge", "gk", "encyclopedia"],
+  farming: ["farming and food", "farming", "agriculture", "food", "farmers"],
+  defence: ["defence", "defense", "military", "defence and military", "army"],
+  news: ["news explained", "news", "current affairs"],
+};
+export const isKind = (k: unknown): k is IdeaKind => KINDS.includes(k as IdeaKind);
+// One that is not a kind is called as it was written, so that it can still be shown.
+export const nameOfKind = (k: string) => (isKind(k) ? NAMES[k][0] : String(k));
+
+const plain = (s: string) => s.toLowerCase().replaceAll("&", " and ").replace(/[^a-z]+/g, " ").trim();
+export const kindCalled = (name: string) => KINDS.find((k) => NAMES[k].includes(plain(name)));
+export const kindsIn = (list: string): IdeaKind[] => {
+  if (plain(list) === "all") return [...KINDS];
+  const said = list.split(",").map((s) => s.trim()).filter(Boolean);
+  const wrong = said.filter((s) => !kindCalled(s));
+  if (wrong.length) throw new Error(`not a kind of idea: ${wrong.map((w) => `"${w}"`).join(", ")}. There are: ${KINDS.map(nameOfKind).join(", ")}; or all`);
+  if (!said.length) throw new Error("name at least one kind");
+  return [...new Set(said.map((s) => kindCalled(s)!))];
+};

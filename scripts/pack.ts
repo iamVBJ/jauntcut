@@ -32,7 +32,7 @@ export const readyToPack = async (slug: string, root: string, now: Date) => {
   if (r.at && !at) problems.push(`"${r.at}" is not a time with its time zone, like 2027-01-26T18:30:00+05:30`);
   // Its own time and accounts don't matter here, so it is checked as if for tomorrow, on both services.
   problems.push(...checkPost({ ...r, at: new Date(now.getTime() + 86_400_000).toISOString().replace(/\.\d+/, ""), to: r.youtube ? ["instagram", "youtube"] : ["instagram"] }, HERE, now));
-  const tags = r.caption.match(/#[\p{L}\p{N}_]+/gu)?.length ?? 0;
+  const tags = r.caption.match(/#[\p{L}\p{M}\p{N}_]+/gu)?.length ?? 0;
   if (tags > TAGS) problems.push(`Instagram: ${tags} hashtags, the app takes ${TAGS}`);
   return { r, at, problems, song, freshUntil };
 };

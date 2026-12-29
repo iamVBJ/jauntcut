@@ -3,7 +3,7 @@
 // Shares .cache/bundle with frames, carousel, peek, render and gates-test: run it on its own.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
@@ -136,5 +136,8 @@ test("stills that all pass are noted, one line alone is not, and a failure takes
   assert.ok(noted.all.at >= noted.all.began && noted.all.at < statSync(join("out/stories", CLEAN, "1.png")).mtimeMs, "it is from when the drawing began, so a file changed since is not covered");
   assert.match(noted.all.out, /^next  npm run script zz-drawn-clean /m); // its two lines are too short a script, so not the voice yet
   assert.equal(existsSync(failedNote), false);
+  // What failed is kept for the screen, a line each.
+  assert.equal(existsSync(join("out/stories", CLEAN, "failed.txt")), false);
+  assert.deepEqual(readFileSync(join(outs[0], "failed.txt"), "utf8").trimEnd().split("\n").map((l) => `FAIL ${l}`), said.frames.fails);
   assert.doesNotMatch(said.frames.out, /^next /m);
 });

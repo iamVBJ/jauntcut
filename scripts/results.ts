@@ -8,6 +8,7 @@ import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Idea, KINDS } from "./idea-rules";
 import { type Kind as Format, MAIN } from "./mcp-files";
+import { dayOf } from "./next-step";
 import { count, COUNTS, learn, type Learned, postCount, type Reading, standings, wrongWith } from "./result-rules";
 import { readJson } from "./topic-files";
 
@@ -15,15 +16,13 @@ const FILE = "results.json";
 const USAGE = "usage: npm run results <post> <where> views=12.4K [likes= comments= saves= shares=] [posted=2027-01-10], or npm run results";
 const GIVEN = [...COUNTS, "posted", "read", "kind", "format"];
 
-const now = new Date();
-const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
-
-export const readResults = (): Reading[] => {
-  if (!existsSync(FILE)) return [];
-  const all = readJson<Reading[]>(FILE);
+// `now`: the screen can stay open for days, so today is worked out each time.
+export const readResults = (root = ".", now = new Date()): Reading[] => {
+  if (!existsSync(join(root, FILE))) return [];
+  const all = readJson<Reading[]>(join(root, FILE));
   if (!Array.isArray(all)) throw new Error(`${FILE} is not a list`);
   const wrong = all.flatMap((r) => {
-    const why = wrongWith(r, today);
+    const why = wrongWith(r, dayOf(now));
     return why ? [`  ${r.post} on ${r.where}: ${why}`] : [];
   });
   if (wrong.length) throw new Error(`${FILE} can't be read as it is:\n${wrong.join("\n")}`);
@@ -40,6 +39,7 @@ const only = <T extends string>(found: T[], given: T | undefined, whose: string,
 };
 
 const note = (post: string, where: string, rest: string[]) => {
+  const today = dayOf(new Date());
   const given: Record<string, string> = {};
   for (const r of rest) {
     const [, name, value] = /^([a-z]+)=(.*)$/.exec(r) ?? [];
@@ -61,7 +61,7 @@ const note = (post: string, where: string, rest: string[]) => {
 
   const made: Reading = {
     post, where,
-    kind: only([...ideas.map((i) => i.kind ?? "story"), ...(ideas.length ? [] : earlier.map((r) => r.kind))], given.kind as Reading["kind"], ideas.length ? "its idea" : "", `say what kind of idea it was: kind=story, seasonal, offbeat, trip or tip. Or put "topic": "${post}" on its idea in ideas/<date>/shortlist.json`),
+    kind: only([...ideas.map((i) => i.kind ?? "story"), ...(ideas.length ? [] : earlier.map((r) => r.kind))], given.kind as Reading["kind"], ideas.length ? "its idea" : "", `say what kind of idea it was: kind=${KINDS.slice(0, -1).join(", ")} or ${KINDS.at(-1)}. Or put "topic": "${post}" on its idea in ideas/<date>/shortlist.json`),
     format: only(formats.length ? formats : earlier.map((r) => r.format), given.format as Format, formats.length ? dir! : "", `say which it was: format=${formats.join(" or format=") || "reel, story or carousel"}`),
     posted, read: given.read ?? today,
     views: count(given.views),

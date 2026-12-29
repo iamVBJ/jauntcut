@@ -5,7 +5,14 @@ import { dirname, join } from "node:path";
 export type Frames = Record<string, string>; // of the regression baseline, by "<name>@<second>"
 export const BASELINE = ".cache/regress/baseline.json";
 export const list = (dir: string) => (existsSync(dir) ? readdirSync(dir) : []);
-export const readJson = <T>(file: string) => JSON.parse(readFileSync(file, "utf8")) as T;
+export const readJson = <T>(file: string) => {
+  const text = readFileSync(file, "utf8");
+  try {
+    return JSON.parse(text) as T;
+  } catch (e) {
+    throw new Error(`${file} can't be read as it is: ${(e as Error).message}`); // or nobody knows which file
+  }
+};
 export const writeJson = (file: string, what: unknown) => writeFileSync(file, `${JSON.stringify(what, null, 1)}\n`);
 // Writes a file made by a command, unless it would be the same: a finished post that is older than the
 // files it was made from counts as out of date.

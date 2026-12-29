@@ -11,7 +11,8 @@
 // A number that is only drawn, not said, needs a source that `shows` it, in story.ts.
 // Writes out/stories/<slug>/<n>.png at full size, or strip-<n>.jpg, and
 // credits.txt with the credit of every photo, to go under the post. When every line was drawn and nothing
-// failed it leaves checked.txt, which `npm run status` goes by; anything that fails takes it away.
+// failed it leaves checked.txt, which `npm run status` goes by; anything that fails takes it away. What failed
+// when every line was asked for is kept in failed.txt, for `npm run app` to show.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -151,7 +152,14 @@ import { missingToDraw } from "./topic-files";
   if (brief.length) console.log(`\nFor a moment: ${brief.length}, hard to read at a single half second. Look whether it matters\n${brief.map((s) => `  ${s}`).join("\n")}`);
   if (skipped.size) console.log(`\nNot measured: ${skipped.size}\n${[...skipped].map((s) => `  ${s}`).join("\n")}`);
   for (const f of failed) console.error(`FAIL ${f}`);
-  const note = join(dir, "checked.txt");
+  const note = join(dir, "checked.txt"), wrong = join(dir, "failed.txt");
+  if (!strip && !only.length) {
+    rmSync(wrong, { force: true });
+    if (failed.length) {
+      writeFileSync(wrong, failed.map((f) => `${f.replace(/\s*\n\s*/g, " ")}\n`).join(""));
+      utimesSync(wrong, began, began);
+    }
+  }
   if (failed.length) rmSync(note, { force: true });
   else {
     if (drawn.size === starts.length) {

@@ -1,4 +1,6 @@
 // When each line of a story is spoken, read from the voice's own letter timings.
+import { type Language, SPEED } from "../language";
+
 export type StoryLine = {
   caption: string; // what the viewer reads
   say?: string; // what the voice reads, when a name needs respelling or a line a [tag]
@@ -29,25 +31,24 @@ export const lineTimes = (lines: StoryLine[], a: Alignment): LineTime[] => {
 };
 
 // ---- before there is a recording ----
-export const WORDS_A_MINUTE = 135; // measured on the first two recorded stories: 131 and 138
-export const wordCount = (s: string) => s.replace(/\[[^\]]*\]/g, " ").trim().split(/\s+/).filter(Boolean).length; // without delivery tags
-// How long each character takes beside a letter, measured on the same two recordings. A digit
+export const wordCount = (s: string) => s.replace(/\[[^\]]*\]|[।॥]/g, " ").trim().split(/\s+/).filter(Boolean).length; // without delivery tags
+// How long each character takes beside a letter, measured on the first two recorded stories. A digit
 // stands for a few letters: "1700" is said "seventeen hundred".
 const REST = { digit: 4, space: 2.5, comma: 4, stop: 6 };
-export const estimateVoice = (lines: StoryLine[]): Voice => {
+export const estimateVoice = (lines: StoryLine[], language?: Language): Voice => {
   const text = spokenText(lines), characters = text.split("");
   const silent = new Set([...text.matchAll(/\[[^\]]*\]\s*/g)].flatMap((m) => Array.from(m[0], (_, i) => m.index + i)));
-  const long = characters.map((c, i) => (silent.has(i) ? 0 : /\d/.test(c) ? REST.digit : /\s/.test(c) ? REST.space : /[,;:]/.test(c) ? REST.comma : /[.!?]/.test(c) ? REST.stop : 1));
-  const second = ((wordCount(text) / WORDS_A_MINUTE) * 60) / long.reduce((a, b) => a + b, 0);
+  const long = characters.map((c, i) => (silent.has(i) ? 0 : /\p{Nd}/u.test(c) ? REST.digit : /\s/.test(c) ? REST.space : /[,;:]/.test(c) ? REST.comma : /[.!?।]/.test(c) ? REST.stop : 1));
+  const second = ((wordCount(text) / SPEED[language ?? "en"]) * 60) / long.reduce((a, b) => a + b, 0);
   let at = 0;
   const ends = long.map((l) => (at += l) * second);
   const alignment = { characters, character_start_times_seconds: ends.map((_, i) => (i ? ends[i - 1] : 0)), character_end_times_seconds: ends };
   return { lines: lineTimes(lines, alignment), alignment };
 };
 // The recording if it is of these words, or estimated times and why they had to be.
-export const voiceFor = (lines: StoryLine[], recorded: Voice | undefined): Voice & { estimated?: string } => {
+export const voiceFor = (lines: StoryLine[], recorded: Voice | undefined, language?: Language): Voice & { estimated?: string } => {
   if (recorded && recorded.alignment.characters.join("") === spokenText(lines)) return recorded;
-  return { ...estimateVoice(lines), estimated: recorded ? "the words have changed since the voice was recorded" : "no voice is recorded yet" };
+  return { ...estimateVoice(lines, language), estimated: recorded ? "the words have changed since the voice was recorded" : "no voice is recorded yet" };
 };
 
 // The voice service's letter times can run up to half a second behind the sound. Pauses heard in
@@ -63,7 +64,7 @@ export const matchSound = (a: Alignment, pauses: Pause[]): Alignment => {
     const last = fixed[fixed.length - 1];
     if (is !== undefined && was > last[0] && is > last[1]) fixed.push([was, is]);
   };
-  for (const m of text.matchAll(/[.,!?;:]\s+(\[[^\]]*\]\s*)*/g)) fix(starts[m.index + m[0].length], pauses.map((p) => p[1]));
+  for (const m of text.matchAll(/[.,!?;:।]\s+(\[[^\]]*\]\s*)*/g)) fix(starts[m.index + m[0].length], pauses.map((p) => p[1]));
   fix(ends[ends.length - 1], pauses.map((p) => p[0]));
   const move = (t: number) => {
     const i = fixed.findIndex(([was]) => was > t);

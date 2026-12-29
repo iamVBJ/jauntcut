@@ -110,6 +110,16 @@ test("a story needs only its words: no account and no time", async () => {
   assert.match(s.read("steps.html"), /Turn on the AI label/);
   assert.doesNotMatch(s.read("steps.html"), /YouTube/);
 });
+test("news past the day it was good until is not packed, whatever kind of post it is", async () => {
+  for (const make of [(until: string) => video("story", `${PAID}, goodUntil: ${until}`), (until: string) => video("reel", `, goodUntil: ${until}`), (until: string) => carousel({ post: `export const post = { goodUntil: ${until} };` })]) {
+    const s = make('"2026-12-25"');
+    assert.deepEqual((await s.make()).problems, [], "the day itself still counts");
+    assert.match(s.read("steps.html"), /fresh until <b>25 December 2026/);
+    assert.match((await make('"2026-12-24"').make()).problems.join(), /good until 2026-12-24/);
+    assert.match((await make('"soon"').make()).problems.join(), /"soon".*not a day/);
+  }
+  assert.match((await video("story", `${PAID}, goodUntil: "2026-12-30", at: "2027-01-02T18:30:00+05:30"`).make()).problems.join(), /good until 2026-12-30/, "nor planned for later");
+});
 test("with a YouTube title it has YouTube's words and steps too", async () => {
   const s = video("story", `${PAID}, youtube: { title: "The wave", category: "education" }, at: "2027-01-26T18:30:00+05:30", to: ["nobody"]`);
   assert.deepEqual((await s.make()).problems, []);

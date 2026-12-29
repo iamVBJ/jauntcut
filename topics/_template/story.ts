@@ -5,8 +5,9 @@ import type { Story } from "../../src/story/schema";
 export const story: Story = {
   slug: "__SLUG__",
   title: "",
+  // language: "hi", // Hindi, or "mr" for Marathi: write the words in Devanagari. English without it
   voice: { id: "EXAVITQu4vr4xnSDxMaL", name: "Sarah" }, // any ElevenLabs voice
-  map: [-180, -60, 180, 80], // west, south, east, north: narrow it to the part of the world the story needs
+  map: [-180, -60, 180, 80], // west, south, east, north: narrow it to the part of the world the story needs, or take it out if there is no map
   lines: [
     // The first line is the hook. `say` is for a name or number the voice should read differently.
     // `stay: true` plays a line in the scene of the one before it.

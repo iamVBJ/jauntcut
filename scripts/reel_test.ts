@@ -6,13 +6,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { clipSchema } from "../src/schema";
-import { frameChanges, musicProblem, originalProblem, soundProblem } from "./reel-rules";
+import { frameChanges, letterProblem, musicProblem, originalProblem, soundProblem } from "./reel-rules";
 
 const roots: string[] = [];
 after(() => roots.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
 // ---- footage ----
 const clip = { slug: "tide", src: "a.mov", original: { name: "a.mov", bytes: 100, at: 50 }, twins: [] as string[] };
+test("a title in Hindi or Marathi is refused, wherever it stands, as it would be drawn in pieces", () => {
+  const reel = { hook: "The café by the sea", place: "Chiang Mai", closing: null as string | null, clips: [{ src: "हिंदी.mov" }, { src: "a.mov", scene: { text: "RACE DAY" } }] };
+  assert.equal(letterProblem(reel), undefined);
+  assert.match(letterProblem({ ...reel, hook: "समुद्र के किनारे" })!, /"समुद्र के किनारे".*letter by letter/);
+  assert.match(letterProblem({ ...reel, closing: "फिर मिलेंगे" })!, /फिर मिलेंगे/);
+  assert.match(letterProblem({ ...reel, clips: [{ src: "a.mov", scene: { text: "रेस" } }] })!, /रेस/);
+});
+
 test("footage prepared from the file that is there passes", () => {
   assert.equal(originalProblem({ ...clip, made: { from: "a.mov\t100\t50", at: 60 } }), undefined);
   assert.equal(originalProblem({ ...clip, original: undefined, made: { from: "a.mov\t100\t50", at: 60 } }), undefined);

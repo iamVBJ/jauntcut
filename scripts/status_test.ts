@@ -176,6 +176,16 @@ test("sounds a story asks for are mixed before its video, and mixed again when t
   s.put({ "topics/tide/sound.json": JSON.stringify({ sound, lines: [{ from: 0, to: 1 }] }) });
   says(await s.step(), /ready for its video/, /npm run render tide/);
 });
+test("news that is too old is said before anything is spent on it", async () => {
+  const s = folder(), until = (day: string) => `export const post = { caption: "A wave.", goodUntil: "${day}" };`;
+  s.put({ "topics/tide/story.ts": written(), "topics/tide/post.ts": until("2026-01-05") });
+  assert.match((await s.step()).notes.join(), /good until 2026-01-05/);
+  const voice = s.run("voice.ts", "tide");
+  assert.equal(voice.exit, 1, voice.said);
+  assert.match(voice.said, /good until 2026-01-05/);
+  s.put({ "topics/tide/post.ts": until("2099-01-05") });
+  assert.doesNotMatch((await s.step()).notes.join(), /good until/);
+});
 test("a story recorded before the script was right says so, and is not sent back to its first step", async () => {
   const s = folder();
   s.put({ "topics/tide/story.ts": written({ questions: [] }), "topics/tide/scenes.tsx": "", "topics/tide/voice.json": voice(), "public/tide/voice.mp3": "voice" });

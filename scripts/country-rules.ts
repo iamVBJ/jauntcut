@@ -1,6 +1,9 @@
 // Which countries ideas are for and about: reading their names, and what to ask for them.
 // No network here; see ideas.ts and travel.ts.
-export type Choice = { for: string[]; about: string[] }; // two-letter codes; no `about`: anywhere
+import { type IdeaKind, isKind, KINDS, nameOfKind } from "./kinds";
+
+export type Choice = { for: string[]; about: string[]; kinds?: IdeaKind[] }; // two-letter codes; no `about`: anywhere; no `kinds`: all
+export const kindsOf = (c: Choice): IdeaKind[] => c.kinds ?? [...KINDS];
 export const USUAL: Choice = { for: ["IN"], about: [] };
 
 // Where people write another name than the standard list does. The first is the one shown.
@@ -36,12 +39,12 @@ export const anywhere = (said: string) => /^anywhere$/i.test(said.trim());
 
 export const isChoice = (c: unknown): c is Choice => {
   const known = (l: unknown): l is string[] => Array.isArray(l) && l.every((x) => typeof x === "string" && names.has(x));
-  const { for: whom, about } = (c ?? {}) as Partial<Choice>;
-  return known(whom) && whom.length > 0 && known(about);
+  const { for: whom, about, kinds } = (c ?? {}) as Partial<Choice>;
+  return known(whom) && whom.length > 0 && known(about) && (kinds === undefined || (Array.isArray(kinds) && kinds.length > 0 && kinds.every(isKind)));
 };
 const listed = (all: string[]) => all.map(nameOf).join(", ");
 export const sayChoice = (c: Choice) =>
-  `Ideas for ${listed(c.for)}, about ${c.about.length ? listed(c.about) : "anywhere"}\n  change it: npm run ideas -- for <countries>, npm run ideas -- about <countries, or anywhere>`;
+  `Ideas for ${listed(c.for)}, about ${c.about.length ? listed(c.about) : "anywhere"}\n  change it: npm run ideas -- for <countries>, npm run ideas -- about <countries, or anywhere>\nKinds: ${kindsOf(c).map(nameOfKind).join(", ")}\n  change it: npm run ideas -- kinds <kinds, or all>`;
 
 // Suggestions and headlines are asked for by the country's name, in English. Georgia is a state too.
 const asked = (code: string) => (code === "GE" ? "Georgia country" : nameOf(code));

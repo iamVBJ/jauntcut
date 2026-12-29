@@ -1,7 +1,7 @@
 # Carousels
 
-A carousel is a post of up to 10 still slides about a place: an itinerary, or a set of tips.
-Every one is designed for its place. The tool brings the checks, the maps and the export.
+A carousel is a post of up to 10 still slides: an itinerary, or a set of tips or facts about any subject.
+Every one is designed for its subject. The tool brings the checks, the maps and the export.
 
 ## Making one
 
@@ -22,6 +22,9 @@ carousel.ts -> check -> slides.tsx -> look -> you approve -> export -> post
 Starting from an idea in the list instead: `npm run ideas -- start <number> <slug>` puts its hook on the cover and
 its sources in `facts`, each without the day it was read, so the check asks you to read it again.
 `npm run status <slug>` says how far it is and what comes next.
+
+In Hindi or Marathi: `language: "hi"` or `"mr"` in `carousel.ts`, and a typeface from `src/devanagari.ts` in
+`slides.tsx`. What the checks then read is under [Languages](../README.md#languages).
 
 `npm run studio` shows it too, under Carousels: one frame is one slide.
 
@@ -84,6 +87,7 @@ it left out and why.
   `carousel.ts`. So what was checked is what is shown.
 - Words that don't stand out from what is behind them: 3 to 1 for large words, 4.5 to 1 for words under
   67 px, over the whole line and at every letter, on a drawing or a photo.
+- Hindi or Marathi words in a typeface without their letters, or with space between the letters.
 - Words with something drawn over most of a letter, or not in one plain colour, so they can't be measured.
 
 **Photos**

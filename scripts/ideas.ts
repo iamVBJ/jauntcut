@@ -1,11 +1,13 @@
-// Finds topics worth making in the next weeks: stories, places in season, offbeat places, trips, tips.
+// Finds topics worth making in the next weeks: stories, places in season, offbeat places, trips, tips,
+// and subjects that need no place: what if, space and technology, how it works, facts, farming, defence, news explained.
 //   npm run ideas            gathers candidates into ideas/<today>/found.json
 //   npm run ideas -- check   checks and ranks ideas/<latest>/shortlist.json
 //   npm run ideas -- start 3 <name>        starts a post from idea 3 of that check, with what the idea says
 //   npm run ideas -- for India, Japan      who they are for: the questions, news and searches read
 //   npm run ideas -- about Oman, Japan     the countries they are about, or: about anywhere
+//   npm run ideas -- kinds what if, space  the kinds to look for, or: kinds all
 //   npm run ideas -- choice                says what is chosen
-// Looks at three places: dates coming up 2 to 6 weeks from now (Wikipedia, "on this day"),
+// For stories it looks at three places: dates coming up 2 to 6 weeks from now (Wikipedia, "on this day"),
 // places looked up far more than usual this week (Wikipedia page views), and today's
 // trending searches that are a place (Google Trends); and, for travel, at what travel.ts gathers.
 // No account or key needed.
@@ -14,10 +16,13 @@
 // exits 1; run it again and it asks only for what is missing.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { get, today, unread } from "./ask";
+import { get, today, unread, wikiToday } from "./ask";
 import { keepChoice, onPages, readChoice } from "./countries";
-import { anywhere, type Choice, codesIn, inChosen, nameOf, OFFBEAT, pageUrl, sayChoice, searchedIn } from "./country-rules";
-import { checkShortlist, type DatedEvent, eventsWithPlace, type FeedEvent, FEW, type Idea, lookupJump, missingKinds, postingDays, rankIdeas, rankJumps, trendTitles } from "./idea-rules";
+import { anywhere, type Choice, codesIn, inChosen, kindsOf, nameOf, OFFBEAT, pageUrl, sayChoice, searchedIn } from "./country-rules";
+import { anniversary, checkShortlist, type DatedEvent, eventsWithPlace, type FeedEvent, FEW, type Idea, lookupJump, missingKinds, postingDays, rankIdeas, rankJumps, trendTitles } from "./idea-rules";
+import { FIRST_KINDS, type IdeaKind, isKind, kindsIn, KNOWLEDGE, nameOfKind, TRAVEL } from "./kinds";
+import { gatherKnowledge, sayKnowledge } from "./knowledge";
+import { aboutDefence, aboutFarming, aboutScience, notASubject } from "./knowledge-rules";
 import { learn, standings } from "./result-rules";
 import { readResults, tell } from "./results";
 import { startTopic } from "./start-topic";
@@ -31,7 +36,7 @@ const STEADY_DAYS = [21, 35]; // most-read on both of these days: always popular
 const JUMP = 2; // times the usual, to be printed; every one is in found.json
 const SHOWN = 25; // of each list, to be printed; every one is in found.json
 
-const daysAgo = (n: number) => new Date(Date.parse(today) - n * 86_400_000).toISOString().slice(0, 10);
+const daysAgo = (n: number) => new Date(Date.parse(wikiToday) - n * 86_400_000).toISOString().slice(0, 10);
 
 type WikiPage = { title: string; description?: string; coordinates?: { lat: number; lon: number }[]; pageviews?: Record<string, number | null> };
 type Renamed = { from: string; to: string }[];
@@ -63,16 +68,23 @@ const wiki = async (what: string, titles: string[], prop: string) => {
 
 const wikipedia = (title: string) => pageUrl("en.wikipedia.org", title);
 
-const comingDates = async (about: string[]) => {
-  const events: DatedEvent[] = [];
-  let noPlace = 0;
+const onTheDays = async () => {
+  const all: { date: string; events: FeedEvent[] }[] = [];
   for (const date of postingDays(today)) {
     const body = await get(`events on ${date}`, `https://en.wikipedia.org/api/rest_v1/feed/onthisday/events/${date.slice(5).replace("-", "/")}`);
-    if (!body) continue;
-    const day = eventsWithPlace(date, (JSON.parse(body) as { events: FeedEvent[] }).events);
-    events.push(...day.kept);
-    noPlace += day.noPlace;
+    if (body) all.push({ date, events: (JSON.parse(body) as { events: FeedEvent[] }).events });
   }
+  return all;
+};
+type Days = Awaited<ReturnType<typeof onTheDays>>;
+
+// With or without a place: most of what happened in space has none on Earth.
+const datesAbout = (days: Days, about: (event: string) => boolean): DatedEvent[] =>
+  days.flatMap(({ date, events }) => events.filter((e) => about(e.text)).map((e) => ({ date, year: e.year, ...anniversary(e.year, date), text: e.text, places: eventsWithPlace(date, [e]).kept[0]?.places ?? [] })));
+
+const comingDates = async (about: string[], days: Days) => {
+  const read = days.map(({ date, events }) => eventsWithPlace(date, events));
+  const events = read.flatMap((d) => d.kept), noPlace = read.reduce((n, d) => n + d.noPlace, 0);
   const at = about.length ? await onPages("places of events", events.flatMap((e) => e.places.map((p) => wikipedia(p.name)))) : undefined;
   const { kept, elsewhere, unknown } = inChosen(events, about, (e) => e.places.flatMap((p) => at?.get(wikipedia(p.name))?.countries ?? []));
   return { events: kept, noPlace, elsewhere: elsewhere.length, noCountry: unknown };
@@ -86,22 +98,37 @@ const mostRead = async (daysBack: number) => {
   return articles.filter((a) => !a.article.includes(":")).map((a) => a.article.replaceAll("_", " "));
 };
 
-const placesLookedUp = async (about: string[]) => {
+const mostReadPages = async () => {
   const looked = new Set<string>();
   for (let n = 2; n < 2 + TOP_DAYS; n++) for (const title of await mostRead(n)) looked.add(title);
   const [a, b] = [new Set(await mostRead(STEADY_DAYS[0])), new Set(await mostRead(STEADY_DAYS[1]))];
   const asked = [...looked].filter((t) => !(a.has(t) && b.has(t)));
-  const all = (await wiki("most-read pages, which are places", asked, "coordinates|description")).pages.filter((p) => p.coordinates);
-  const at = about.length ? await onPages("places looked up", all.map((p) => wikipedia(p.title))) : undefined;
-  const { kept: places, elsewhere, unknown: noCountry } = inChosen(all, about, (p) => at?.get(wikipedia(p.title))?.countries ?? []);
-  const views = await wiki("daily views of places", places.map((p) => p.title), "pageviews");
-  const unknown: string[] = [];
-  const { known, few } = rankJumps(places.flatMap((p) => {
+  return { looked: looked.size, steady: looked.size - asked.length, pages: (await wiki("most-read pages, which are places", asked, "coordinates|description")).pages };
+};
+type MostRead = Awaited<ReturnType<typeof mostReadPages>>;
+
+const jumpsOf = async (what: string, pages: WikiPage[]) => {
+  const views = await wiki(what, pages.map((p) => p.title), "pageviews"), unknown: string[] = [];
+  const rows = pages.flatMap((p) => {
     const jump = lookupJump(Object.values(views.find(p.title)?.pageviews ?? {}));
     if (!jump) unknown.push(p.title);
-    return jump ? [{ place: p.title, about: p.description ?? "", ...jump }] : [];
-  }));
-  return { looked: looked.size, steady: looked.size - asked.length, places: places.length, elsewhere: elsewhere.length, noCountry: noCountry.map((p) => p.title), jumps: known, unknownBefore: few, unknown };
+    return jump ? [{ page: p.title, about: p.description ?? "", ...jump }] : [];
+  });
+  return { ...rankJumps(rows), unknown };
+};
+
+const subjectsLookedUp = async ({ pages }: MostRead) => {
+  const noPlace = pages.filter((p) => !p.coordinates && !p.title.includes(":") && p.title !== "Main Page"), asked = noPlace.filter((p) => !notASubject(p.description, p.title));
+  const { known, few, unknown } = await jumpsOf("daily views of subjects", asked);
+  return { asked: asked.length, leftOut: noPlace.length - asked.length, jumps: known.filter((j) => j.times >= JUMP), sudden: few.filter((j) => j.times >= JUMP), unknown };
+};
+
+const placesLookedUp = async (about: string[], { looked, steady, pages }: MostRead) => {
+  const all = pages.filter((p) => p.coordinates);
+  const at = about.length ? await onPages("places looked up", all.map((p) => wikipedia(p.title))) : undefined;
+  const { kept: places, elsewhere, unknown: noCountry } = inChosen(all, about, (p) => at?.get(wikipedia(p.title))?.countries ?? []);
+  const { known, few, unknown } = await jumpsOf("daily views of places", places), named = (all: typeof known) => all.map(({ page, ...j }) => ({ place: page, ...j }));
+  return { looked, steady, places: places.length, elsewhere: elsewhere.length, noCountry: noCountry.map((p) => p.title), jumps: named(known), unknownBefore: named(few), unknown };
 };
 
 const trendingSearches = async (choice: Choice) => {
@@ -122,7 +149,7 @@ const trendingSearches = async (choice: Choice) => {
 
 const short = (months: number[]) => months.map((m) => MONTHS[m - 1].slice(0, 3)).join(" ");
 const list = (rows: string[]) => {
-  for (const r of rows.slice(0, SHOWN)) console.log(`  ${r}`);
+  for (const r of rows.slice(0, SHOWN)) console.log(`  ${r.replace(/\s*\n\s*/g, " ")}`); // some headlines have lines of their own
   if (rows.length > SHOWN) console.log(`  and ${rows.length - SHOWN} more in found.json`);
 };
 const warned = { none: "", part: "; part of the country has a warning", whole: "", unknown: "; travel advice not known" };
@@ -155,17 +182,8 @@ const showTravel = ({ about }: Choice, { coming, spots, trips, yearly, questions
   list(news.map((n) => `${n.day}  ${n.title} (${n.from})`));
 };
 
-const gather = async () => {
-  const choice = readChoice();
-  console.log(`${sayChoice(choice)}\n`);
-  // Dates come from another part of Wikipedia with its own limit, so they can be read meanwhile.
-  // So do the travel sources.
-  const [{ events, noPlace, elsewhere, noCountry }, lookups, travel] = await Promise.all([comingDates(choice.about), placesLookedUp(choice.about), gatherTravel(choice)]);
-  const { looked, steady, places, jumps, unknownBefore, unknown } = lookups, trending = await trendingSearches(choice);
-
-  mkdirSync(join(DIR, today), { recursive: true });
-  writeFileSync(join(DIR, today, "found.json"), JSON.stringify({ made: today, choice, events, jumps, unknownBefore, unknown, trending: trending.all, travel, noCountry: { events: noCountry, lookups: lookups.noCountry, trending: trending.noCountry }, unread }, null, 1) + "\n");
-
+const showStories = (choice: Choice, dates: Awaited<ReturnType<typeof comingDates>>, lookups: Awaited<ReturnType<typeof placesLookedUp>>, trending: Awaited<ReturnType<typeof trendingSearches>>) => {
+  const { events, noPlace, elsewhere, noCountry } = dates, { looked, steady, places, jumps, unknownBefore, unknown } = lookups;
   const round = events.filter((e) => e.round);
   console.log(`DATES: ${events.length} events with a place, ${round.length} of them round anniversaries; ${noPlace} have no place and were left out${others(choice.about, elsewhere, noCountry.length)}`);
   const shown = choice.about.length ? events : round; // few enough to show, once the countries are chosen
@@ -179,7 +197,37 @@ const gather = async () => {
   if (unknown.length) console.log(`  not compared: ${unknown.join(", ")}`);
   console.log(`\nSEARCHES: ${trending.all.length} trending in ${searchedIn(choice).map(nameOf).join(", ")}, ${trending.spots.length} are places${choice.about.length ? " in the chosen countries" : ""}; the rest are in found.json${others(choice.about, trending.elsewhere, trending.noCountry)}`);
   for (const t of trending.spots) console.log(`  ${t.country}  ${t.search} -> ${t.place} (${t.size}): ${t.news}`);
-  showTravel(choice, travel);
+};
+
+const gather = async () => {
+  const choice = readChoice(), kinds = kindsOf(choice), wants = (...some: IdeaKind[]) => some.some((k) => kinds.includes(k));
+  console.log(`${sayChoice(choice)}\n`);
+  // Dates come from another part of Wikipedia with its own limit, so they can be read meanwhile.
+  // So do the travel sources. What two kinds need is read once.
+  const read = async () => {
+    const [days, pages] = await Promise.all([wants("story", "space", "farming", "defence") ? onTheDays() : [], wants("story", "fact") ? mostReadPages() : undefined]);
+    const dates = wants("story") ? await comingDates(choice.about, days) : undefined, lookups = wants("story") ? await placesLookedUp(choice.about, pages!) : undefined;
+    const subjects = wants("fact") ? await subjectsLookedUp(pages!) : undefined, trending = wants("story", "news") ? await trendingSearches(choice) : undefined;
+    return { days, dates, lookups, subjects, trending };
+  };
+  const reading = read();
+  const shared = reading.then(({ days, subjects, trending }) => ({ dates: { space: datesAbout(days, aboutScience), farming: datesAbout(days, aboutFarming), defence: datesAbout(days, aboutDefence) }, looked: [...(subjects?.jumps ?? []), ...(subjects?.sudden ?? [])], trending: trending?.all ?? [] }));
+  const [{ dates, lookups, subjects, trending }, travel, knowledge] = await Promise.all([reading, wants(...TRAVEL) ? gatherTravel(choice) : undefined, gatherKnowledge(choice, shared)]);
+
+  mkdirSync(join(DIR, today), { recursive: true });
+  writeFileSync(join(DIR, today, "found.json"), JSON.stringify({
+    made: today, choice, kinds, events: dates?.events, jumps: lookups?.jumps, unknownBefore: lookups?.unknownBefore, unknown: lookups?.unknown, trending: trending?.all, travel, knowledge, subjectsNotCompared: subjects?.unknown,
+    noCountry: { events: dates?.noCountry, lookups: lookups?.noCountry, trending: trending?.noCountry }, unread,
+  }, null, 1) + "\n");
+
+  if (dates) showStories(choice, dates, lookups!, trending!);
+  if (travel) showTravel(choice, travel);
+  if (choice.about.length && wants(...KNOWLEDGE)) console.log(`\n${KNOWLEDGE.filter((k) => wants(k)).map(nameOfKind).join(", ")}: these need no place, so they are not narrowed to ${choice.about.map(nameOf).join(", ")}`);
+  for (const { title, rows } of sayKnowledge(knowledge)) {
+    console.log(`\n${title}`);
+    list(rows);
+  }
+  if (subjects) console.log(`\nOf the pages looked up more and not places, ${subjects.asked} were compared, ${subjects.unknown.length} of them without enough history; ${subjects.leftOut} are people, shows, matches or lists and were left out`);
   console.log(`\nideas: wrote ${join(DIR, today, "found.json")}`);
   if (unread.length) {
     console.error(`ideas: ${unread.length} not read, run again to fill in:\n${unread.map((u) => `  ${u}`).join("\n")}`);
@@ -209,17 +257,27 @@ const start = async (number: string, name: string, kind?: string) => {
   console.log(`\n"${idea.title}" is picked. Its hook, questions and sources are in the file; read each source again before you lean on it.\n${said.trimStart()}`);
 };
 
+// The kinds the list was gathered for. One from before they could be chosen was for the first five.
+const kindsFor = (list: string): IdeaKind[] => {
+  const file = join(DIR, list, "found.json");
+  if (!existsSync(file)) return kindsOf(readChoice());
+  const { kinds } = JSON.parse(readFileSync(file, "utf8")) as { kinds?: unknown };
+  if (kinds === undefined) return [...FIRST_KINDS];
+  if (!Array.isArray(kinds) || !kinds.length || !kinds.every(isKind)) throw new Error(`${file} does not say which kinds it is for: npm run ideas again`);
+  return kinds;
+};
+
 const check = async () => {
   const { dates, latest } = lists();
   const ideas = read(latest);
   const { advice, says } = await readAdvice(ideas.flatMap((i) => ("countries" in i && i.countries) || []));
   const kinds = learnedKinds();
   const { problems, ranked } = checkShortlist(ideas, postingDays(latest), dates.slice(0, -1).flatMap(read), { today, advice }, pointsIn(kinds));
-  problems.push(...missingKinds(ideas).map((k) => `no ${k} idea in this list`), ...unread.map((u) => `not read: ${u}`));
+  problems.push(...missingKinds(ideas, kindsFor(latest)).map((k) => `no ${nameOfKind(k)} idea in this list`), ...unread.map((u) => `not read: ${u}`));
   ranked.forEach((i, n) => {
     const scores = Object.entries(i.scores), kind = i.kind ?? "story";
     const when = i.now.date ?? ("months" in i && i.months?.length ? `go in ${short(i.months)}` : "any time");
-    console.log(`${n + 1}. ${i.total}/10${i.learned ? ` ${i.learned > 0 ? "+1" : "-1"} from your results` : ""}  ${kind}, ${"format" in i ? i.format : "reel"}  ${i.title}: "${i.hook}"\n   ${when}, ${i.now.why}\n   ${scores.map(([k, v]) => `${k} ${v}`).join(", ")}, sources ${i.total - scores.reduce((sum, [, v]) => sum + v, 0)}${i.official ? `; official page ${i.official.url}, read ${i.official.checked}` : ""}${i.decision ? `; ${i.decision}` : ""}`);
+    console.log(`${n + 1}. ${i.total}/10${i.learned ? ` ${i.learned > 0 ? "+1" : "-1"} from your results` : ""}  ${nameOfKind(kind)}, ${"format" in i ? i.format : "reel"}  ${i.title}: "${i.hook}"\n   ${when}, ${i.now.why}\n   ${scores.map(([k, v]) => `${k} ${v}`).join(", ")}, sources ${i.total - scores.reduce((sum, [, v]) => sum + v, 0)}${i.official ? `; official page ${i.official.url}, read ${i.official.checked}` : ""}${i.decision ? `; ${i.decision}` : ""}`);
   });
   console.log(kinds.length ? `YOUR RESULTS  what earlier posts say about each kind:\n${tell(kinds).join("\n")}` : "YOUR RESULTS  none that count yet, so the scores stand alone: npm run results");
   for (const [country, warnings] of Object.entries(says)) if (warnings.length) console.log(`READ  Germany on ${country}:\n${warnings.map((w) => `        ${w}`).join("\n")}`);
@@ -236,12 +294,17 @@ const check = async () => {
     keepChoice({ ...choice, [mode]: countries });
     return console.log(sayChoice(readChoice()));
   }
+  if (mode === "kinds" && said) {
+    const kinds = kindsIn(said);
+    keepChoice({ ...readChoice(), kinds });
+    return console.log(sayChoice(readChoice()));
+  }
   if (mode === "start") {
     if (rest.length < 2 || rest.length > 3) throw new Error("usage: npm run ideas -- start <number> <name> [story|carousel|reel]");
     return start(rest[0], rest[1], rest[2]);
   }
   if (mode === "choice" && !said) return console.log(sayChoice(readChoice()));
-  if (mode && (mode !== "check" || said)) throw new Error("usage: npm run ideas [-- check | start <number> <name> | choice | for <countries> | about <countries, or anywhere>], with commas between countries");
+  if (mode && (mode !== "check" || said)) throw new Error("usage: npm run ideas [-- check | start <number> <name> | choice | for <countries> | about <countries, or anywhere> | kinds <kinds, or all>], with commas between them");
   await (mode ? check() : gather());
 })().catch((e) => {
   console.error(e.message);

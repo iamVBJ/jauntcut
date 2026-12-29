@@ -1,19 +1,24 @@
 # Jauntcut
 
-Make travel posts that look hand-made, not templated. Three kinds:
+Explain anything on Instagram and YouTube: history, science, farming, defence, the news, a trip. Every post is
+designed for its subject, not filled into a template, and every number in a story or carousel needs a source.
+Three kinds:
 
 | | Starts from | You get | Guide |
 | --- | --- | --- | --- |
 | **Footage reel** | your photos, clips and a song | a beat-cut vertical video, 1080x1920, 60 fps | this page |
-| **Story** | an idea about a real place | a narrated video with maps, drawings and real photos | [below](#stories), and [docs/blueprint.md](docs/blueprint.md) |
-| **Carousel** | a trip or a set of tips | 2 to 10 still slides with sourced facts | [docs/carousels.md](docs/carousels.md) |
+| **Story** | an idea: a place, a what if, how something works | a narrated video with maps, drawings and real photos | [below](#stories), and [docs/blueprint.md](docs/blueprint.md) |
+| **Carousel** | a subject, a trip or a set of tips | 2 to 10 still slides with sourced facts | [docs/carousels.md](docs/carousels.md) |
 
 It also [finds topics](#finding-topics) and [posts](#posting) what you approve.
 
 Website and install guide: [jauntcut.com](https://jauntcut.com)  
 How the whole tool fits together: [docs/blueprint.md](docs/blueprint.md)
 
-Lost track? `npm run status` lists every post, how far it is and the one thing to do next.
+Lost track? `npm run status` lists every post, how far it is and the one thing to do next. `npm run app` shows
+the same [in your browser](#the-screen), with the pictures.
+
+Stories and carousels can be in English, Hindi or Marathi: [languages](#languages).
 
 For footage reels:
 
@@ -106,6 +111,7 @@ npm run review night-market   # frame strips, blur/shake, activity, internal cut
 # write the clip list in reel.ts (check fails videos that were not reviewed)
 npm run studio                # preview and tweak
 npm run render night-market   # checks, then renders out/night-market.mp4
+npm run app                   # the same as status, as a screen in your browser
 npm run status                # where every post stands and what comes next; a name after it: only that one
 ```
 
@@ -132,6 +138,7 @@ npm run ideas                 # candidates for the next weeks -> ideas/<date>/fo
 npm run ideas -- check        # checks and ranks ideas/<date>/shortlist.json
 npm run ideas -- for India, Australia     # who the ideas are for
 npm run ideas -- about Oman, Japan        # the countries they are about, or: about anywhere
+npm run ideas -- kinds what if, space     # the kinds of idea to look for, or: kinds all
 npm run ideas -- choice                   # says what is chosen
 ```
 
@@ -147,19 +154,37 @@ change it, and every run starts by saying it. Until you choose, ideas are for In
 What is in other countries is counted, and what has no country on Wikidata is counted and kept in
 `found.json`, so that nothing is left out unsaid.
 
-One list holds five kinds of idea:
+**You choose the kinds** too, from twelve. Fewer kinds make a shorter run, and a list is only asked for the kinds it was
+gathered for. The last seven need no place, so *about* does not narrow them.
 
-| Kind | Where candidates come from |
-| --- | --- |
-| `story` | anniversaries with a place on the map, 2 to 6 weeks ahead; places looked up far more than usual on Wikipedia; trending Google searches that are places |
-| `seasonal` | Wikivoyage's featured places for the next three months, judged on NASA's 25-year climate averages; yearly festivals on Wikidata |
-| `offbeat` | Wikivoyage's lesser-known picks, judged the same way |
-| `trip` | Wikivoyage's routes up to 800 km across, judged at the middle of their stops |
-| `tip` | what people type into Google, and two weeks of news on visas and new flights: leads only |
+| Kind | In the list | Where candidates come from |
+| --- | --- | --- |
+| history and places | `story` | anniversaries with a place on the map, 2 to 6 weeks ahead; places looked up far more than usual on Wikipedia; trending Google searches that are places |
+| in season | `seasonal` | Wikivoyage's featured places for the next three months, judged on NASA's 25-year climate averages; yearly festivals on Wikidata |
+| offbeat | `offbeat` | Wikivoyage's lesser-known picks, judged the same way |
+| trip | `trip` | Wikivoyage's routes up to 800 km across, judged at the middle of their stops |
+| tip | `tip` | what people type into Google, and two weeks of news on visas and new flights: leads only |
+| what if | `whatif` | what people type into Google after "what if" |
+| space and technology | `space` | rocket launches with a known day, asteroids passing by, NASA's news, anniversaries in science, science and technology headlines |
+| how it works | `how` | what people type into Google after "how does", "why do" and the like |
+| facts | `fact` | what people ask Google; subjects looked up far more than usual on Wikipedia, without people, shows and matches; Wikipedia's "did you know" |
+| farming and food | `farming` | what people ask Google about farmers, crops, rice, coffee; two weeks of farming news; dates in farming |
+| defence | `defence` | what people ask Google about submarines, jets, tanks, missiles, radar; two weeks of defence news; dates in military history |
+| news explained | `news` | what Wikipedia's editors chose from today's news, world and national headlines, trending searches |
 
 Lookups are ranked by how many times a place's usual day they reached. A place with fewer than 100 lookups
 on a usual day is listed apart (`unknownBefore` in `found.json`), by how many people looked: there, even a passing link
 makes thousands of times the usual. Look there too, for a place few people know.
+
+**News here means the story explained**, not breaking news: what happened, why, and what it changes. It is told with maps,
+charts and drawings. Don't make a picture that could be taken for a photo of the event, and don't use press photos.
+Headlines and searches are leads: read the reports themselves. On health, law, money and politics, tell what
+the sources say and give no advice; YouTube does not pay for made-up experts.
+
+**Defence means how things work, and history.** Name whose claim it is: an army's numbers about itself, or about its
+enemy, are a claim until someone else confirms them. Leave out where forces are now and anything that helps make or
+use a weapon. Draw a battle or show it on a map; never make it look like footage. **On farming**, take the dose of a
+fertiliser or pesticide only from the official page of the country it is for, and name that country.
 
 A month is good when it averages 15 to 28 °C with under 90 mm of rain. That misses snow and
 northern lights, which come from the festivals instead.
@@ -170,18 +195,23 @@ suggestions and news feed are not official services, and may stop working.
 
 You write the shortlist from what it found (the `Idea` type in `scripts/idea-rules.ts`): a hook, at
 least four questions viewers will ask, a reason to post now and sources. A story also has its turn
-at the end; the other kinds say what they give the viewer, and whether they are a carousel or a
-reel. The check also wants:
+at the end. The travel kinds say what they give the viewer, and whether they are a carousel or a
+reel. The kinds without a place have a turn and say carousel or reel. The check also wants:
 
-- **a score of 1 or 2** for surprise, map (stories) or useful (the rest), now and fresh, and sources
-  from two sites. A 0 on any of them fails;
+- **a score of 1 or 2** for surprise, now and fresh, and for map (stories), useful (travel) or show (the
+  kinds without a place: can it be drawn?), and sources from two sites. A 0 on any of them fails;
 - **when to go**, for places in season and trips: at least one of the next three months;
 - **travel advice** from the UK and Germany, taking the stricter: a country either advises against is
   refused. Where part of it has a warning, `safe` says why this place is outside it, and the check
   prints what Germany says about it. No warning is not proof: search the place itself for news too;
 - **an official page read in the last 14 days**, for every tip and every visa rule, and whose
   passport the rule is for. Whether the page really is the official one is for you to judge;
-- **one idea of each kind** in the list.
+- **a source of its own** for the kinds without a place: Wikipedia, Reddit or a list of headlines is not enough. Defence needs two;
+- **what is known, apart from what is a guess**, for a what if (`known`, `guess`), and an "if" in its hook;
+- **the official page, read in the last 14 days**, for anything in space with a date: launches slip;
+- **for news**, two sites that did the reporting, the day it happened (`happened`, 14 days ago at most), the day
+  the sources were read (`read`, 3 days ago at most) and a day to post it by (`now.date`), within two weeks;
+- **one idea of each kind** the list was gathered for.
 
 Then pick one by its number in the check:
 
@@ -191,7 +221,8 @@ npm run ideas -- start 3 <name>          # story, carousel or reel after the nam
 
 It starts the post with the idea's title, hook, questions and sources in place, and marks the idea as picked. An
 idea for a reel becomes a narrated video, unless you say `reel`, for your own clips. What the idea doesn't know,
-like which words a source stands behind, is left empty for the check to ask for. For the others set `decision` to
+like which words a source stands behind, is left empty for the check to ask for. News takes its last day along, as
+`goodUntil` in `post.ts`: after it, no voice is recorded, and the post is not packed or sent. For the others set `decision` to
 `later` or `no`; ideas picked or turned down are refused in later weeks.
 
 **The list learns from your posts.** It knows a post by the `topic` on its idea, which `start` fills in; for a
@@ -237,6 +268,33 @@ npm run carousel <slug>         # slides, caption, descriptions and sources, if 
 
 Up to 10 still slides for an itinerary or a set of tips, designed for the place in
 `topics/<slug>/slides.tsx`. What is checked, and why: [docs/carousels.md](docs/carousels.md)
+
+## Languages
+
+Put `language: "hi"` (Hindi) or `language: "mr"` (Marathi) in `story.ts` or `carousel.ts`, and write the words in
+Devanagari. Without it, a post is in English. The checks then read that language: numbers in words or in either
+kind of digits (`साढ़े तीन सौ`, `तीनशे`, `५ लाख`), prices, visa rules, sentences that end with `।`, and how long the
+script takes to say. A post that reads as another language than its file says is refused. That is judged over the
+whole post, so a single Marathi line in a Hindi one is not noticed, nor is a Hindi number word in an English one.
+
+The typefaces are in `src/devanagari.ts`: Mukta, Baloo, Tiro Devanagari and Kohinoor Devanagari. The Mac brings
+them, so there is nothing to install; if one is missing, the check says which to download in Font Book. A word
+set in any other typeface, or with space between its letters, is refused. Ordinals such as `सातवाँ` or `सातवा` are
+not taken for numbers, just as "seventh" is not. Whether the wording sounds natural is for someone who speaks it.
+
+A footage reel can't have titles in Hindi or Marathi: they are drawn letter by letter, and the check says so. The
+topic finder reads questions and news in English.
+
+## The screen
+
+```bash
+npm run app          # opens http://127.0.0.1:4321 in your browser; Ctrl+C stops it
+```
+
+Every post with its picture and how far it is, what is wrong with it line by line, your ideas with their sources,
+and how posts did. A post that is ready shows its slides or video, the caption and what to do. It is for looking:
+nothing on it changes a file, makes a video or sends anything. "Copy as a request" copies what to ask your
+assistant for. It only answers this Mac, and reads the files again each time you come back to it.
 
 ## Posting
 

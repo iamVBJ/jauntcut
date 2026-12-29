@@ -27,6 +27,7 @@ import type { HandPost } from "../../scripts/post-rules";
 export const post: HandPost = {
   caption: "Japan solved an American earthquake...\n\n#history #japan",
   paidVoiceSince: "2027-01-05", // a story only: the day the paid voice plan started
+  goodUntil: "2027-01-12", // news only: the last day it may go out. After it, the post is not packed or sent
   youtube: { title: "The wave with no earthquake", category: "education" }, // only if it goes there too
 };
 ```

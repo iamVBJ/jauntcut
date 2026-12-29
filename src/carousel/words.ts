@@ -1,8 +1,13 @@
 // What a slide says and has to show, shared by the drawing and the checks.
+import { checkedOn } from "../language";
 import type { Carousel, Slide } from "./schema";
 
-export const VISA = /\b(e-?visas?|visas?|eta|passports?)\b/i;
-const MONEY = /[$€£¥₹฿₫]|\b(rs|inr|usd|lkr|eur|gbp|thb|vnd|jpy|idr|myr|rupees?|dollars?|euros?|pounds?|baht|yen|dong|fares?|fees?)\b/i;
+// Hindi and Marathi add endings to a word, so only its start has to be one.
+const START = "(?<![\\p{L}\\p{M}])", END = "(?![\\p{L}\\p{M}])", DOT = "\\u093c?"; // DOT: the one under a letter, often left out
+// Words that only begin like one of these are left out: वीजेचा is "of electricity", फीसदी percent, यूरोप Europe,
+// पौंडिचेरी a town, and किरायेदार and भाडेकरू a tenant.
+export const VISA = new RegExp(`\\b(e-?visas?|visas?|eta|passports?)\\b|${START}(?:ई-?)?(?:वीज़(?:[ाे]|ों)|वीजा(?!ं)|वीज(?:े|ों)${END}|व्हिसा|पासपोर्ट|पारपत्र)`, "iu");
+const MONEY = new RegExp(`[$€£¥₹฿₫]|\\b(rs|inr|usd|lkr|eur|gbp|thb|vnd|jpy|idr|myr|rupees?|dollars?|euros?|pounds?|baht|yen|dong|fares?|fees?)\\b|${START}(?:(?:रु|रू)${END}|फ${DOT}ी${END}(?! सद)|रुप[एयै]|रूप[एय]ै?|डॉलर|(?:यू|यु)रो(?!प(?!ेक्षा|र्यंत|ैकी))|पाउंड|पौंड(?!िचे)|किरा[यए](?!ा?े?दार)|भाड${DOT}(?:े(?!कर)|[ा्])|शुल्क|फ${DOT}ीस(?!द))`, "iu");
 export const goesStale = (s: string) => VISA.test(s) || MONEY.test(s);
 
 // Every place `part` is said in `whole`, as [start, end]. A number has to match whole: 250 is not
@@ -12,7 +17,7 @@ export const spans = (whole: string, part: string) => {
   if (!part.trim()) return found;
   for (let i = whole.indexOf(part); i >= 0; i = whole.indexOf(part, i + 1)) {
     const end = i + part.length;
-    const cut = (/^\d/.test(part) && /\d[.,:]?$/.test(whole.slice(0, i))) || (/\d$/.test(part) && /^[.,:]?\d/.test(whole.slice(end)));
+    const cut = (/^\p{Nd}/u.test(part) && /\p{Nd}[.,:]?$/u.test(whole.slice(0, i))) || (/\p{Nd}$/u.test(part) && /^[.,:]?\p{Nd}/u.test(whole.slice(end)));
     if (!cut) found.push([i, end]);
   }
   return found;
@@ -27,14 +32,11 @@ export const day = (s: string) => {
   const at = /^\d{4}-\d{2}-\d{2}$/.test(s) ? Date.parse(s) : NaN;
   return !Number.isNaN(at) && new Date(at).toISOString().slice(0, 10) === s ? at / 86_400_000 : undefined;
 };
-const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 
 export const checkedLine = (c: Carousel, s: Slide): string | undefined => {
   const claims = mustShow(s).filter(goesStale);
   const days = c.facts.filter((f) => f.backs.some((b) => claims.some((t) => spans(t, b).length)) && day(f.checked)).map((f) => f.checked).sort();
-  if (!days.length) return undefined;
-  const [y, m, d] = days[0].split("-").map(Number);
-  return `Checked ${d} ${MONTHS[m - 1]} ${y}`;
+  return days.length ? checkedOn(days[0], c.language) : undefined;
 };
 
 // ---- what the page says it drew ----
@@ -50,5 +52,5 @@ export type DrawnText = {
 };
 // `natural` is the file's own size; 0 when it did not load, or was drawn some other way than <Photo>.
 export type DrawnPhoto = { src: string; width: number; height: number; natural: [number, number] };
-export type Drawn = { texts: DrawnText[]; photos?: DrawnPhoto[] };
+export type Drawn = { texts: DrawnText[]; photos?: DrawnPhoto[]; letters?: string[] }; // letters: what is wrong with how Hindi or Marathi is set
 export const REPORT = "carousel slide measured "; // starts the line the page writes on its console

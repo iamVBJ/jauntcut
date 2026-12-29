@@ -5,7 +5,8 @@ import { type Carousel, HEIGHT, type Slide, type Stop, type Way, WIDTH } from ".
 import { checkedLine, day, type Drawn, goesStale, mayShow, mustShow, pinsOf, spans, VISA } from "../src/carousel/words";
 import { kmBetween } from "../src/story/geo";
 import { collide } from "../src/story/safe";
-import { NUMBER } from "./script-rules";
+import { type Language, languageProblems } from "../src/language";
+import { amountsIn } from "./number-rules";
 
 const STALE = 30; // days
 const SLIDES = 10; // Instagram's publishing service; the app itself takes 20
@@ -19,16 +20,15 @@ const EDGE = 60; // px. The profile grid cuts 34 px off each side of a 4:5 post
 const COUNTER = { left: WIDTH - 170, top: 0, right: WIDTH, bottom: 120 }; // where the app writes "1/10"
 const SMALLEST = 30; // px: 11 points on a phone
 
-const numbersIn = (s: string) => [...s.matchAll(new RegExp(NUMBER.source, "gi"))].map((m) => [m.index, m.index + m[0].length]);
-const covers = (whole: string, parts: string[]) => {
+const covers = (whole: string, parts: string[], l?: Language) => {
   const said = parts.flatMap((p) => spans(whole, p));
-  return numbersIn(whole).every(([a, b]) => said.some(([from, to]) => from <= a && b <= to));
+  return amountsIn(whole, l).every(([a, b]) => said.some(([from, to]) => from <= a && b <= to));
 };
 
-const ALONE = /^(\p{L}+|[\d.,:]+)$/u; // one word or number: says nothing by itself, and is in texts it was not meant for
+const ALONE = /^([\p{L}\p{M}]+|[\p{Nd}.,:]+)$/u; // one word or number: says nothing by itself, and is in texts it was not meant for
 // A text sentence by sentence, each with where it is. Hashtags state nothing.
 const sentencesIn = (text: string) =>
-  [...text.matchAll(/[^\s][\s\S]*?(?:[.!?](?=\s)|(?=\n)|$)/g)].map((m) => ({ said: m[0], from: m.index, to: m.index + m[0].length })).filter((s) => s.said.replace(/#[\p{L}\p{N}_]+/gu, "").trim());
+  [...text.matchAll(/[^\s][\s\S]*?(?:[.!?।](?=\s)|(?=\n)|$)/g)].map((m) => ({ said: m[0], from: m.index, to: m.index + m[0].length })).filter((s) => s.said.replace(/#[\p{L}\p{M}\p{N}_]+/gu, "").trim());
 
 const minutes = (s: string) => {
   const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(s);
@@ -71,7 +71,7 @@ export const freshUntil = (c: Carousel): string | undefined => {
 };
 
 export const checkCarousel = (c: Carousel, today: string) => {
-  const problems: string[] = [], unsourced: string[] = [];
+  const problems = languageProblems([...c.slides.flatMap((s) => Object.values(s.words)), c.caption], c.language), unsourced: string[] = [];
   const now = day(today);
   if (now === undefined) throw new Error(`${today} is not a day`);
   const own = c.own ?? [], backs = c.facts.flatMap((f) => f.backs);
@@ -89,7 +89,7 @@ export const checkCarousel = (c: Carousel, today: string) => {
     if (s.alt.length > 1000) problems.push(`slide ${i + 1}: the description is ${s.alt.length} letters, 1000 at most`);
     if (s.kind === "visa" && !s.passport?.trim()) problems.push(`slide ${i + 1}: does not say whose passport the visa rules are for`);
   });
-  const tags = c.caption.match(/#[\p{L}\p{N}_]+/gu)?.length ?? 0;
+  const tags = c.caption.match(/#[\p{L}\p{M}\p{N}_]+/gu)?.length ?? 0;
   if (!c.caption.trim()) problems.push("no caption");
   if (c.caption.length > 2200) problems.push(`the caption is ${c.caption.length} letters, 2200 at most`);
   if (tags > 30) problems.push(`the caption has ${tags} hashtags, 30 at most`);
@@ -101,12 +101,12 @@ export const checkCarousel = (c: Carousel, today: string) => {
     { where: `slide ${i + 1}`, text: s.alt, picture: true }, // may name a visa without stating a rule; without a source it is listed
   ]), { where: "the caption", text: c.caption, picture: false }];
   for (const { where, text, picture } of said) {
-    const claim = text.replace(/^Day \d+\b/i, "");
+    const claim = text.replace(/^(?:Day|दिन|दिवस) \p{Nd}+(?![\p{L}\p{M}\p{N}_])/iu, "");
     const backed = backs.flatMap((b) => spans(text, b));
     const bare = sentencesIn(text).filter((s) => !backed.some(([from, to]) => from < s.to && to > s.from)).map((s) => s.said);
-    const rules = picture ? [] : bare.filter((s) => VISA.test(s.replace(/#[\p{L}\p{N}_]+/gu, "")));
+    const rules = picture ? [] : bare.filter((s) => VISA.test(s.replace(/#[\p{L}\p{M}\p{N}_]+/gu, "")));
     for (const rule of rules) problems.push(`${where}: "${rule}" has no source for its visa rule`);
-    if (!rules.length && !covers(claim, [...backs, ...own])) problems.push(`${where}: "${text}" has no source for every number in it`);
+    if (!rules.length && !covers(claim, [...backs, ...own], c.language)) problems.push(`${where}: "${text}" has no source for every number in it`);
     else for (const s of bare) if (claim.trim() && !names.has(text) && !rules.includes(s) && !unsourced.includes(s)) unsourced.push(s);
   }
   const anywhere = (words: string) => [...said.map((s) => s.text), ...c.slides.flatMap((s) => s.passport ?? [])].some((t) => spans(t, words).length);
@@ -135,12 +135,12 @@ const tidy = (s: string) => s.replace(/\s+/g, " ").trim();
 export const slideProblems = (c: Carousel, n: number, drawn: Drawn | undefined): string[] => {
   if (!drawn) return ["the slide was not measured"];
   const slide = c.slides[n - 1], checked = checkedLine(c, slide);
-  const problems: string[] = [];
+  const problems: string[] = c.language ? [...(drawn.letters ?? ["its letters were not looked at"])] : [];
   const seen = drawn.texts.filter((t) => !t.hidden).map((t) => ({ ...t, text: tidy(t.text) }));
   const must = [...mustShow(slide), ...(checked ? [checked] : [])].map(tidy);
   for (const m of must) if (!seen.some((t) => spans(t.text, m).length)) problems.push(`"${m}" is not on the slide`);
   const known = [...must, ...mayShow(slide)];
-  for (const t of seen) if (!covers(t.text, known)) problems.push(`"${t.text}" shows a number that is not in carousel.ts`);
+  for (const t of seen) if (!covers(t.text, known, c.language)) problems.push(`"${t.text}" shows a number that is not in carousel.ts`);
   const placed = seen.filter((t) => !t.loose);
   placed.forEach((t, i) => {
     if (t.size < SMALLEST) problems.push(`"${t.text}" is ${Math.floor(t.size)} px, ${SMALLEST} at least`);
