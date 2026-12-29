@@ -1,6 +1,7 @@
 // Makes topics/<name>/ with the files a post starts from, for `npm run new` and `npm run ideas -- start`.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { day as dayNumber } from "../src/carousel/words";
 import type { Idea } from "./idea-rules";
 import { type Kind, MAIN, SLUG } from "./mcp-files";
 
@@ -21,6 +22,7 @@ const put = (body: string, places: [at: string, becomes: string][]) => places.re
 // What an idea already says, in the starter file. What it does not say stays empty, for the check to ask for.
 const filled = (kind: Kind, body: string, idea: Idea, list: string) => {
   const { official } = idea, day = idea.now.date;
+  if (official && dayNumber(official.checked) === undefined) throw new Error(`${text(official.checked)}, when its official page was read, is not a day like 2027-01-10`);
   const about = [
     `From the idea list of ${list}. Why now: ${idea.now.why}${day ? `, ${day}` : ""}`, `Place: ${idea.place}`,
     "gives" in idea ? `What it gives the viewer: ${idea.gives}` : `The turn at the end: ${idea.turn}`,
@@ -40,7 +42,7 @@ const filled = (kind: Kind, body: string, idea: Idea, list: string) => {
   }
   // The day a page was read is only known for the official one, so the check asks for the others.
   const facts = [...idea.sources, ...(official && !idea.sources.some((s) => s.url === official.url) ? [{ claim: "the official page", url: official.url }] : [])]
-    .flatMap((s) => [note(s.claim), `{ backs: [], url: ${text(s.url)}, checked: "${s.url === official?.url ? official.checked : ""}" },`]);
+    .flatMap((s) => [note(s.claim), `{ backs: [], url: ${text(s.url)}, checked: ${text(s.url === official?.url ? official.checked : "")} },`]);
   return put(body, [head, title,
     ['type: "itinerary", // or "tips", which needs at least 3 tip slides', idea.kind === "trip" ? 'type: "itinerary", // or "tips", which needs at least 3 tip slides' : 'type: "tips", // at least 3 tip slides; or "itinerary"'],
     ["  slides: [\n", `  slides: [\n${rows([`{ kind: "cover", alt: "", words: { title: ${text(idea.hook)} } },`])}`],

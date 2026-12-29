@@ -165,6 +165,20 @@ test("a carousel started from an idea is a plan or tips, and no source counts as
   assert.ok(checkCarousel(carousel, "2026-12-25").problems.some((p) => /a\.example.*not a day/.test(p)));
   assert.ok(!s.has("topics/fort/post.ts"), "its caption is in carousel.ts");
 });
+test("nothing in an idea can become code in the file it starts", async () => {
+  const bad = '" + (globalThis.ran = true) + "\u2028globalThis.ran = true;\n*/ ${1} `', say = { ...IDEAS[0], title: bad, place: bad, hook: bad, gives: bad, turn: bad, passport: bad, questions: [bad], now: { why: bad, date: bad }, sources: [{ claim: bad, url: `https://a.example/${bad}` }] };
+  for (const kind of ["story", "carousel", "reel"]) {
+    const s = shortlist([say]), r = s.run("ideas.ts", "start", "1", "tide", kind);
+    assert.equal(r.exit, 0, r.said);
+    for (const f of readdirSync(join(s.root, "topics/tide")).filter((f) => f.endsWith(".ts"))) await import(pathToFileURL(join(s.root, "topics/tide", f)).href);
+    assert.equal((globalThis as { ran?: boolean }).ran, undefined, kind);
+    // The day an official page was read is a day, or nothing is started.
+    const wrong = shortlist([{ ...say, official: { url: "https://rail.example", checked: bad } }]), before = wrong.all(), no = wrong.run("ideas.ts", "start", "1", "tide", kind);
+    assert.equal(no.exit, 1, no.said);
+    assert.match(no.said, /is not a day/);
+    assert.deepEqual(wrong.all(), before);
+  }
+});
 test("an idea for a reel is a narrated video unless you say it is from your own clips", async () => {
   const s = shortlist();
   assert.equal(s.run("ideas.ts", "start", "3", "market").exit, 0);
