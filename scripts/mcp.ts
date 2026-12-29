@@ -164,7 +164,7 @@ export const makeServer = (files: Files, jobs: Jobs) => {
   });
 
   // ---------- Gathering ----------
-  server.registerTool("find_ideas", { title: "Find ideas", description: "Gathers topics for the coming weeks from public sources. Takes a few minutes the first time in a day.", annotations: { ...MAKES, openWorldHint: true } }, () => run([["ideas"]]));
+  server.registerTool("find_ideas", { title: "Find ideas", description: "Gathers topics for the coming weeks from public sources. Takes about ten minutes the first time in a day.", annotations: { ...MAKES, openWorldHint: true } }, () => run([["ideas"]]));
 
   server.registerTool("find_photos", {
     title: "Find photos", description: "Searches for photos that may be used, for a story or carousel. `near`: a carousel's stop by name, or latitude,longitude. `category`: on Wikimedia Commons. `words`: a search. Downloads nothing.",

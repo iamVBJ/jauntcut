@@ -1,7 +1,7 @@
 // Checks the topic finder's rules against hand-worked cases. No network.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { anniversary, checkShortlist, eventsWithPlace, type Idea, lookupJump, postingDays, type StoryIdea, trendTitles } from "./idea-rules";
+import { anniversary, checkShortlist, eventsWithPlace, type Idea, lookupJump, postingDays, rankJumps, type StoryIdea, trendTitles } from "./idea-rules";
 
 test("posting days run from two to six weeks ahead, across the new year", () => {
   const days = postingDays("2026-12-25");
@@ -49,6 +49,19 @@ test("too little history, or none, is reported as unknown and never as a jump", 
 test("days with no count are left out of a normal day, not read as zero", () => {
   const views = [...Array(25).fill(100), ...Array(25).fill(null), 300, 100, 100, 100, 100, 100, 100];
   assert.deepEqual(lookupJump(views), { peak: 300, usual: 100, times: 3 });
+});
+
+test("a place almost nobody looked up before does not top the list for it, and is not lost", () => {
+  const row = (place: string, peak: number, usual: number) => ({ place, peak, usual, times: Math.round((peak / usual) * 10) / 10 });
+  const island = row("Khvostof Island", 10185, 1), tower = row("Danube Flats", 14638, 5), town = row("Carmel", 152361, 574), battle = row("Kadesh", 19179, 384), jail = row("Polar bear jail", 8425, 130);
+  const { known, few } = rankJumps([island, battle, tower, town, jail]);
+  assert.deepEqual(known.map((j) => j.place), ["Carmel", "Polar bear jail", "Kadesh"]); // by how many times the usual
+  assert.deepEqual(few.map((j) => j.place), ["Danube Flats", "Khvostof Island"]); // by how many looked, as times says little
+});
+test("a hundred lookups a day is enough to compare with, and anything fewer is not", () => {
+  const at = (usual: number) => ({ place: "x", peak: 9000, usual, times: 90 });
+  assert.equal(rankJumps([at(100)]).known.length, 1);
+  assert.equal(rankJumps([at(99.5)]).few.length, 1);
 });
 
 test("trending searches are read from the feed with their size", () => {

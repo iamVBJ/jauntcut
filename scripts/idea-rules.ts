@@ -76,6 +76,14 @@ export const lookupJump = (views: (number | null)[], recent = 7, needed = 20) =>
   return { peak, usual, times: Math.round((peak / usual) * 10) / 10 };
 };
 
+// Only the thousand most-read pages of a day are seen, so a place with a handful of lookups a day always
+// shows as hundreds of times its usual. That says how unknown it was, not how much interest there is.
+export const FEW = 100; // lookups a day
+export const rankJumps = <T extends { peak: number; usual: number; times: number }>(jumps: T[]) => ({
+  known: jumps.filter((j) => j.usual >= FEW).sort((a, b) => b.times - a.times),
+  few: jumps.filter((j) => j.usual < FEW).sort((a, b) => b.peak - a.peak),
+});
+
 export const plain = (s: string) =>
   s.replace(/&(lt|gt|quot|apos|#39);/g, (_, e: string) => ({ lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" })[e]!).replace(/&amp;/g, "&").trim();
 

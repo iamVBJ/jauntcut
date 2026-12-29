@@ -150,10 +150,14 @@ One list holds five kinds of idea:
 | `trip` | Wikivoyage's routes up to 800 km across, judged at the middle of their stops |
 | `tip` | what people type into Google, and two weeks of news on visas and new flights: leads only |
 
+Lookups are ranked by how many times a place's usual day they reached. A place with fewer than 100 lookups
+on a usual day is listed apart (`unknownBefore` in `found.json`), by how many people looked: there, even a passing link
+makes thousands of times the usual. Look there too, for a place few people know.
+
 A month is good when it averages 15 to 28 °C with under 90 mm of rain. That misses snow and
 northern lights, which come from the festivals instead.
 
-It needs no key. Each site is asked once a second at most, so a first run takes a few minutes; it
+It needs no key. Each site is asked once a second at most, so a day's first run takes about ten minutes; it
 exits 1 and lists anything it could not read, and running it again asks only for that. Google's
 suggestions and news feed are not official services, and may stop working.
 

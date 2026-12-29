@@ -8,15 +8,15 @@
 // places looked up far more than usual this week (Wikipedia page views), and today's
 // trending searches that are a place (Google Trends); and, for travel, at what travel.ts gathers.
 // No account or key needed.
-// Asks slowly: Wikipedia answers about 10 page questions a minute, so a first run takes a few
-// minutes. Anything it could not read is listed and the script
+// Asks slowly: Wikipedia answers about 10 page questions a minute, so the first run of a day takes about
+// ten minutes. Anything it could not read is listed and the script
 // exits 1; run it again and it asks only for what is missing.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { get, today, unread } from "./ask";
 import { keepChoice, onPages, readChoice } from "./countries";
 import { anywhere, type Choice, codesIn, inChosen, nameOf, OFFBEAT, pageUrl, sayChoice, searchedIn } from "./country-rules";
-import { checkShortlist, type DatedEvent, eventsWithPlace, type FeedEvent, type Idea, lookupJump, missingKinds, postingDays, trendTitles } from "./idea-rules";
+import { checkShortlist, type DatedEvent, eventsWithPlace, type FeedEvent, FEW, type Idea, lookupJump, missingKinds, postingDays, rankJumps, trendTitles } from "./idea-rules";
 import { learn, standings } from "./result-rules";
 import { readResults, tell } from "./results";
 import { type Found, gatherTravel, readAdvice } from "./travel";
@@ -93,14 +93,12 @@ const placesLookedUp = async (about: string[]) => {
   const { kept: places, elsewhere, unknown: noCountry } = inChosen(all, about, (p) => at?.get(wikipedia(p.title))?.countries ?? []);
   const views = await wiki("daily views of places", places.map((p) => p.title), "pageviews");
   const unknown: string[] = [];
-  const jumps = places
-    .flatMap((p) => {
-      const jump = lookupJump(Object.values(views.find(p.title)?.pageviews ?? {}));
-      if (!jump) unknown.push(p.title);
-      return jump ? [{ place: p.title, about: p.description ?? "", ...jump }] : [];
-    })
-    .sort((a, b) => b.times - a.times);
-  return { looked: looked.size, steady: looked.size - asked.length, places: places.length, elsewhere: elsewhere.length, noCountry: noCountry.map((p) => p.title), jumps, unknown };
+  const { known, few } = rankJumps(places.flatMap((p) => {
+    const jump = lookupJump(Object.values(views.find(p.title)?.pageviews ?? {}));
+    if (!jump) unknown.push(p.title);
+    return jump ? [{ place: p.title, about: p.description ?? "", ...jump }] : [];
+  }));
+  return { looked: looked.size, steady: looked.size - asked.length, places: places.length, elsewhere: elsewhere.length, noCountry: noCountry.map((p) => p.title), jumps: known, unknownBefore: few, unknown };
 };
 
 const trendingSearches = async (choice: Choice) => {
@@ -160,19 +158,21 @@ const gather = async () => {
   // Dates come from another part of Wikipedia with its own limit, so they can be read meanwhile.
   // So do the travel sources.
   const [{ events, noPlace, elsewhere, noCountry }, lookups, travel] = await Promise.all([comingDates(choice.about), placesLookedUp(choice.about), gatherTravel(choice)]);
-  const { looked, steady, places, jumps, unknown } = lookups, trending = await trendingSearches(choice);
+  const { looked, steady, places, jumps, unknownBefore, unknown } = lookups, trending = await trendingSearches(choice);
 
   mkdirSync(join(DIR, today), { recursive: true });
-  writeFileSync(join(DIR, today, "found.json"), JSON.stringify({ made: today, choice, events, jumps, unknown, trending: trending.all, travel, noCountry: { events: noCountry, lookups: lookups.noCountry, trending: trending.noCountry }, unread }, null, 1) + "\n");
+  writeFileSync(join(DIR, today, "found.json"), JSON.stringify({ made: today, choice, events, jumps, unknownBefore, unknown, trending: trending.all, travel, noCountry: { events: noCountry, lookups: lookups.noCountry, trending: trending.noCountry }, unread }, null, 1) + "\n");
 
   const round = events.filter((e) => e.round);
   console.log(`DATES: ${events.length} events with a place, ${round.length} of them round anniversaries; ${noPlace} have no place and were left out${others(choice.about, elsewhere, noCountry.length)}`);
   const shown = choice.about.length ? events : round; // few enough to show, once the countries are chosen
   for (const e of shown.slice(0, choice.about.length ? SHOWN : undefined)) console.log(`  ${e.date}  ${String(e.years).padStart(4)} years  ${e.text}  [${e.places.map((p) => p.name).join(", ")}]`);
   if (choice.about.length && events.length > SHOWN) console.log(`  and ${events.length - SHOWN} more in found.json`);
-  const big = jumps.filter((j) => j.times >= JUMP);
-  console.log(`\nLOOKUPS: ${looked} most-read pages, ${steady} always popular and not asked about; ${places} of the rest are places, ${big.length} at ${JUMP}x usual or more; ${unknown.length} could not be compared (too little history, or views not read)${others(choice.about, lookups.elsewhere, lookups.noCountry)}`);
-  for (const j of big) console.log(`  ${`${j.times}x`.padStart(7)}  ${j.place} (${j.about}): ${j.peak} against ${j.usual}`);
+  const big = jumps.filter((j) => j.times >= JUMP), sudden = unknownBefore.filter((j) => j.times >= JUMP);
+  console.log(`\nLOOKUPS: ${looked} most-read pages, ${steady} always popular and not asked about; ${places} of the rest are places, ${big.length + sudden.length} at ${JUMP}x usual or more; ${unknown.length} could not be compared (too little history, or views not read)${others(choice.about, lookups.elsewhere, lookups.noCountry)}`);
+  list(big.map((j) => `${`${j.times}x`.padStart(7)}  ${j.place} (${j.about}): ${j.peak} against ${j.usual}`));
+  console.log(`  ALMOST UNKNOWN BEFORE: ${sudden.length} with fewer than ${FEW} lookups on a usual day, so how many times says little; by lookups on their best day`);
+  list(sudden.map((j) => `${String(j.peak).padStart(7)}  ${j.place} (${j.about})`));
   if (unknown.length) console.log(`  not compared: ${unknown.join(", ")}`);
   console.log(`\nSEARCHES: ${trending.all.length} trending in ${searchedIn(choice).map(nameOf).join(", ")}, ${trending.spots.length} are places${choice.about.length ? " in the chosen countries" : ""}; the rest are in found.json${others(choice.about, trending.elsewhere, trending.noCountry)}`);
   for (const t of trending.spots) console.log(`  ${t.country}  ${t.search} -> ${t.place} (${t.size}): ${t.news}`);
