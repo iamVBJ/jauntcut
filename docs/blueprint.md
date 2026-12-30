@@ -39,7 +39,8 @@ ideas -> you pick -> script -> script check -> you approve -> map -> scenes -> s
 | 1. Find | `npm run ideas` | `ideas/<date>/found.json`: raw candidates for history and places, travel, what if, space, how it works, facts, farming, defence and news explained |
 | | `npm run ideas -- for <countries>`, `npm run ideas -- about <countries>` | `ideas/choice.json`: who ideas are for, and the countries they are about. Until you choose: for India, about anywhere |
 | | `npm run ideas -- kinds <kinds, or all>` | the kinds to look for, kept in the same file. Until you choose: all twelve |
-| 2. Shortlist | write `ideas/<date>/shortlist.json`, then `npm run ideas -- check` | 8 to 10 ideas, at least one of each kind it was gathered for, scored and ranked |
+| | `npm run ideas -- in <languages>` | the languages whose questions, news and Wikipedia lookups are read, kept in the same file: English, Hindi, Marathi. Until you choose: English |
+| 2. Shortlist | write `ideas/<date>/shortlist.json`, then `npm run ideas -- check` | 8 to 10 ideas, at least one of each kind it was gathered for, and one in Hindi or Marathi if it was gathered in them, scored and ranked |
 | 3. Pick | `npm run ideas -- start <number> <slug>`; for the others set `decision` to `later` or `no` | the post, with the idea's hook, questions and sources in its file. The same idea is not offered twice, and its results are known by kind |
 | 4. Script | write `topics/<slug>/story.ts`, then `npm run script <slug>` | the script by scene, each viewer question beside its answer, and anything missing. Without an idea from the list, start with `npm run new <slug> story` |
 | 5. Map | `npm run map <slug>` | `topics/<slug>/map.json`: the coastline this story needs |
@@ -299,7 +300,7 @@ that was sorted in before a rename.
 | Map maths | `src/story/geo.ts` | places to pixels, camera moves, coastlines |
 | Carousels | `src/carousel/`, `scripts/carousel.ts`, `carousel-rules.ts` | checks the facts, days and slides of a carousel, draws and exports it |
 | Photos | `scripts/photos.ts`, `photo-rules.ts`, `src/carousel/Photo.tsx` | finds real photos for a carousel, keeps their licence and credit |
-| Idea rules | `scripts/idea-rules.ts`, `kinds.ts`, `knowledge-rules.ts` | the kinds, what each needs, scoring, dates, spotting sudden interest |
+| Idea rules | `scripts/idea-rules.ts`, `kinds.ts`, `knowledge-rules.ts`, `idea-languages.ts` | the kinds, the languages, what each needs, scoring, dates, spotting sudden interest |
 | Results | `scripts/results.ts`, `result-rules.ts` | notes how posts did, and what that says about each kind of idea |
 | Vision tools | `scripts/*.swift` | faces, cutouts, depth, steadying, on this Mac only |
 | Render | `scripts/render.sh` | runs the steps above in order |
@@ -388,6 +389,7 @@ Raw footage is never uploaded: all picture analysis runs on this Mac.
 | --- | --- | --- |
 | How ideas are found or scored | `scripts/ideas.ts`, `scripts/travel.ts`, `scripts/knowledge.ts` and their rules in `scripts/idea-rules.ts`, `scripts/travel-rules.ts`, `scripts/knowledge-rules.ts`; the kinds in `scripts/kinds.ts` | `npm run ideas-test` |
 | The choice of countries, their names, and what is asked for each | `scripts/country-rules.ts`, `scripts/countries.ts` | `npm run ideas-test` |
+| The languages ideas come in, and what is asked in Hindi and Marathi | `scripts/idea-languages.ts` | `npm run ideas-test` |
 | What results teach, and when they count | `scripts/result-rules.ts`, `scripts/results.ts` | `npm run ideas-test` |
 | How stories are drawn, or the order of a render | `scripts/render.sh`, and `STORY_GL` in `scripts/bundle.ts` for the graphics chip | `npm run story-test` and `npm run gates-test` |
 | Voice timing, sound, the scene kit, the script check or the map | `src/story/`, `scripts/script-rules.ts`, `scripts/mix-rules.ts` | `npm run story-test` |
@@ -414,7 +416,7 @@ compare with. It covers footage reels only, not stories.
 
 - **Scheduled making.** Posting at a chosen time works; finding and making the next post is started by hand.
 - **Trending videos as an idea source.** This needs a YouTube key.
-- **Hindi and Marathi** for the titles of footage reels, and for finding topics.
+- **Hindi and Marathi** for the titles of footage reels.
 - **Buttons on the screen** that start, pack or post something. It only shows.
 - **City maps** for carousels and stories. The map data has coastlines only.
 - **Automatic tests on GitHub.** Tests run on this Mac, by hand.

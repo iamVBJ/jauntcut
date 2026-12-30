@@ -63,6 +63,11 @@ export const aboutFarming = (event: string) => FARMING.test(event);
 const DEFENCE = /\b(submarines?|aircraft carriers?|warships?|battleships?|frigates?|destroyers?|(fighter|stealth) (jets?|aircraft|planes?)|bombers?|(first|battle|enemy|armou?red) tanks?|missiles?|radar|torpedo(es)?|navy|naval|air force|(?<!salvation )army|battle of|siege of|(atomic|nuclear|hydrogen) (bombs?|weapons?|tests?))\b/i;
 export const aboutDefence = (event: string) => DEFENCE.test(event);
 
+// What Wikidata calls a Hindi or Marathi page in English, by the page's own title. One it doesn't have is not in here.
+type Entity = { labels?: { en?: { value: string } }; descriptions?: { en?: { value: string } }; sitelinks?: Record<string, { title: string }> };
+export const calledInEnglish = ({ entities = {} }: { entities?: Record<string, Entity> }, site: string) =>
+  new Map(Object.values(entities).flatMap((e) => (e.sitelinks?.[site] ? [[e.sitelinks[site].title, { called: e.labels?.en?.value ?? "", about: e.descriptions?.en?.value ?? "" }] as const] : [])));
+
 // Read off a page's own short description. One that has none stays in: that is not known to be a person or a show.
 const NOT = /\((born|died|\d{3,4}\s*[–-])|\b(actor|actress|singer|rapper|musician|politician|cricketer|footballer|wrestler|boxer|player|racing driver|businessman|businesswoman|entrepreneur|comedian|youtuber|influencer|director|producer|author|fashion model|sportsperson|criminal|murderer|president of|prime minister of|film|movie|television|tv|(?<!mathematical )series|sitcom|(?<!(rainy|dry|wet|monsoon|growing|hurricane|cyclone) )season|episode|album|song|single(?!-)|(?<!(frequency|energy|spectral) )band|soundtrack|video game|anime|manga|novel|comics|franchise|streaming|tournament|championship|league|(?<!menstrual )cup|football|cricket|basketball|wrestling|olympics|sports|draft|(topics|page) (referred|that)|wikimedia|list of|lists? of|websites?|social media)\b/i;
 const NOT_TITLE = /^(lists? of|personal life of)\b|^\d{4} in\b/i;

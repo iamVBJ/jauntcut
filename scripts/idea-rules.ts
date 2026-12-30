@@ -1,6 +1,8 @@
 // The topic finder's rules: which days we can post on, what counts as an anniversary or a jump
 // in interest, and what an idea needs before it is shown. No network here; see ideas.ts.
 import { day, VISA } from "../src/carousel/words";
+import { type Language, languageProblems } from "../src/language";
+import { asksIf, ifWords, isSpoken, type Spoken } from "./idea-languages";
 import { FIRST_KINDS, KINDS, KNOWLEDGE, type IdeaKind, kindCalled, nameOfKind, TRAVEL } from "./kinds";
 import { type Advice, comingMonths, MONTHS } from "./travel-rules";
 
@@ -9,6 +11,7 @@ export type DatedEvent = { date: string; year: number; years: number; round: boo
 export type Score = 0 | 1 | 2;
 type AnyIdea = {
   title: string;
+  language?: Language; // its hook and questions are in, and so will the post be; English if not given
   place?: string; // a story and the travel kinds have one
   hook: string; // the first spoken line, or the words on the cover
   questions: string[]; // what a viewer will ask, and the post will answer
@@ -95,9 +98,9 @@ export const lookupJump = (views: (number | null)[], recent = 7, needed = 20) =>
 // Only the thousand most-read pages of a day are seen, so a place with a handful of lookups a day always
 // shows as hundreds of times its usual. That says how unknown it was, not how much interest there is.
 export const FEW = 100; // lookups a day
-export const rankJumps = <T extends { peak: number; usual: number; times: number }>(jumps: T[]) => ({
-  known: jumps.filter((j) => j.usual >= FEW).sort((a, b) => b.times - a.times),
-  few: jumps.filter((j) => j.usual < FEW).sort((a, b) => b.peak - a.peak),
+export const rankJumps = <T extends { peak: number; usual: number; times: number }>(jumps: T[], least = FEW) => ({
+  known: jumps.filter((j) => j.usual >= least).sort((a, b) => b.times - a.times),
+  few: jumps.filter((j) => j.usual < least).sort((a, b) => b.peak - a.peak),
 });
 
 export const plain = (s: string) =>
@@ -144,7 +147,13 @@ const checkTravel = (idea: TravelIdea, { today, advice }: Known) => {
 // News is old within weeks, so it goes out sooner than the rest: from the day of the list, for two weeks.
 const newsDays = (days: string[]) => postingDays(days[0], -14, 0);
 
-const checkKnowledge = (idea: KnowledgeIdea, today: string) => {
+// Whether its words are in the language it says. When that is not clear, there is no saying how its "if" is written either.
+const checkLanguage = ({ language, hook, questions }: Idea) =>
+  language !== undefined && (!isSpoken(language) || (language as string) === "en")
+    ? { problems: [`"${language}" is not a language it knows: write "hi" for Hindi or "mr" for Marathi, and nothing for English`], clear: false }
+    : { problems: languageProblems([hook, ...(questions ?? [])], language), clear: !!language || !languageProblems([hook, ...(questions ?? [])], language).length };
+
+const checkKnowledge = (idea: KnowledgeIdea, today: string, clear: boolean) => {
   const problems: string[] = [], now = day(today)!;
   if (idea.format !== "carousel" && idea.format !== "reel") problems.push(`"${idea.format}" is not a carousel or a reel`);
   if (!idea.turn?.trim()) problems.push("has no turn: what the viewer didn't expect");
@@ -153,7 +162,7 @@ const checkKnowledge = (idea: KnowledgeIdea, today: string) => {
   else if (idea.kind === "defence" && own < 2) problems.push("needs two sites of its own: what one side says of itself is not enough, and pages anyone can write don't count");
   else if (!own) problems.push("needs a source of its own: a page anyone can write, or a list of others, is not enough");
   if (idea.kind === "whatif") {
-    if (!/\bif\b/i.test(idea.hook)) problems.push('its hook does not say "if", so it could be taken for something that happened');
+    if (clear && !asksIf(idea.hook, idea.language)) problems.push(`its hook does not say "if"${idea.language ? ` (${ifWords(idea.language)})` : ""}, so it could be taken for something that happened`);
     if (!idea.known?.some((k) => k.trim())) problems.push("does not say what is known");
     if (!idea.guess?.trim()) problems.push("does not say what is only a guess");
   }
@@ -205,6 +214,9 @@ export const rankIdeas = <T extends Idea>(ideas: T[], learned: Record<string, nu
 // `wanted`: the kinds the list is for. One that does not say was for the first five.
 export const missingKinds = (ideas: Idea[], wanted: readonly IdeaKind[] = FIRST_KINDS) => wanted.filter((k) => !ideas.some((i) => (i.kind ?? "story") === k));
 
+// English is not asked for: a list in Hindi may well have an idea in English, or have none.
+export const missingLanguages = (ideas: Idea[], wanted: readonly Spoken[]) => wanted.filter((l) => l !== "en" && !ideas.some((i) => i.language === l));
+
 export const checkShortlist = (ideas: Idea[], days: string[], earlier: Idea[], known?: Known, learned: Record<string, number> = {}) => {
   const problems: string[] = [];
   for (const idea of ideas) {
@@ -212,13 +224,15 @@ export const checkShortlist = (ideas: Idea[], days: string[], earlier: Idea[], k
     const scores = idea.scores as Record<string, Score | undefined>, tests = testsOf(idea);
     if (!KINDS.includes(idea.kind ?? "story")) say(`"${idea.kind}" is not a kind of idea: ${kindCalled(String(idea.kind)) ? `write ${kindCalled(String(idea.kind))}` : KINDS.join(", ")}`);
     for (const test of tests) if (scores[test] !== 1 && scores[test] !== 2) say(`${test} scores ${scores[test] ?? "nothing"}, needs 1 or 2`);
+    const language = checkLanguage(idea);
+    language.problems.forEach(say);
     if (isTravel(idea)) {
       if (!known) throw new Error("travel ideas are checked against today and the travel advice: pass both");
       checkTravel(idea, known).forEach(say);
     }
     if (isKnowledge(idea)) {
       if (!known) throw new Error(`${nameOfKind(idea.kind)} ideas are checked against today: pass it`);
-      checkKnowledge(idea, known.today).forEach(say);
+      checkKnowledge(idea, known.today, language.clear).forEach(say);
     }
     const sites = sitesOf(idea);
     if (sites < 2) say(`sources come from ${sites} site, needs 2`);

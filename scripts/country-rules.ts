@@ -1,8 +1,10 @@
 // Which countries ideas are for and about: reading their names, and what to ask for them.
 // No network here; see ideas.ts and travel.ts.
+import { NAMES } from "../src/language";
+import { countryIn, editionsFor, isSpoken, languagesOf, type Spoken, TRIPS_IN } from "./idea-languages";
 import { type IdeaKind, isKind, KINDS, nameOfKind } from "./kinds";
 
-export type Choice = { for: string[]; about: string[]; kinds?: IdeaKind[] }; // two-letter codes; no `about`: anywhere; no `kinds`: all
+export type Choice = { for: string[]; about: string[]; kinds?: IdeaKind[]; languages?: Spoken[] }; // two-letter codes; no `about`: anywhere; no `kinds`: all; no `languages`: English
 export const kindsOf = (c: Choice): IdeaKind[] => c.kinds ?? [...KINDS];
 export const USUAL: Choice = { for: ["IN"], about: [] };
 
@@ -39,16 +41,16 @@ export const anywhere = (said: string) => /^anywhere$/i.test(said.trim());
 
 export const isChoice = (c: unknown): c is Choice => {
   const known = (l: unknown): l is string[] => Array.isArray(l) && l.every((x) => typeof x === "string" && names.has(x));
-  const { for: whom, about, kinds } = (c ?? {}) as Partial<Choice>;
-  return known(whom) && whom.length > 0 && known(about) && (kinds === undefined || (Array.isArray(kinds) && kinds.length > 0 && kinds.every(isKind)));
+  const { for: whom, about, kinds, languages } = (c ?? {}) as Partial<Choice>;
+  return known(whom) && whom.length > 0 && known(about) && (kinds === undefined || (Array.isArray(kinds) && kinds.length > 0 && kinds.every(isKind))) && (languages === undefined || (Array.isArray(languages) && languages.length > 0 && languages.every(isSpoken)));
 };
 const listed = (all: string[]) => all.map(nameOf).join(", ");
 export const sayChoice = (c: Choice) =>
-  `Ideas for ${listed(c.for)}, about ${c.about.length ? listed(c.about) : "anywhere"}\n  change it: npm run ideas -- for <countries>, npm run ideas -- about <countries, or anywhere>\nKinds: ${kindsOf(c).map(nameOfKind).join(", ")}\n  change it: npm run ideas -- kinds <kinds, or all>`;
+  `Ideas for ${listed(c.for)}, about ${c.about.length ? listed(c.about) : "anywhere"}\n  change it: npm run ideas -- for <countries>, npm run ideas -- about <countries, or anywhere>\nKinds: ${kindsOf(c).map(nameOfKind).join(", ")}\n  change it: npm run ideas -- kinds <kinds, or all>\nLanguages: ${languagesOf(c).map((l) => NAMES[l]).join(", ")}\n  change it: npm run ideas -- in <languages>`;
 
-// Suggestions and headlines are asked for by the country's name, in English. Georgia is a state too.
+// Suggestions and headlines are asked for by the country's name, in the language they are read in. Georgia is a state too.
 const asked = (code: string) => (code === "GE" ? "Georgia country" : nameOf(code));
-export const questionsFor = (c: Choice): { start: string; country: string }[] =>
+const inEnglish = (c: Choice) =>
   c.for.flatMap((country) => {
     const from = asked(country).toLowerCase();
     const starts = c.about.length
@@ -59,7 +61,14 @@ export const questionsFor = (c: Choice): { start: string; country: string }[] =>
       : [`visa free countries for ${from} passport`, `visa requirements for ${from} passport holders`, "cheapest way to get to", "when to book flights to", "is it worth visiting", "things to know before travelling to", "best time to visit", "how many days are enough for"];
     return starts.map((start) => ({ start, country }));
   });
-export const newsAbout = (c: Choice): { about: string; country: string }[] =>
+export type Question = { start: string; country: string; language: Spoken };
+export const questionsFor = (c: Choice): Question[] =>
+  languagesOf(c).flatMap<Question>((language) =>
+    language === "en" ? inEnglish(c).map((q) => ({ ...q, language })) : c.for.flatMap((country) => {
+      const { anywhere: open, about } = TRIPS_IN[language];
+      return (c.about.length ? c.about.flatMap((a) => about(countryIn(a, language), a === country)) : open).map((start) => ({ start, country, language }));
+    }));
+const newsInEnglish = (c: Choice) =>
   c.for.flatMap((country) => {
     const from = asked(country);
     const all = c.about.length
@@ -67,6 +76,13 @@ export const newsAbout = (c: Choice): { about: string; country: string }[] =>
       : [`visa rules ${from} travellers`, `visa free ${from} passport`, `new direct flight from ${from}`, "e-visa launch tourists"];
     return all.map((about) => ({ about, country }));
   });
+export type Subject = { about: string; country: string; language: Spoken };
+export const newsAbout = (c: Choice): Subject[] =>
+  languagesOf(c).flatMap<Subject>((language) =>
+    language === "en" ? newsInEnglish(c).map((n) => ({ ...n, language })) : editionsFor(c.for, language).flatMap((country) => {
+      const { news, newsAbout: on } = TRIPS_IN[language];
+      return (c.about.length ? c.about.flatMap((a) => on(countryIn(a, language), c.for.every((f) => f === a))) : news).map((about) => ({ about, country, language }));
+    }));
 export const searchedIn = (c: Choice) => [...new Set([...c.for, "US", "GB"])];
 
 // What is in the chosen countries. The rest is told apart, so that nothing goes unsaid.

@@ -42,7 +42,7 @@
     "photos": "node --env-file-if-exists=.env --import tsx scripts/photos.ts",
     "carousel-test": "tsx --test scripts/carousel_test.ts scripts/photo_test.ts",
     "ideas": "tsx scripts/ideas.ts",
-    "ideas-test": "tsx --test scripts/ideas_test.ts scripts/country_test.ts scripts/travel_test.ts scripts/knowledge_test.ts scripts/results_test.ts",
+    "ideas-test": "tsx --test scripts/ideas_test.ts scripts/country_test.ts scripts/travel_test.ts scripts/knowledge_test.ts scripts/idea_language_test.ts scripts/results_test.ts",
     "results": "tsx scripts/results.ts",
     "post": "node --env-file-if-exists=.env --import tsx scripts/post.ts",
     "pack": "tsx scripts/pack.ts",

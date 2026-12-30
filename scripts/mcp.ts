@@ -171,7 +171,7 @@ export const makeServer = (files: Files, jobs: Jobs) => {
   });
 
   // ---------- Gathering ----------
-  server.registerTool("find_ideas", { title: "Find ideas", description: "Gathers topics for the coming weeks from public sources: history and places, travel, what if, space, how things work, facts, farming, defence and the news. All are leads: read the pages behind one before it is used. Takes about ten minutes the first time in a day.", annotations: { ...MAKES, openWorldHint: true } }, () => run([["ideas"]]));
+  server.registerTool("find_ideas", { title: "Find ideas", description: "Gathers topics for the coming weeks from public sources: history and places, travel, what if, space, how things work, facts, farming, defence and the news. Reads English sources, and Hindi or Marathi ones where they were chosen. All are leads: read the pages behind one before it is used. Takes ten to fifteen minutes the first time in a day.", annotations: { ...MAKES, openWorldHint: true } }, () => run([["ideas"]]));
 
   server.registerTool("find_photos", {
     title: "Find photos", description: "Searches for photos that may be used, for a story or carousel. `near`: a carousel's stop by name, or latitude,longitude. `category`: on Wikimedia Commons. `words`: a search. Downloads nothing.",

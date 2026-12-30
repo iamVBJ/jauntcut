@@ -2,6 +2,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { day as dayNumber } from "../src/carousel/words";
+import { NAMES } from "../src/language";
+import { isSpoken, KNOWN_OR_GUESS } from "./idea-languages";
 import type { Idea } from "./idea-rules";
 import { type Kind, MAIN, SLUG } from "./mcp-files";
 
@@ -21,7 +23,9 @@ const put = (body: string, places: [at: string, becomes: string][]) => places.re
 
 // What an idea already says, in the starter file. What it does not say stays empty, for the check to ask for.
 const filled = (kind: Kind, body: string, idea: Idea, list: string) => {
-  const { official } = idea, day = idea.now.date;
+  const { official, language } = idea, day = idea.now.date;
+  if (language !== undefined && (!isSpoken(language) || (language as string) === "en")) throw new Error(`${text(String(language))} is not a language it knows: write "hi" or "mr" in the list, and nothing for English`);
+  if (language && kind === "reel") throw new Error(`a reel's titles are drawn letter by letter, which breaks ${NAMES[language]}: start it as a story or carousel`);
   if (official && dayNumber(official.checked) === undefined) throw new Error(`${text(official.checked)}, when its official page was read, is not a day like 2027-01-10`);
   const isNews = idea.kind === "news", whatIf = idea.kind === "whatif", known = whatIf && "known" in idea ? (idea.known ?? []) : [], guess = whatIf && "guess" in idea ? idea.guess : undefined;
   if (isNews && (!day || dayNumber(day) === undefined)) throw new Error("a news idea needs the day to post it by, now.date in the list, like 2027-01-10");
@@ -36,11 +40,13 @@ const filled = (kind: Kind, body: string, idea: Idea, list: string) => {
   ];
   const head: [string, string] = ["export const ", `${about.map(note).join("\n")}\nexport const `];
   if (kind === "reel") return put(body, [head, ['hook: "Your opening line"', `hook: ${text(idea.hook)}`], ['place: "Place · City"', idea.place ? `place: ${text(idea.place)}` : 'place: "",\n  placeTag: false']]);
-  const title: [string, string] = ['title: "",', `title: ${text(idea.title)},`], rows = (all: string[]) => all.map((l) => `    ${l}\n`).join("");
+  const title: [string, string] = ['title: "",', `title: ${text(idea.title)},`];
+  const inIts = language ? [[body.split("\n").find((l) => l.startsWith("  // language: "))!, `  language: ${text(language)},`] as [string, string]] : [];
+  const rows = (all: string[]) => all.map((l) => `    ${l}\n`).join("");
   if (kind === "story") {
     const pages = [...idea.sources, ...(official && !idea.sources.some((s) => s.url === official.url) ? [{ claim: `the official page, read ${official.checked}`, url: official.url }] : [])];
-    const asked = [...idea.questions, ...(whatIf ? ["What is known, and what is only a guess?"] : [])];
-    return put(body, [head, title,
+    const asked = [...idea.questions, ...(whatIf ? [KNOWN_OR_GUESS[language ?? "en"]] : [])];
+    return put(body, [head, title, ...inIts,
       ...(idea.place ? [] : [[body.split("\n").find((l) => l.startsWith("  map: ")) + "\n", ""] as [string, string]]),
       ["  lines: [\n", `  lines: [\n${rows([`{ caption: ${text(idea.hook)} },`])}`],
       ["  questions: [\n", `  questions: [\n${rows(asked.map((q) => `{ ask: ${text(q)}, answer: "" },`))}`],
@@ -49,7 +55,7 @@ const filled = (kind: Kind, body: string, idea: Idea, list: string) => {
   // The day a page was read is only known for the official one, so the check asks for the others.
   const facts = [...idea.sources, ...(official && !idea.sources.some((s) => s.url === official.url) ? [{ claim: "the official page", url: official.url }] : [])]
     .flatMap((s) => [note(s.claim), `{ backs: [], url: ${text(s.url)}, checked: ${text(s.url === official?.url ? official.checked : "")} },`]);
-  return put(body, [head, title,
+  return put(body, [head, title, ...inIts,
     ['type: "itinerary", // or "tips", which needs at least 3 tip slides', idea.kind === "trip" ? 'type: "itinerary", // or "tips", which needs at least 3 tip slides' : 'type: "tips", // at least 3 tip slides; or "itinerary"'],
     ["  slides: [\n", `  slides: [\n${rows([`{ kind: "cover", alt: "", words: { title: ${text(idea.hook)} } },`])}`],
     ["  facts: [\n", `  facts: [\n${rows(facts)}`]]);

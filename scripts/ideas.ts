@@ -6,23 +6,26 @@
 //   npm run ideas -- for India, Japan      who they are for: the questions, news and searches read
 //   npm run ideas -- about Oman, Japan     the countries they are about, or: about anywhere
 //   npm run ideas -- kinds what if, space  the kinds to look for, or: kinds all
+//   npm run ideas -- in Hindi, Marathi     the languages of the questions, news and lookups read; English if not chosen
 //   npm run ideas -- choice                says what is chosen
 // For stories it looks at three places: dates coming up 2 to 6 weeks from now (Wikipedia, "on this day"),
 // places looked up far more than usual this week (Wikipedia page views), and today's
 // trending searches that are a place (Google Trends); and, for travel, at what travel.ts gathers.
 // No account or key needed.
 // Asks slowly: Wikipedia answers about 10 page questions a minute, so the first run of a day takes about
-// ten minutes. Anything it could not read is listed and the script
+// ten minutes, or fifteen with Hindi and Marathi. Anything it could not read is listed and the script
 // exits 1; run it again and it asks only for what is missing.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { type Language, NAMES } from "../src/language";
 import { get, today, unread, wikiToday } from "./ask";
 import { keepChoice, onPages, readChoice } from "./countries";
 import { anywhere, type Choice, codesIn, inChosen, kindsOf, nameOf, OFFBEAT, pageUrl, sayChoice, searchedIn } from "./country-rules";
-import { anniversary, checkShortlist, type DatedEvent, eventsWithPlace, type FeedEvent, FEW, type Idea, lookupJump, missingKinds, postingDays, rankIdeas, rankJumps, trendTitles } from "./idea-rules";
+import { inLanguage, isSpoken, languagesIn, languagesOf, type Spoken } from "./idea-languages";
+import { anniversary, checkShortlist, type DatedEvent, eventsWithPlace, type FeedEvent, FEW, type Idea, lookupJump, missingKinds, missingLanguages, postingDays, rankIdeas, rankJumps, trendTitles } from "./idea-rules";
 import { FIRST_KINDS, type IdeaKind, isKind, kindsIn, KNOWLEDGE, nameOfKind, TRAVEL } from "./kinds";
 import { gatherKnowledge, sayKnowledge } from "./knowledge";
-import { aboutDefence, aboutFarming, aboutScience, notASubject } from "./knowledge-rules";
+import { aboutDefence, aboutFarming, aboutScience, calledInEnglish, endingOf, notASubject } from "./knowledge-rules";
 import { learn, standings } from "./result-rules";
 import { readResults, tell } from "./results";
 import { startTopic } from "./start-topic";
@@ -36,13 +39,17 @@ const STEADY_DAYS = [21, 35]; // most-read on both of these days: always popular
 const JUMP = 2; // times the usual, to be printed; every one is in found.json
 const SHOWN = 25; // of each list, to be printed; every one is in found.json
 
+// Hindi and Marathi Wikipedia are read by far fewer people, so they are measured on their own scale.
+const MOST_READ = 100; // pages of a day: further down, a Marathi one has a few dozen readers
+const FEW_READERS = 20; // lookups on a usual day; below that, twice as many can be chance
+
 const daysAgo = (n: number) => new Date(Date.parse(wikiToday) - n * 86_400_000).toISOString().slice(0, 10);
 
 type WikiPage = { title: string; description?: string; coordinates?: { lat: number; lon: number }[]; pageviews?: Record<string, number | null> };
 type Renamed = { from: string; to: string }[];
 
 // Long answers come in parts; each part adds to the pages already read.
-const wiki = async (what: string, titles: string[], prop: string) => {
+const wiki = async (what: string, titles: string[], prop: string, language: Spoken = "en") => {
   const pages = new Map<string, WikiPage>();
   const renamed = new Map<string, string>();
   for (let i = 0; i < titles.length; i += 50) {
@@ -50,7 +57,7 @@ const wiki = async (what: string, titles: string[], prop: string) => {
     while (more) {
       const q = new URLSearchParams({ action: "query", format: "json", redirects: "1", colimit: "max", prop, titles: titles.slice(i, i + 50).join("|"), ...more });
       if (!prop.includes("coordinates")) q.delete("colimit");
-      const body = await get(`${what} ${i + 1}-${Math.min(i + 50, titles.length)}`, `https://en.wikipedia.org/w/api.php?${q}`);
+      const body = await get(`${what} ${i + 1}-${Math.min(i + 50, titles.length)}`, `https://${language}.wikipedia.org/w/api.php?${q}`);
       if (!body) break;
       const j = JSON.parse(body) as { continue?: Record<string, string>; query?: { pages?: Record<string, WikiPage>; normalized?: Renamed; redirects?: Renamed } };
       for (const r of [...(j.query?.normalized ?? []), ...(j.query?.redirects ?? [])]) renamed.set(r.from, r.to);
@@ -90,9 +97,9 @@ const comingDates = async (about: string[], days: Days) => {
   return { events: kept, noPlace, elsewhere: elsewhere.length, noCountry: unknown };
 };
 
-const mostRead = async (daysBack: number) => {
+const mostRead = async (daysBack: number, language: Spoken = "en") => {
   const date = daysAgo(daysBack);
-  const body = await get(`most-read pages on ${date}`, `https://wikimedia.org/api/rest_v1/metrics/pageviews/top/en.wikipedia/all-access/${date.replaceAll("-", "/")}`);
+  const body = await get(`most-read pages on ${date}${inLanguage(language)}`, `https://wikimedia.org/api/rest_v1/metrics/pageviews/top/${language}.wikipedia/all-access/${date.replaceAll("-", "/")}`);
   if (!body) return [];
   const { articles } = (JSON.parse(body) as { items: { articles: { article: string }[] }[] }).items[0];
   return articles.filter((a) => !a.article.includes(":")).map((a) => a.article.replaceAll("_", " "));
@@ -107,20 +114,36 @@ const mostReadPages = async () => {
 };
 type MostRead = Awaited<ReturnType<typeof mostReadPages>>;
 
-const jumpsOf = async (what: string, pages: WikiPage[]) => {
-  const views = await wiki(what, pages.map((p) => p.title), "pageviews"), unknown: string[] = [];
+const jumpsOf = async (what: string, pages: WikiPage[], language: Spoken = "en") => {
+  const views = await wiki(what, pages.map((p) => p.title), "pageviews", language), unknown: string[] = [];
   const rows = pages.flatMap((p) => {
     const jump = lookupJump(Object.values(views.find(p.title)?.pageviews ?? {}));
     if (!jump) unknown.push(p.title);
     return jump ? [{ page: p.title, about: p.description ?? "", ...jump }] : [];
   });
-  return { ...rankJumps(rows), unknown };
+  return { ...rankJumps(rows, language === "en" ? FEW : FEW_READERS), unknown };
 };
 
 const subjectsLookedUp = async ({ pages }: MostRead) => {
   const noPlace = pages.filter((p) => !p.coordinates && !p.title.includes(":") && p.title !== "Main Page"), asked = noPlace.filter((p) => !notASubject(p.description, p.title));
   const { known, few, unknown } = await jumpsOf("daily views of subjects", asked);
   return { asked: asked.length, leftOut: noPlace.length - asked.length, jumps: known.filter((j) => j.times >= JUMP), sudden: few.filter((j) => j.times >= JUMP), unknown };
+};
+
+// What Hindi or Marathi readers looked up more than usual, places and subjects alike. Wikidata says in English what each page is.
+const lookedUpIn = async (language: Language) => {
+  const top = async (n: number) => (await mostRead(n, language)).slice(0, MOST_READ), looked = new Set<string>(), said = new Map<string, { called: string; about: string }>();
+  for (let n = 2; n < 2 + TOP_DAYS; n++) for (const title of await top(n)) looked.add(title);
+  const [a, b] = [new Set(await top(STEADY_DAYS[0])), new Set(await top(STEADY_DAYS[1]))], asked = [...looked].filter((t) => !(a.has(t) && b.has(t))), site = `${language}wiki`;
+  for (let i = 0; i < asked.length; i += 50) {
+    const q = new URLSearchParams({ action: "wbgetentities", format: "json", sites: site, titles: asked.slice(i, i + 50).join("|"), props: "labels|descriptions|sitelinks", languages: "en", sitefilter: site });
+    const body = await get(`what pages${inLanguage(language)} are about ${i + 1}-${Math.min(i + 50, asked.length)}`, `https://www.wikidata.org/w/api.php?${q}`);
+    if (body) for (const [title, is] of calledInEnglish(JSON.parse(body), site)) said.set(title, is);
+  }
+  const pages = asked.filter((t) => !notASubject(said.get(t)?.about, said.get(t)?.called)).map((title) => ({ title, description: said.get(title)?.about }));
+  const { known, few, unknown } = await jumpsOf(`daily views of pages${inLanguage(language)}`, pages, language);
+  const big = (all: typeof known) => all.filter((j) => j.times >= JUMP).map((j) => ({ ...j, called: said.get(j.page)?.called ?? "" }));
+  return { language, looked: looked.size, steady: looked.size - asked.length, leftOut: asked.length - pages.length, compared: pages.length - unknown.length, jumps: big(known), unknownBefore: big(few), unknown };
 };
 
 const placesLookedUp = async (about: string[], { looked, steady, pages }: MostRead) => {
@@ -161,7 +184,7 @@ const others = (about: string[], elsewhere: number, unknown: string[] | number) 
   return `; ${elsewhere} are in other countries, ${n} have no country on Wikidata${said.length ? ` (${said.slice(0, 5).join(", ")}${n > 5 ? " and others, in found.json" : ""})` : ""}`;
 };
 
-const showTravel = ({ about }: Choice, { coming, spots, trips, yearly, questions, news }: Awaited<ReturnType<typeof gatherTravel>>) => {
+const showTravel = ({ about, ...choice }: Choice, { coming, spots, trips, yearly, questions, news }: Awaited<ReturnType<typeof gatherTravel>>) => {
   const line = (f: Found) => `${f.name}${f.country ? `, ${f.country}` : ""}: good in ${short(f.good!)}${f.km === undefined ? warned[f.advice] : `; ${f.km} km across, check the travel advice`}`;
   const show = (what: string, all: Found[], rest: string) => {
     const safe = all.filter((f) => f.advice !== "whole"), now = safe.filter((f) => f.season);
@@ -177,9 +200,21 @@ const showTravel = ({ about }: Choice, { coming, spots, trips, yearly, questions
   console.log(`\nFESTIVALS: ${open.length} in ${short(coming)}; left out ${yearly.film} film festivals, ${yearly.noCountry} with no country, ${yearly.events.length - open.length} where a government advises against all travel${about.length ? `, ${yearly.elsewhere} in other countries` : ""}`);
   list(open.map((e) => `${short(e.months)}  ${e.name}, ${e.country}${warned[e.advice]}`));
   console.log(`\nQUESTIONS people type into Google`);
-  for (const q of questions) console.log(`  ${q.country}  ${q.start}: ${q.questions.map((s) => s.replace(q.start, "").trim()).join(", ") || "none"}`);
-  console.log(`\nNEWS, leads only: ${news.length} in two weeks`);
-  list(news.map((n) => `${n.day}  ${n.title} (${n.from})`));
+  for (const q of questions) console.log(`  ${q.country}  ${q.start}: ${q.questions.map((s) => endingOf(q.start, s)).join(", ") || "none"}`);
+  for (const l of languagesOf(choice)) {
+    const of = news.filter((n) => n.language === l);
+    console.log(`\nNEWS${inLanguage(l)}, leads only: ${of.length} in two weeks`);
+    list(of.map((n) => `${n.day}  ${n.title} (${n.from})`));
+  }
+};
+
+const showLookups = ({ language, looked, steady, leftOut, compared, jumps, unknownBefore, unknown }: Awaited<ReturnType<typeof lookedUpIn>>) => {
+  const row = (j: (typeof jumps)[number]) => `${j.page}${j.called && j.called !== j.page ? ` = ${j.called}` : ""}${j.about ? ` (${j.about})` : ""}: ${j.peak} against ${j.usual}`;
+  console.log(`\nLOOKUPS${inLanguage(language)}: ${looked} pages were among a day's ${MOST_READ} most read; ${steady} always are, ${leftOut} are people, shows, matches or lists; of the ${compared} compared, ${jumps.length + unknownBefore.length} at ${JUMP}x usual or more; ${unknown.length} could not be compared`);
+  list(jumps.map((j) => `${`${j.times}x`.padStart(7)}  ${row(j)}`));
+  console.log(`  ALMOST UNKNOWN BEFORE: ${unknownBefore.length} with fewer than ${FEW_READERS} lookups on a usual day; by lookups on their best day`);
+  list(unknownBefore.map((j) => `${String(j.peak).padStart(7)}  ${row(j)}`));
+  if (unknown.length) console.log(`  not compared: ${unknown.join(", ")}`);
 };
 
 const showStories = (choice: Choice, dates: Awaited<ReturnType<typeof comingDates>>, lookups: Awaited<ReturnType<typeof placesLookedUp>>, trending: Awaited<ReturnType<typeof trendingSearches>>) => {
@@ -210,20 +245,22 @@ const gather = async () => {
     const subjects = wants("fact") ? await subjectsLookedUp(pages!) : undefined, trending = wants("story", "news") ? await trendingSearches(choice) : undefined;
     return { days, dates, lookups, subjects, trending };
   };
-  const reading = read();
+  const reading = read(), others = languagesOf(choice).filter((l) => l !== "en");
+  const spoken = Promise.all(wants("story", "fact") ? others.map(lookedUpIn) : []);
   const shared = reading.then(({ days, subjects, trending }) => ({ dates: { space: datesAbout(days, aboutScience), farming: datesAbout(days, aboutFarming), defence: datesAbout(days, aboutDefence) }, looked: [...(subjects?.jumps ?? []), ...(subjects?.sudden ?? [])], trending: trending?.all ?? [] }));
-  const [{ dates, lookups, subjects, trending }, travel, knowledge] = await Promise.all([reading, wants(...TRAVEL) ? gatherTravel(choice) : undefined, gatherKnowledge(choice, shared)]);
+  const [{ dates, lookups, subjects, trending }, travel, knowledge] = await Promise.all([reading, wants(...TRAVEL) ? gatherTravel(choice) : undefined, gatherKnowledge(choice, shared)]), lookedUp = await spoken;
 
   mkdirSync(join(DIR, today), { recursive: true });
   writeFileSync(join(DIR, today, "found.json"), JSON.stringify({
-    made: today, choice, kinds, events: dates?.events, jumps: lookups?.jumps, unknownBefore: lookups?.unknownBefore, unknown: lookups?.unknown, trending: trending?.all, travel, knowledge, subjectsNotCompared: subjects?.unknown,
+    made: today, choice, kinds, events: dates?.events, jumps: lookups?.jumps, unknownBefore: lookups?.unknownBefore, unknown: lookups?.unknown, trending: trending?.all, travel, knowledge, lookedUp, subjectsNotCompared: subjects?.unknown,
     noCountry: { events: dates?.noCountry, lookups: lookups?.noCountry, trending: trending?.noCountry }, unread,
   }, null, 1) + "\n");
 
   if (dates) showStories(choice, dates, lookups!, trending!);
+  lookedUp.forEach(showLookups);
   if (travel) showTravel(choice, travel);
   if (choice.about.length && wants(...KNOWLEDGE)) console.log(`\n${KNOWLEDGE.filter((k) => wants(k)).map(nameOfKind).join(", ")}: these need no place, so they are not narrowed to ${choice.about.map(nameOf).join(", ")}`);
-  for (const { title, rows } of sayKnowledge(knowledge)) {
+  for (const { title, rows } of sayKnowledge(knowledge, languagesOf(choice))) {
     console.log(`\n${title}`);
     list(rows);
   }
@@ -267,17 +304,26 @@ const kindsFor = (list: string): IdeaKind[] => {
   return kinds;
 };
 
+const languagesFor = (list: string): Spoken[] => {
+  const file = join(DIR, list, "found.json");
+  if (!existsSync(file)) return languagesOf(readChoice());
+  const { choice } = JSON.parse(readFileSync(file, "utf8")) as { choice?: { languages?: unknown } }, languages = choice?.languages;
+  if (languages === undefined) return ["en"];
+  if (!Array.isArray(languages) || !languages.length || !languages.every(isSpoken)) throw new Error(`${file} does not say which languages it is in: npm run ideas again`);
+  return languages;
+};
+
 const check = async () => {
   const { dates, latest } = lists();
   const ideas = read(latest);
   const { advice, says } = await readAdvice(ideas.flatMap((i) => ("countries" in i && i.countries) || []));
   const kinds = learnedKinds();
   const { problems, ranked } = checkShortlist(ideas, postingDays(latest), dates.slice(0, -1).flatMap(read), { today, advice }, pointsIn(kinds));
-  problems.push(...missingKinds(ideas, kindsFor(latest)).map((k) => `no ${nameOfKind(k)} idea in this list`), ...unread.map((u) => `not read: ${u}`));
+  problems.push(...missingKinds(ideas, kindsFor(latest)).map((k) => `no ${nameOfKind(k)} idea in this list`), ...missingLanguages(ideas, languagesFor(latest)).map((l) => `no ${NAMES[l]} idea in this list`), ...unread.map((u) => `not read: ${u}`));
   ranked.forEach((i, n) => {
     const scores = Object.entries(i.scores), kind = i.kind ?? "story";
     const when = i.now.date ?? ("months" in i && i.months?.length ? `go in ${short(i.months)}` : "any time");
-    console.log(`${n + 1}. ${i.total}/10${i.learned ? ` ${i.learned > 0 ? "+1" : "-1"} from your results` : ""}  ${nameOfKind(kind)}, ${"format" in i ? i.format : "reel"}  ${i.title}: "${i.hook}"\n   ${when}, ${i.now.why}\n   ${scores.map(([k, v]) => `${k} ${v}`).join(", ")}, sources ${i.total - scores.reduce((sum, [, v]) => sum + v, 0)}${i.official ? `; official page ${i.official.url}, read ${i.official.checked}` : ""}${i.decision ? `; ${i.decision}` : ""}`);
+    console.log(`${n + 1}. ${i.total}/10${i.learned ? ` ${i.learned > 0 ? "+1" : "-1"} from your results` : ""}  ${nameOfKind(kind)}, ${"format" in i ? i.format : "reel"}${i.language ? `,${inLanguage(i.language)}` : ""}  ${i.title}: "${i.hook}"\n   ${when}, ${i.now.why}\n   ${scores.map(([k, v]) => `${k} ${v}`).join(", ")}, sources ${i.total - scores.reduce((sum, [, v]) => sum + v, 0)}${i.official ? `; official page ${i.official.url}, read ${i.official.checked}` : ""}${i.decision ? `; ${i.decision}` : ""}`);
   });
   console.log(kinds.length ? `YOUR RESULTS  what earlier posts say about each kind:\n${tell(kinds).join("\n")}` : "YOUR RESULTS  none that count yet, so the scores stand alone: npm run results");
   for (const [country, warnings] of Object.entries(says)) if (warnings.length) console.log(`READ  Germany on ${country}:\n${warnings.map((w) => `        ${w}`).join("\n")}`);
@@ -299,12 +345,17 @@ const check = async () => {
     keepChoice({ ...readChoice(), kinds });
     return console.log(sayChoice(readChoice()));
   }
+  if (mode === "in" && said) {
+    const languages = languagesIn(said);
+    keepChoice({ ...readChoice(), languages });
+    return console.log(sayChoice(readChoice()));
+  }
   if (mode === "start") {
     if (rest.length < 2 || rest.length > 3) throw new Error("usage: npm run ideas -- start <number> <name> [story|carousel|reel]");
     return start(rest[0], rest[1], rest[2]);
   }
   if (mode === "choice" && !said) return console.log(sayChoice(readChoice()));
-  if (mode && (mode !== "check" || said)) throw new Error("usage: npm run ideas [-- check | start <number> <name> | choice | for <countries> | about <countries, or anywhere> | kinds <kinds, or all>], with commas between them");
+  if (mode && (mode !== "check" || said)) throw new Error("usage: npm run ideas [-- check | start <number> <name> | choice | for <countries> | about <countries, or anywhere> | kinds <kinds, or all> | in <languages>], with commas between them");
   await (mode ? check() : gather());
 })().catch((e) => {
   console.error(e.message);

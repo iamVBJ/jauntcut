@@ -2,6 +2,7 @@
 // copy words, or change what is shown.
 import type { Idea } from "./idea-rules";
 import type { Card, Detail, IdeaList, Picture } from "./app-data";
+import { inLanguage } from "./idea-languages";
 import { type IdeaKind, KINDS, nameOfKind } from "./kinds";
 import { safe } from "./post-page";
 import { type Learned, postCount, type standings } from "./result-rules";
@@ -166,7 +167,7 @@ export const ideasPage = (l: IdeaList | undefined, kind?: string) => {
   const one = ({ number, idea: i }: IdeaList["ideas"][number], open: boolean) => {
     const format = "format" in i && i.format === "carousel" ? "carousel" : "story";
     const state = i.topic ? `Made into ${i.topic}. ` : i.decision === "picked" ? "Picked. " : i.decision === "later" ? "Kept for later. " : i.decision === "no" ? "Turned down. " : "";
-    return `<details class="idea"${open ? " open" : ""}><summary><div><h2>${safe(i.hook)}</h2><p class="soft">${state ? `<b>${safe(state)}</b>` : ""}${safe(big(nameOfKind(kindOf(i))))}: ${safe(i.title)}. ${i.now.date ? `Post by ${date(i.now.date)}. ` : ""}${safe(big(i.now.why))}</p></div></summary>
+    return `<details class="idea"${open ? " open" : ""}><summary><div><h2${i.language ? ` lang="${safe(i.language)}"` : ""}>${safe(i.hook)}</h2><p class="soft">${state ? `<b>${safe(state)}</b>` : ""}${safe(big(nameOfKind(kindOf(i))))}${i.language ? safe(`,${inLanguage(i.language)}`) : ""}: ${safe(i.title)}. ${i.now.date ? `Post by ${date(i.now.date)}. ` : ""}${safe(big(i.now.why))}</p></div></summary>
 <div class="in"><div><h3>What viewers will ask</h3><ul>${i.questions.map((q) => `<li>${safe(q)}</li>`).join("")}</ul></div><div><h3>${"gives" in i ? "What it gives them" : "What they don’t expect"}</h3><p>${safe("gives" in i ? i.gives : i.turn)}</p><h3>Where it comes from</h3><ul>${i.sources.map((s) => `<li>${link(s.url, s.claim)}</li>`).join("")}</ul>
 ${l.newest && !i.topic ? copy("Copy as a request", `Start a post from idea ${number}, "${i.title}", as a ${format === "carousel" ? "carousel" : "narrated video"}: npm run ideas -- start ${number} <name> ${format}. Choose a short name for it, and show me the words before you design anything.`) : ""}</div></div></details>`;
   };

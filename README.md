@@ -139,6 +139,7 @@ npm run ideas -- check        # checks and ranks ideas/<date>/shortlist.json
 npm run ideas -- for India, Australia     # who the ideas are for
 npm run ideas -- about Oman, Japan        # the countries they are about, or: about anywhere
 npm run ideas -- kinds what if, space     # the kinds of idea to look for, or: kinds all
+npm run ideas -- in Hindi, English        # the languages of the questions, news and lookups read
 npm run ideas -- choice                   # says what is chosen
 ```
 
@@ -156,6 +157,18 @@ What is in other countries is counted, and what has no country on Wikidata is co
 
 **You choose the kinds** too, from twelve. Fewer kinds make a shorter run, and a list is only asked for the kinds it was
 gathered for. The last seven need no place, so *about* does not narrow them.
+
+**You choose the languages** from English, Hindi and Marathi. Until you choose, it is English. Hindi and Marathi each add:
+
+- what people type into Google in that language, and the headlines and news of its Indian edition;
+- pages looked up more than usual on its own Wikipedia, each with what it is called in English. Far fewer
+  people read these than the English ones, so only each day's 100 most read are compared;
+- for Hindi, its Wikipedia's "did you know". Marathi Wikipedia has none.
+
+Dates, launches, festivals, routes and English Wikipedia are read whichever languages you choose. A list gathered in Hindi or
+Marathi needs an idea in each. An idea in one says so (`language: "hi"` or `"mr"`), with its hook and questions in that
+language, and the post you start from it is in it too. Its title and sources can stay in English. The typed questions may include
+Hindi in Latin letters: people type it that way.
 
 | Kind | In the list | Where candidates come from |
 | --- | --- | --- |
@@ -189,7 +202,8 @@ fertiliser or pesticide only from the official page of the country it is for, an
 A month is good when it averages 15 to 28 °C with under 90 mm of rain. That misses snow and
 northern lights, which come from the festivals instead.
 
-It needs no key. Each site is asked once a second at most, so a day's first run takes about ten minutes; it
+It needs no key. Each site is asked once a second at most, so a day's first run takes about ten minutes, or
+fifteen with Hindi and Marathi; it
 exits 1 and lists anything it could not read, and running it again asks only for that. Google's
 suggestions and news feed are not official services, and may stop working.
 
@@ -207,7 +221,7 @@ reel. The kinds without a place have a turn and say carousel or reel. The check 
 - **an official page read in the last 14 days**, for every tip and every visa rule, and whose
   passport the rule is for. Whether the page really is the official one is for you to judge;
 - **a source of its own** for the kinds without a place: Wikipedia, Reddit or a list of headlines is not enough. Defence needs two;
-- **what is known, apart from what is a guess**, for a what if (`known`, `guess`), and an "if" in its hook;
+- **what is known, apart from what is a guess**, for a what if (`known`, `guess`), and an "if" in its hook (अगर or यदि, जर or तर);
 - **the official page, read in the last 14 days**, for anything in space with a date: launches slip;
 - **for news**, two sites that did the reporting, the day it happened (`happened`, 14 days ago at most), the day
   the sources were read (`read`, 3 days ago at most) and a day to post it by (`now.date`), within two weeks;
@@ -283,7 +297,7 @@ set in any other typeface, or with space between its letters, is refused. Ordina
 not taken for numbers, just as "seventh" is not. Whether the wording sounds natural is for someone who speaks it.
 
 A footage reel can't have titles in Hindi or Marathi: they are drawn letter by letter, and the check says so. The
-topic finder reads questions and news in English.
+topic finder reads Hindi and Marathi sources once you choose them: [finding topics](#finding-topics).
 
 ## The screen
 

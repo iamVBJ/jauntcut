@@ -2,10 +2,10 @@
 // and what people ask and read about visas, fares and booking. The rules are in travel-rules.ts.
 import { get, today, unread } from "./ask";
 import { onPages } from "./countries";
-import { type Choice, codeOf, guideName, inChosen, listFor, namedIn, nameOf, newsAbout, pageUrl, questionsFor } from "./country-rules";
+import { type Choice, codeOf, guideName, inChosen, listFor, namedIn, nameOf, newsAbout, pageUrl, type Question, questionsFor, type Subject } from "./country-rules";
+import { newsUrl, type Spoken, suggestUrl } from "./idea-languages";
 import { type Advice, adviceLevel, comingMonths, cutShort, germanAdvice, type GermanPage, goodMonths, MONTH_IDS, monthPicks, newsItems, type Pick, routeSpot, samePlace, worst, yearlyEvents } from "./travel-rules";
 
-export const LANGUAGE = "en"; // of the questions and the news
 const NEWS_DAYS = 14;
 const FEATURED = { offbeat: "Previously Off the beaten path", known: "Previous Destinations of the month" };
 const ROUTES = ["Star", "Guide", "Usable"];
@@ -194,23 +194,21 @@ const events = async (coming: number[], about: string[]) => {
 };
 
 // What Google suggests after each start.
-export const askedAfter = async (starts: { start: string; country: string }[]) => {
-  const all: { start: string; country: string; questions: string[] }[] = [];
-  for (const { start, country } of starts) {
-    const q = new URLSearchParams({ client: "firefox", hl: LANGUAGE, gl: country.toLowerCase(), q: start });
-    const body = await get(`searches in ${nameOf(country)} starting "${start}"`, `https://suggestqueries.google.com/complete/search?${q}`);
-    if (body) all.push({ start, country, questions: (JSON.parse(body) as [string, string[]])[1].filter((s) => s !== start) });
+export const askedAfter = async (starts: Question[]) => {
+  const all: (Question & { questions: string[] })[] = [];
+  for (const { start, country, language } of starts) {
+    const body = await get(`searches in ${nameOf(country)} starting "${start}"`, suggestUrl(start, country, language));
+    if (body) all.push({ start, country, language, questions: (JSON.parse(body) as [string, string[]])[1].filter((s) => s !== start) });
   }
   return all;
 };
 
-export const newsOn = async (subjects: { about: string; country: string }[]) => {
-  const all = new Map<string, ReturnType<typeof newsItems>[number]>();
-  for (const { about, country } of subjects) {
+export const newsOn = async (subjects: Subject[]) => {
+  const all = new Map<string, ReturnType<typeof newsItems>[number] & { language: Spoken }>();
+  for (const { about, country, language } of subjects) {
     // Where there is no edition in English, Google answers with the American one.
-    const q = new URLSearchParams({ q: `${about} when:${NEWS_DAYS}d`, hl: `${LANGUAGE}-${country}`, gl: country, ceid: `${country}:${LANGUAGE}` });
-    const body = await get(`news about "${about}"`, `https://news.google.com/rss/search?${q}`);
-    if (body) for (const n of newsItems(body)) all.set(n.title, n);
+    const body = await get(`news about "${about}"`, newsUrl(about, country, language, NEWS_DAYS));
+    if (body) for (const n of newsItems(body)) all.set(n.title, { ...n, language });
   }
   return [...all.values()].sort((a, b) => b.day.localeCompare(a.day));
 };
