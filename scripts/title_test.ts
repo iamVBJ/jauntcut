@@ -3,7 +3,8 @@
 // gates-test and drawn-test: run it on its own.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { reelSchema } from "../src/schema";
@@ -27,6 +28,14 @@ const CASES: Case[] = [
 const slugOf = (name: string) => `zz-title-${name}`;
 const said = new Map<string, string>();
 let mine = false, code: number | null = null, all = "";
+const made = new Map<string, string>(), tmp = mkdtempSync(join(tmpdir(), "title-test-"));
+// A plain picture, made once for all the reels that have it.
+const plain = (what: string, kind: string) => {
+  const file = made.get(what) ?? join(tmp, `${made.size}${kind}`);
+  if (!made.has(what)) execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", what, "-frames:v", "1", file]);
+  made.set(what, file);
+  return file;
+};
 before(() => {
   for (const { name } of CASES) for (const d of ["topics", "public"]) assert.ok(!existsSync(join(d, slugOf(name))), `${d}/${slugOf(name)} already exists: move it away first`);
   mine = true;
@@ -34,8 +43,8 @@ before(() => {
     const slug = slugOf(name);
     mkdirSync(join("topics", slug), { recursive: true });
     mkdirSync(join("public", slug, "derived"), { recursive: true });
-    execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `color=${picture}:s=1200x2134`, "-frames:v", "1", join("public", slug, "a.jpg")]);
-    execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=black@0:s=1200x2134,format=rgba", "-frames:v", "1", join("public", slug, "derived/a.mask.png")]);
+    copyFileSync(plain(`color=${picture}:s=1200x2134`, ".jpg"), join("public", slug, "a.jpg"));
+    copyFileSync(plain("color=black@0:s=1200x2134,format=rgba", ".png"), join("public", slug, "derived/a.mask.png"));
     writeFileSync(join("topics", slug, "reel.ts"), `export const reel = ${JSON.stringify({ slug, place: "Tallinn", hookBeats: 4, ...reel, clips: [{ src: "a.jpg", beats: 5 }, { src: "a.jpg", beats: 3, ...clip }] })} as any;\n`);
   }
   assert.equal(spawnSync("npx", ["tsx", "scripts/topics.ts"]).status, 0);
@@ -44,6 +53,7 @@ before(() => {
   for (const part of r.stdout.split(/^== /m).slice(1)) said.set(part.split("\n")[0], part);
 });
 after(() => {
+  rmSync(tmp, { recursive: true, force: true });
   if (!mine) return;
   for (const { name } of CASES) for (const d of ["topics", "public"]) rmSync(join(d, slugOf(name)), { recursive: true, force: true });
   spawnSync("npx", ["tsx", "scripts/topics.ts"]);
