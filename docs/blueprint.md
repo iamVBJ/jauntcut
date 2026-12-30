@@ -25,7 +25,8 @@ guide, [carousels.md](carousels.md).
 **Where was I?** `npm run status` lists every post with how far it is and the one thing to do next, for all three
 kinds. It works that out from the files, so it can't fall behind, and it calls a check passed only if it
 runs it itself or its pass was noted. Most commands below end by saying the same next step.
-`npm run app` shows it in the browser, with the pictures and what to fix. It is for looking, and changes nothing.
+`npm run app` shows it in the browser, with the pictures and what to fix, and there **Create post** takes a post from idea to
+finished files in six steps: [how](../README.md#create-post). This page is the same work by hand, command by command.
 
 ## Making a story
 
@@ -37,11 +38,11 @@ ideas -> you pick -> script -> script check -> you approve -> map -> scenes -> s
 | Step | Do this | You get |
 | --- | --- | --- |
 | 1. Find | `npm run ideas` | `ideas/<date>/found.json`: raw candidates for history and places, travel, what if, space, how it works, facts, farming, defence and news explained |
-| | `npm run ideas -- for <countries>`, `npm run ideas -- about <countries>` | `ideas/choice.json`: who ideas are for, and the countries they are about. Until you choose: for India, about anywhere |
-| | `npm run ideas -- kinds <kinds, or all>` | the kinds to look for, kept in the same file. Until you choose: all twelve |
-| | `npm run ideas -- in <languages>` | the languages whose questions, news and Wikipedia lookups are read, kept in the same file: English, Hindi, Marathi. Until you choose: English |
-| 2. Shortlist | write `ideas/<date>/shortlist.json`, then `npm run ideas -- check` | 8 to 10 ideas, at least one of each kind it was gathered for, and one in Hindi or Marathi if it was gathered in them, scored and ranked |
-| 3. Pick | `npm run ideas -- start <number> <slug>`; for the others set `decision` to `later` or `no` | the post, with the idea's hook, questions and sources in its file. The same idea is not offered twice, and its results are known by kind |
+| | `npm run ideas -- for <countries>`, `npm run ideas -- about <countries>` | who ideas are for, and the countries they are about, kept in `jauntcut.db`. Until you choose: for India, about anywhere |
+| | `npm run ideas -- kinds <kinds, or all>` | the kinds to look for, kept there too. Until you choose: all twelve |
+| | `npm run ideas -- in <languages>` | the languages whose questions, news and Wikipedia lookups are read, kept there too: English, Hindi, Marathi. Until you choose: English |
+| 2. Shortlist | write `ideas/<date>/shortlist.json`, then `npm run ideas -- check`, which takes it into `jauntcut.db` | 8 to 10 ideas, at least one of each kind it was gathered for, and one in Hindi or Marathi if it was gathered in them, scored and ranked |
+| 3. Pick | `npm run ideas -- start <number> <slug>`; for the others press **Later** or **Not for me** in Create post | the post, with the idea's hook, questions and sources in its file. The same idea is not offered twice, and its results are known by kind |
 | 4. Script | write `topics/<slug>/story.ts`, then `npm run script <slug>` | the script by scene, each viewer question beside its answer, and anything missing. Without an idea from the list, start with `npm run new <slug> story` |
 | 5. Map | `npm run map <slug>` | `topics/<slug>/map.json`: the coastline this story needs |
 | 6. Photos | `npm run photos <slug> find "words"`, then `take <id> <name>` | real photos and old pictures with their licences, if the story wants them: [below](#real-photos-and-old-pictures) |
@@ -52,7 +53,7 @@ ideas -> you pick -> script -> script check -> you approve -> map -> scenes -> s
 | 10. Sound | add `sound` to `story.ts`, then `npm run sound <slug>` | the sounds of the place, effects and any music mixed under the voice, and `out/stories/<slug>/sound.m4a` to listen to |
 | 11. Watch | `npm run studio` | live preview with sound, no file made |
 | 12. Render | `npm run render <slug>` | master, upload copy and the final checks |
-| 13. Post | write the caption in `topics/<slug>/post.ts`. By hand: `npm run pack <slug>`. Or add its time and accounts, `npm run post <slug>`, approve, then `send <code>` | it goes out at its time: [posting.md](posting.md) |
+| 13. Post | write the caption in `topics/<slug>/post.ts`. Then `npm run pack <slug>` | the files, the words and the steps in one folder, to post by hand: [posting.md](posting.md) |
 | 14. File away | `npm run post-topic <slug>` | everything moved to `posted/<slug>/`: [below](#filing-away) |
 | 15. Learn | a week later, `npm run results <slug> <account> views=12.4K` | how it did against your usual post, and a better ranking next time: [below](#learning-from-results) |
 
@@ -141,7 +142,7 @@ why, is in [carousels.md](carousels.md#real-photos). In a scene:
 - **The drawing stops** at a picture with no licence on file, or one drawn larger than it is. That holds for
   the stills, the live preview and the render.
 - **Every photo on file is credited.** `frames` writes `out/stories/<slug>/credits.txt`. Those lines go under
-  the post word for word, or `npm run post` refuses it.
+  the post word for word, or `npm run pack` refuses it.
 
 ### Words that can be read
 
@@ -152,6 +153,8 @@ fails if its words
 - don't stand out from what is behind them: 3 to 1 for large words, 4.5 to 1 under 67 px, over the whole line
   and at every letter;
 - have something drawn over most of a letter;
+- have a line in nearly their own colour running through their letters. One far thinner than the letters, or that
+  begins and ends with the words, may be meant: it is told as a `NOTE` and fails nothing;
 - are not in one plain colour, such as a gradient, as there is then no one colour to measure.
 
 A `halo`, a quieter part of the picture, a darker photo through `look`, or larger words are the ways out. An edge
@@ -219,7 +222,7 @@ sound: {
 - **Change the words, the voice or the sound, and it has to be mixed again.** An old mix stops the
   stills and the render. Replacing a music file with another of the same name is not noticed.
 
-First-time setup: put `ELEVENLABS_API_KEY` in `.env`, and save the world map
+First-time setup: save the ElevenLabs key under Settings (it goes into `.env` as `ELEVENLABS_API_KEY`), and save the world map
 (`land-10m.json`, address at the top of `scripts/map.ts`) in `.cache/geo/`.
 
 ## Making a footage reel
@@ -236,7 +239,7 @@ inbox -> sort -> media -> review -> write reel.ts -> studio -> render -> post
 | 4. Edit | write `topics/<slug>/reel.ts` | the cut: clips, lengths in beats, transitions, title |
 | 5. Watch | `npm run studio`, `npm run peek <slug> 7.5` | live preview, or a few frames |
 | 6. Render | `npm run render <slug>` | the finished files, if every check passes |
-| 7. Post | write the caption in `topics/<slug>/post.ts`. By hand: `npm run pack <slug>`. Or `npm run post <slug>`, approve, then `send <code>`: [posting.md](posting.md) | it goes out at its time |
+| 7. Post | write the caption in `topics/<slug>/post.ts`. Then `npm run pack <slug>` | the files, the words and the steps in one folder, to post by hand: [posting.md](posting.md) |
 | 8. File away | `npm run post-topic <slug>` | everything moved to `posted/<slug>/`: [below](#filing-away) |
 
 `npm run render` does this, and stops at the first failure:
@@ -258,9 +261,7 @@ voice, stills, slides and finished files to `posted/<slug>/`, so it no longer sh
 Nothing is deleted. `npm run post-topic <slug> back` puts every file back where it was: the list is in
 `posted/<slug>/filed.json`.
 
-It refuses a post that is still waiting to go out or was only half sent, and a topic whose files
-another topic uses. It can't know whether you posted something by hand. The record of what was sent
-stays in `posts/`, so `npm run posts` still shows it.
+It refuses a topic whose files another topic uses. It can't know whether you have posted it.
 
 ## Renaming
 
@@ -278,13 +279,14 @@ that was sorted in before a rename.
 
 | Part | Where | Job |
 | --- | --- | --- |
-| Entry point | `src/Root.tsx` | lists every story and reel for the studio and the renderer |
+| Entry point | `src/Root.tsx` | one composition for each post it is given: all of them for the studio, one for a drawing |
 | Where a post stands | `scripts/status.ts`, `next-step.ts` | works out from the files how far each post is and what comes next |
-| The screen | `scripts/app.ts`, `app-data.ts`, `app-pages.ts` | shows every post, the ideas and the results in the browser; reads only, and answers only this Mac |
+| The screen | `scripts/app.ts`, `app-data.ts`, `app-pages.ts` | shows every post, the ideas and the results in the browser, and runs Create post; answers only this Mac |
 | Languages | `src/language.ts`, `src/devanagari.ts`, `scripts/number-rules.ts` | speaking speed, dates, typefaces and numbers in words, for English, Hindi and Marathi |
 | Start, rename and file away | `scripts/new-topic.ts`, `start-topic.ts`, `rename-topic.ts`, `post-topic.ts`; `topic-files.ts` knows what belongs to a topic | makes a new topic, gives one another name, and moves a finished one out of the way and back |
 | Which reels | `scripts/reels.ts` | finds the reels a command is to work on, and says why one can't be used |
-| Topic list | `scripts/topics.ts` | scans `topics/` and writes `src/topics.generated.ts` |
+| Topic lists | `scripts/topics.ts`, `topic-list.ts` | scans `topics/` and writes `src/topics.generated.ts` for the commands, without the designs, and `src/designs.generated.ts` for the studio, with them |
+| The wall around a design | `scripts/drawing.ts`, `walls.ts`, `bundle.ts`, `browser.sh`, `browser.sb`, `remotion.config.ts` | a design is code: it runs only in a browser that is locked in by macOS, with one post in its page |
 | Footage engine | `src/Reel.tsx`, `src/Media.tsx` | titles, transitions, camera moves, colour |
 | Footage format | `src/schema.ts` | what `reel.ts` may contain, checked before use |
 | Shared maths | `src/lib.ts` | beats to frames, file paths, sizes, safe area |
@@ -305,11 +307,7 @@ that was sorted in before a rename.
 | Vision tools | `scripts/*.swift` | faces, cutouts, depth, steadying, on this Mac only |
 | Render | `scripts/render.sh` | runs the steps above in order |
 | Export | `scripts/export-ig.sh` | upload copy at Instagram's loudness, no metadata |
-| Posting by hand | `scripts/pack.ts`, `pack-page.ts` | puts the files, the words and the steps in one folder |
-| Posting | `scripts/post.ts`, `post-steps.ts`, `post-rules.ts`, `post-files.ts`, `post-page.ts` | checks a post, shows it, and sends only the approved one |
-| Accounts | `scripts/accounts.ts`, `account-file.ts` | which accounts there are, and their keys |
-| YouTube | `scripts/youtube.ts` | signs in, uploads with a publishing time, cancels |
-| Instagram | `scripts/instagram.ts`, `poster/` | hands posts to a small service in your Cloudflare account, which posts them on time |
+| Posting by hand | `scripts/pack.ts`, `pack-page.ts`, `post-rules.ts`, `post-files.ts`, `post-page.ts` | checks a post, and puts the files, the words and the steps in one folder |
 | Assistant apps | `scripts/mcp.ts`, `mcp-files.ts`, `mcp-jobs.ts` | lets an app use the commands above, within limits: [mcp.md](mcp.md) |
 | Website | `site/`, `wrangler.jsonc` | jauntcut.com, separate from the tool |
 
@@ -317,7 +315,7 @@ that was sorted in before a rename.
 
 | Folder | Holds | In git |
 | --- | --- | --- |
-| `src/`, `scripts/`, `poster/`, `docs/`, `site/` | the tool itself | yes |
+| `src/`, `scripts/`, `docs/`, `site/` | the tool itself | yes |
 | `topics/_template/` | the starting point for a new reel, story or carousel | yes |
 | `topics/<slug>/` | your stories and edits | **no** |
 | `ideas/` | found topics and shortlists | **no** |
@@ -326,12 +324,12 @@ that was sorted in before a rename.
 | `review/`, `.cache/` | working files, can be made again | **no** |
 | `out/` | masters; upload copies are in `out/instagram/` | **no** |
 | `posted/` | posts you have finished with | **no** |
-| `accounts.json`, `.env` | your accounts and keys | **no** |
-| `posts/` | what was sent where | **no** |
-| `results.json` | how your posts did | **no** |
+| `.env` | your keys | **no** |
+| `jauntcut.db` | your ideas, what was covered, choices, approvals and how your posts did | **no** |
 
 The repository is public, so your own work is left out on purpose. That also means **git does
-not back it up**. Keep a copy of `results.json`, `topics/`, `ideas/`, `public/`, `music/`, `out/`, `posts/` and `posted/` elsewhere.
+not back it up**. **Settings, Back up** copies most of it, and [how to bring it back](../README.md#what-it-remembers-and-keeping-a-copy)
+is in the README. Keep `music/`, `inbox/` and the finished videos in `out/` elsewhere yourself.
 
 ## Learning from results
 
@@ -344,7 +342,7 @@ npm run results                 # every post, and what was learned
 
 `insta` is any name you give the account; keep to it. `likes` and `comments` can be noted too, and
 `read=2027-02-03` says you read them on another day. The day a post went out is only needed the first
-time, and not at all when this tool sent it. The kind of idea comes from the `topic` on its idea in the
+time. The kind of idea comes from the `topic` on its idea in the
 shortlist; without one, add `kind=` and the word in the list for its kind, like `kind=story` or `kind=farming`
 ([all of them](../README.md#finding-topics)).
 
@@ -367,8 +365,6 @@ A better kind is a hint, not a cause: the hook, the day and the place change bet
 | --- | --- | --- | --- |
 | Wikipedia and its sister sites, Google's suggestions, trends and news, NASA, The Space Devs' launch list, UK and German travel advice | topic finder | dates, countries, places and page names, the first words of a question | none |
 | ElevenLabs | story voice | the script | `ELEVENLABS_API_KEY` |
-| YouTube | posting | the approved video and its words | your Google app, and a sign-in for each channel |
-| Cloudflare, then Instagram | posting | the approved files and words | your Cloudflare account, and a key for each Instagram account |
 | Apple iTunes search | finding a song | the search words | none |
 
 Raw footage is never uploaded: all picture analysis runs on this Mac.
@@ -395,7 +391,7 @@ Raw footage is never uploaded: all picture analysis runs on this Mac.
 | Voice timing, sound, the scene kit, the script check or the map | `src/story/`, `scripts/script-rules.ts`, `scripts/mix-rules.ts` | `npm run story-test` |
 | Photos: where from, which licences, credits | `scripts/photos.ts`, `scripts/photo-rules.ts`, `src/photos.ts` | `npm run story-test` and `npm run carousel-test` |
 | What a carousel may contain, or its checks | `src/carousel/`, `scripts/carousel-rules.ts`, `scripts/photo-rules.ts` | `npm run carousel-test` |
-| Posting, accounts or their checks | `scripts/post-*.ts`, `scripts/pack*.ts`, `scripts/youtube.ts`, `poster/` | `npm run posting-test`, and `npm run poster-live-test` for `poster/` |
+| Packing a post, or its checks | `scripts/post-*.ts`, `scripts/pack*.ts` | `npm run posting-test` |
 | Starting, renaming and filing away | `scripts/new-topic.ts`, `rename-topic.ts`, `post-topic.ts`, `topic-files.ts`, `topics/_template/`, `scripts/reels.ts` | `npm run topic-test` and `npm run path-test` |
 | What an assistant app may do | `scripts/mcp*.ts` | `npm run mcp-test` |
 | A title, transition or colour look | `src/schema.ts`, then `src/Reel.tsx` or `src/Media.tsx` | `npm run title-test` and `npm run regress -- compare` |
@@ -403,10 +399,15 @@ Raw footage is never uploaded: all picture analysis runs on this Mac.
 | Whether words can be read | `src/measure.ts`, `scripts/legible.ts`, `scripts/photo-rules.ts` | `npm run story-test` and `npm run drawn-test` |
 | A quality rule | `scripts/check.ts`, `scripts/qa.py`, `scripts/reel-rules.ts`, `src/config.ts` | `npm run gates-test` and `npm run reel-test` |
 | A language: its numbers, dates, speed or typefaces | `src/language.ts`, `src/devanagari.ts`, `scripts/number-rules.ts` | `npm run language-test` and `npm run letters-test` |
-| The screen | `scripts/app*.ts` | `npm run app-test` |
+| The screen, its pages and what a button may do | `scripts/app*.ts`, `scripts/wizard/ui.ts` | `npm run app-test` |
+| A step of Create post | `scripts/wizard/<step>.ts` and its `-jobs`; what the steps share is in `types.ts` and `state.ts` | `npm run wizard-test` |
+| How Claude is run, and what a job may do | `scripts/assistant.ts`, `scripts/runner.ts`, `scripts/job-tools.ts` | `npm run wizard-test` |
+| What a design may contain | `scripts/wizard/design-check.ts` | `npm run wizard-test` |
+| Where a design runs and what it can reach, or a new version of Remotion | `scripts/walls.ts`, `drawing.ts`, `bundle.ts`, `browser.sb` | `npm run wall-test` |
+| What is remembered, moving old files in, backing up | `scripts/memory.ts`, `scripts/move-in.ts`, `scripts/similar.ts`, `scripts/backup.ts` | `npm run memory-test` and `npm run ideas-test` |
 | Anything in TypeScript | | `npm run typecheck` |
 
-Run `gates-test`, `timing-test`, `drawn-test`, `letters-test` and `title-test` one after the other: each adds a test post to the same list of
+Run `wall-test` on its own, as it draws. Run `gates-test`, `timing-test`, `drawn-test`, `letters-test` and `title-test` one after the other: each adds a test post to the same list of
 topics, and they fail if they overlap.
 
 `npm run regress -- save` first, before changing the footage engine, so there is something to
@@ -414,9 +415,11 @@ compare with. It covers footage reels only, not stories.
 
 ## Not built yet
 
-- **Scheduled making.** Posting at a chosen time works; finding and making the next post is started by hand.
+- **Posting for you,** at once or at a set time. You post by hand.
+- **Scheduled making.** Finding and making the next post is started by hand.
 - **Trending videos as an idea source.** This needs a YouTube key.
 - **Hindi and Marathi** for the titles of footage reels.
-- **Buttons on the screen** that start, pack or post something. It only shows.
+- **Reels from your own clips in Create post.** They are made with the commands below.
+- **Typing straight into the words** in Create post. You ask for a change and accept the new version.
 - **City maps** for carousels and stories. The map data has coastlines only.
 - **Automatic tests on GitHub.** Tests run on this Mac, by hand.

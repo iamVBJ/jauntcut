@@ -10,13 +10,16 @@ Three kinds:
 | **Story** | an idea: a place, a what if, how something works | a narrated video with maps, drawings and real photos | [below](#stories), and [docs/blueprint.md](docs/blueprint.md) |
 | **Carousel** | a subject, a trip or a set of tips | 2 to 10 still slides with sourced facts | [docs/carousels.md](docs/carousels.md) |
 
-It also [finds topics](#finding-topics) and [posts](#posting) what you approve.
+It also [finds topics](#finding-topics), and packs what you approve so that you can [post it](#posting).
+
+**[Create post](#create-post) does it step by step in your browser**, with Claude doing the research, writing and design
+behind your choices, on your own Claude plan.
 
 Website and install guide: [jauntcut.com](https://jauntcut.com)  
 How the whole tool fits together: [docs/blueprint.md](docs/blueprint.md)
 
 Lost track? `npm run status` lists every post, how far it is and the one thing to do next. `npm run app` shows
-the same [in your browser](#the-screen), with the pictures.
+the same [in your browser](#create-post), with the pictures, and is where you make a new one.
 
 Stories and carousels can be in English, Hindi or Marathi: [languages](#languages).
 
@@ -66,16 +69,17 @@ Read [install.sh](install.sh) first if you prefer.
 
 - macOS 14 (Sonoma) or newer; Apple silicon recommended (Intel works, the vision steps are slower)
 - The Xcode command-line tools (`swiftc`), for the analysis steps
-- Node 22.9 or newer
+- Node 22.16 or newer, but not 23
 - ffmpeg and ffprobe (`brew install ffmpeg`)
 - Python 3 with NumPy and Pillow (`pip3 install numpy pillow`)
 
 | Works on | Commands |
 | --- | --- |
-| Any OS, once media is prepared | `npm run studio`, `npm run check`, `npm run typecheck`, `npm run peek` |
-| macOS only | `sort`, `media`, `review`, `derive`, `layout`, `qa`, `render`, `timing-test`, `gates-test` |
+| Any OS, once media is prepared | `npm run studio`, `npm run check`, `npm run typecheck` |
+| macOS only | `sort`, `media`, `review`, `derive`, `layout`, `qa`, `render`, `frames`, `carousel`, `peek`, `titles`, `regress`, `timing-test`, `gates-test` |
 
-The macOS-only steps use Apple Vision, Core ML, `sips` and `avconvert`. Each Swift tool
+What draws uses the macOS sandbox, and does not draw without it. The other macOS-only steps use
+Apple Vision, Core ML, `sips` and `avconvert`. Each Swift tool
 reads files and writes JSON or PNG, so a Linux version of any one step can replace it
 without touching the rest.
 
@@ -127,7 +131,7 @@ Footage from a place whose topic was filed away starts a new topic.
 
 Once a reel, story or carousel is posted, `npm run post-topic <slug>` moves its topic, footage,
 media, voice, stills, slides and finished files to `posted/<slug>/`. Nothing is deleted, and
-`npm run post-topic <slug> back` puts it all back. A post still waiting to go out is refused.
+`npm run post-topic <slug> back` puts it all back.
 
 `npm run rename-topic <old> <new>` gives any of the three another name, with everything made for it.
 
@@ -135,7 +139,8 @@ media, voice, stills, slides and finished files to `posted/<slug>/`. Nothing is 
 
 ```bash
 npm run ideas                 # candidates for the next weeks -> ideas/<date>/found.json
-npm run ideas -- check        # checks and ranks ideas/<date>/shortlist.json
+npm run ideas -- check        # takes in ideas/<date>/shortlist.json if there is one, checks and ranks the newest list
+npm run ideas -- made 3 <name>            # a post that is there already was made from idea 3
 npm run ideas -- for India, Australia     # who the ideas are for
 npm run ideas -- about Oman, Japan        # the countries they are about, or: about anywhere
 npm run ideas -- kinds what if, space     # the kinds of idea to look for, or: kinds all
@@ -236,11 +241,11 @@ npm run ideas -- start 3 <name>          # story, carousel or reel after the nam
 It starts the post with the idea's title, hook, questions and sources in place, and marks the idea as picked. An
 idea for a reel becomes a narrated video, unless you say `reel`, for your own clips. What the idea doesn't know,
 like which words a source stands behind, is left empty for the check to ask for. News takes its last day along, as
-`goodUntil` in `post.ts`: after it, no voice is recorded, and the post is not packed or sent. For the others set `decision` to
-`later` or `no`; ideas picked or turned down are refused in later weeks.
+`goodUntil` in `post.ts`: after it, no voice is recorded, and the post is not packed. For the others press **Later** or
+**Not for me** in [Create post](#create-post); ideas picked or turned down are refused in later weeks.
 
-**The list learns from your posts.** It knows a post by the `topic` on its idea, which `start` fills in; for a
-post you started yourself, add it. A week after posting, type in what the app shows:
+**The list learns from your posts.** It knows which idea a post came from when you began it with `start` or
+in Create post; for a post you started yourself, say it with `npm run ideas -- made <number> <name>`. A week after posting, type in what the app shows:
 
 ```bash
 npm run results <name> insta views=12.4K saves=310 posted=2027-01-26
@@ -299,30 +304,61 @@ not taken for numbers, just as "seventh" is not. Whether the wording sounds natu
 A footage reel can't have titles in Hindi or Marathi: they are drawn letter by letter, and the check says so. The
 topic finder reads Hindi and Marathi sources once you choose them: [finding topics](#finding-topics).
 
-## The screen
+## Create post
 
 ```bash
 npm run app          # opens http://127.0.0.1:4321 in your browser; Ctrl+C stops it
 ```
 
-Every post with its picture and how far it is, what is wrong with it line by line, your ideas with their sources,
-and how posts did. A post that is ready shows its slides or video, the caption and what to do. It is for looking:
-nothing on it changes a file, makes a video or sends anything. "Copy as a request" copies what to ask your
-assistant for. It only answers this Mac, and reads the files again each time you come back to it.
+Press **Create post** and go through the steps: six for a video, five for a carousel, which needs no voice. Each opens when you have approved the one before it.
+
+| Step | You | Behind it |
+| --- | --- | --- |
+| Idea | pick one from your list, or type any topic | finds new ideas, or reads up on yours and brings back three angles with their sources |
+| Format | video or carousel, drawn or real photos, the language | says which suits the idea, and why |
+| Words | read them line by line; ask for a change, a shorter line or a better source | writes them from pages it opened, and checks every number |
+| Look | see the stills; pick and swap photos; ask for a change | designs the scenes or slides for this subject, and keeps every earlier design |
+| Voice | choose the narrator and press Record, for a video | records once for each yes, then mixes the sounds of the place |
+| Finish | watch it, edit the caption, open the folder | renders and checks, or exports the slides, and packs the post |
+
+**Claude** does the research, writing and design through Claude Code on your Mac, signed in as you: it uses your own
+plan's limit, and there is no Claude key to get. If the limit is reached, the job waits and says until when. Without Claude,
+the commands below still work. **ElevenLabs** records the voice and needs its key, saved under **Settings**: it goes
+into `.env`, and no page shows it again. It uses credits, so nothing is recorded without your press.
+
+A job can use only the tools Jauntcut gives it. It runs no commands and reads no files of yours. A job that reads the web can't write
+code, and the one that writes a design can't read the web. A design is code, though, which then runs on your Mac to be drawn. It is
+checked first and refused if it reaches for files or the internet, and it is drawn in a browser that macOS keeps away from both. That
+lowers the risk a lot and can't remove it. A source counts only if the
+page was really opened. Whether the page says what the line says is for you to read.
+
+The rest of the screen shows every post with how far it is and what is wrong with it, your ideas and how posts did. It only
+answers this Mac, and no website can press its buttons or read its pages. Other programs and other accounts on the same Mac could:
+stop it with Ctrl+C when you are done if you share the Mac.
+
+### What it remembers, and keeping a copy
+
+Ideas, what you covered, your choices, preferences, approvals and results are in `jauntcut.db`. The first time you run this version,
+what was in `ideas/` and `results.json` is read into it, and those files are kept in `ideas/before-database/`.
+
+**Settings, Back up** copies it with your posts, photos, sounds and packed files to a folder you choose, on another disk if you can.
+Finished videos in `out/`, your own clips in `inbox/` and songs in `music/` are not in it, and neither is your key.
+
+To bring a copy back: stop the screen with Ctrl+C, move the present `jauntcut.db` and any `jauntcut.db-wal` and `jauntcut.db-shm`
+out of the folder, then copy everything inside the backup into Jauntcut's folder. Start the screen again and save your key once more.
 
 ## Posting
 
 ```bash
-npm run accounts                    # your Instagram and YouTube accounts, and whether their keys work
-npm run pack <slug>                 # to post it by hand: files, words and steps in one folder, no account needed
-npm run post <slug>                 # shows exactly what would go out, and its code. Sends nothing
-npm run post <slug> send <code>     # sends the post you approved, and only that one
-npm run posts                       # what is waiting, what went out, what went wrong
+npm run pack <slug>                 # files, words and steps in one folder, to post it by hand
 ```
 
-Reels and stories go to Instagram and YouTube Shorts, carousels to Instagram, each at the time in
-`topics/<slug>/post.ts`, with the laptop off if need be. Setting up the accounts, and what is
-refused: [docs/posting.md](docs/posting.md)
+Reels and stories are for Instagram and YouTube Shorts, carousels for Instagram. You post them yourself,
+and nothing here is connected to an account. What is in the folder, and what is refused:
+[docs/posting.md](docs/posting.md)
+
+**If you had posts sent at a set time with an earlier version,** cancel what is waiting before you
+update. It goes out otherwise, and the command to cancel it is gone: [how](docs/posting.md#if-you-had-posts-sent-for-you)
 
 ## From an assistant app
 
@@ -449,6 +485,9 @@ Run one of these at a time: `peek`, `frames`, `carousel` and `render` share one 
 - `npm run path-test`: runs the commands one after another in a copy of the project, and proves that what one leaves, the next can use.
 - `npm run title-test`: proves that a title that is cut off or can't be read is caught, in every title style. It takes 2 to 3 minutes.
 - `npm run drawn-test`: proves that words lost in a drawing, or covered by it, are caught in narrated videos and carousels.
+- `npm run wall-test`: proves that a design (`scenes.tsx`, `slides.tsx`), which is code, runs only in the browser that
+  draws it, and that this browser can't reach the internet, your files or your keys. The studio is outside that wall:
+  it shows every design in your own browser, so open it only for designs you trust.
 - `npm run qa <slug> --pre` also checks the picture: burnt-out highlights (over 3% of
   the frame) and crushed blacks (over 10%) per clip, and skin tones on every real face
   (vectorscope hue within 123+-12 deg, not over-saturated, not in shadow or burnt out).

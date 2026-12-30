@@ -11,6 +11,7 @@ logs
 public/*
 !public/fonts
 src/topics.generated.ts
+src/designs.generated.ts
 
 # Your own reels, places, footage and songs stay on your machine
 # (size, privacy, music rights). Only the template topic is part of the project.
@@ -18,8 +19,10 @@ topics/*
 !topics/_template
 places.json
 ideas
-# How your posts did
+# What it remembers: ideas, results, choices. results.json is from before
+jauntcut.db*
 results.json
+# From when posts were sent from here. accounts.json holds keys, and may still be there
 accounts.json*
 posts
 .env.new

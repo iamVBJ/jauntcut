@@ -1,0 +1,291 @@
+// The design of a post: how its pictures stand, worked out from the files each time, and every design it ever had,
+// in .cache/designs/<post>/<number>/ with its map, sounds and list of photos as they were.
+import { execFileSync } from "node:child_process";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { z } from "zod";
+import type { Carousel } from "../../src/carousel/schema";
+import type { Box } from "../../src/story/geo";
+import type { Story } from "../../src/story/schema";
+import { isFresh, lasts, type StorySound } from "../../src/story/sound";
+import { cueTime, estimateVoice } from "../../src/story/timing";
+import { type Picture, picturesOf } from "../app-data";
+import { ALTS, altsOf, described } from "../alts";
+import { checkCarousel } from "../carousel-rules";
+import { lookedFailed, lookedSlides, notedFile } from "../looked-at";
+import { Files, versionOf } from "../mcp-files";
+import type { Memory } from "../memory";
+import { dayOf, DRAWN_FROM, newest, voiceOn } from "../next-step";
+import { LONGEST_CAPTION, withCredits } from "../photo-rules";
+import { readingOf } from "../script-rules";
+import { readJson } from "../topic-files";
+import { loadCarousel, loadStory, saveCarousel, saveStory, topicDir, versionIn, wizardKind } from "./files";
+import { creditsOf } from "./caption";
+import { photoFile, photosOf, type Unit } from "./look-photos";
+import { inTurn, writeWhole } from "./photo-list";
+import { madeSince } from "./drawn-from";
+import { lookOf } from "./state";
+import { printOfStill } from "./still-words";
+import { type JobRecord, Refused } from "./types";
+
+const and = (l: number[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`);
+export const FILE = { story: "scenes.tsx", carousel: "slides.tsx" } as const;
+export type Post = { kind: "story"; unit: Unit; it: Story; count: number } | { kind: "carousel"; unit: Unit; it: Carousel; count: number };
+export const postOf = async (root: string, slug: string): Promise<Post> => {
+  if (wizardKind(root, slug) === "story") {
+    const it = await loadStory(root, slug);
+    return { kind: "story", unit: "line", it, count: it.lines.length };
+  }
+  const it = await loadCarousel(root, slug);
+  return { kind: "carousel", unit: "slide", it, count: it.slides.length };
+};
+const read = (...at: string[]) => (existsSync(join(...at)) ? readFileSync(join(...at), "utf8") : undefined);
+
+// ---- how the pictures stand ----
+const sourcesOf = (slug: string, kind: Post["kind"]) => (kind === "story" ? [...DRAWN_FROM, "voice.json"] : ["carousel.ts", "slides.tsx", "photos.json", "map.json"]).map((f) => join("topics", slug, f));
+export const sheetFile = (slug: string) => join("out", "carousels", slug, "look.jpg");
+export const failsIn = (said: string[]) => said.flatMap((l) => /^FAIL:?\s+(.*)$/.exec(l.trim())?.[1] ?? []);
+export type Shown = Picture & { fresh: boolean };
+export type Standing = {
+  design: boolean; pictures: Shown[]; // those of lines or slides there still are
+  passed: boolean; // every one drawn after the last change, and nothing wrong
+  failed: Map<number, string[]>; general: string[]; // general: not about one of them
+  notes: Map<number, string[]>; // seen in the drawing, and perhaps meant: no fault
+  sheet?: { made: number; fresh: boolean }; // all slides side by side, of a drawing that left no more than that
+};
+export const standing = (root: string, slug: string, { kind, count }: Pick<Post, "kind" | "count">): Standing => {
+  const from = sourcesOf(slug, kind), design = existsSync(join(topicDir(root, slug), FILE[kind]));
+  const isNew = (f: string) => newest(root, f, from) && madeSince(root, slug, f); // also of every photo, whatever date it brought
+  const shown = (all: Picture[]) => all.filter((p) => p.n <= count).map((p) => ({ ...p, fresh: isNew(p.file) })), whole = (all: Shown[]) => design && count > 0 && all.length === count && all.every((p) => p.fresh);
+  const done = shown(picturesOf(root, slug, kind)), failed = new Map<number, string[]>(), general: string[] = [], notes = new Map<number, string[]>(), noted = notedFile(join("out", kind === "story" ? "stories" : "carousels", slug));
+  if (isNew(noted)) for (const line of readFileSync(join(root, noted), "utf8").split("\n")) {
+    const [, n, says] = /^(?:slide )?(\d+)[.:] (.*)$/.exec(line) ?? [];
+    if (n && Number(n) <= count) notes.set(Number(n), [...(notes.get(Number(n)) ?? []), says]);
+  }
+  const read = (file: string, about: RegExp) => {
+    for (const line of readFileSync(join(root, file), "utf8").split("\n").filter((l) => l.trim())) {
+      const m = about.exec(line), n = Number(m?.[1]);
+      if (m && n >= 1 && n <= count) failed.set(n, [...(failed.get(n) ?? []), m[2]]);
+      else general.push(line);
+    }
+    return !failed.size && !general.length;
+  };
+  if (kind === "story") {
+    const dir = join("out", "stories", slug), wrong = join(dir, "failed.txt"), clean = !isNew(wrong) || read(wrong, /^(\d+)\. (.*)$/);
+    return { design, pictures: done, failed, general, notes, passed: whole(done) && clean && isNew(join(dir, "checked.txt")) };
+  }
+  if (whole(done)) return { design, pictures: done, failed, general, notes, passed: true };
+  // Not exported, and perhaps only for what no drawing puts right: what it was drawn from decides, and what was wrong with it.
+  const looked = shown(lookedSlides(root, slug)), fails = lookedFailed(slug);
+  if (looked.length && (looked[0].fresh || !done.length || looked[0].made > done[0].made)) {
+    const clean = isNew(fails) && read(fails, /^slide (\d+): (.*)$/);
+    return { design, pictures: looked, failed, general, notes, passed: whole(looked) && clean };
+  }
+  const st = done.length ? undefined : statSync(join(root, sheetFile(slug)), { throwIfNoEntry: false }), fresh = !!st && isNew(sheetFile(slug));
+  if (fresh) general.push("The last drawing did not pass, and what was wrong was not kept. Draw it again to see it");
+  return { design, pictures: done, failed, general, notes, passed: false, ...(st ? { sheet: { made: st.mtimeMs, fresh } } : {}) };
+};
+
+// ---- what no drawing can put right ----
+export type Apart = { says: string; to: string; label: string };
+const ROOM = 500; // letters of a video's caption that should be left beside the credits
+const many = (n: number) => n.toLocaleString("en-GB");
+// The credits go under the caption, and an app takes only so many letters. A carousel's caption is written before the
+// photos are chosen, a video's after, so there it is asked how much they leave.
+export const captionRoom = (root: string, slug: string, p: Post): { fault?: Apart; warn?: string } => {
+  const photos = Object.values(photosOf(root, slug)), taken = withCredits("", photos).length, most = LONGEST_CAPTION;
+  if (p.kind === "carousel") {
+    const over = taken ? p.it.caption.length + taken - most : 0;
+    return over > 0 ? { fault: { says: `The caption has ${many(p.it.caption.length)} letters and the credits of the photos take ${many(taken)}: ${many(p.it.caption.length + taken)} in all, and an app takes ${many(most)}. Make the caption ${many(over)} letters shorter, or take a photo off`, to: `/create/${slug}/words`, label: "Shorten the caption in Words" } } : {};
+  }
+  const sounds = (p.it.sound ? creditsOf(root, slug, p.it) : []).filter((c) => c.parts.length > 1).reduce((n, c) => n + c.line.length + 1, 0), left = most - taken - sounds;
+  if (!photos.length || left >= ROOM) return {};
+  const says = `The credits take ${many(taken + sounds)} of the ${many(most)} letters an app allows under a video`;
+  return left <= 0 ? { fault: { says: `${says}, so no caption fits beside them. Take a photo off`, to: `/create/${slug}/look?show=photos`, label: "Open the photos" } } : { warn: `${says}, which leaves ${many(left)} for the caption. That is a short one: with fewer photos there is more room` };
+};
+// What each slide with real photos shows, as it was written, and whether that is of the picture as it is now.
+export type Told = { n: number; text: string; of?: string; stands: boolean };
+export const toldOf = (root: string, slug: string, p: Post, s: Standing): Told[] => {
+  if (p.kind !== "carousel") return [];
+  const alts = altsOf(root, slug);
+  return p.it.slides.map((slide, i) => {
+    const pic = s.pictures.find((x) => x.n === i + 1 && x.fresh), of = pic && printOfStill(join(root, pic.file)), had = alts?.[i + 1];
+    return { n: i + 1, text: had?.text ?? slide.alt ?? "", of, stands: of !== undefined && had?.of === of && !!had.text.trim() };
+  });
+};
+// Those that are given, beside those that still stand for a slide there is.
+export const keepTold = (root: string, slug: string, p: Post, given: { n: number; text: string; of: string }[]) => {
+  if (p.kind !== "carousel") return;
+  const file = join(topicDir(root, slug), ALTS), out = join(root, "out", "carousels", slug, "descriptions.txt");
+  inTurn(root, () => writeWhole(file, `${JSON.stringify({ ...Object.fromEntries(Object.entries(altsOf(root, slug) ?? {}).filter(([n]) => Number(n) <= p.count)), ...Object.fromEntries(given.map(({ n, ...x }) => [n, x])) }, null, 1)}\n`));
+  if (existsSync(out)) writeWhole(out, described(root, slug, p.it).slides.map((x, i) => `${i + 1}. ${x.alt}\n`).join("")); // beside slides that are exported already
+};
+// Why the look can't be approved, worked out again each time it is asked.
+export const lookFaults = (root: string, memory: Memory, slug: string, p: Post, now: Date, s = standing(root, slug, p)): string[] => {
+  if (!s.design) return ["There is no design yet"];
+  const real = lookOf(memory, root, slug) === "photos", words = p.kind === "carousel" ? checkCarousel(p.it, dayOf(now), real ? "apart" : "asked").problems : readingOf(p.it, dayOf(now)).problems;
+  if (words.length) return [`The words no longer pass their check: ${words.join("; ")}`];
+  const { fault } = real ? captionRoom(root, slug, p) : {}, wrong = [...failedCount(s), ...(fault ? [fault.says] : [])];
+  if (wrong.length) return wrong;
+  if (s.passed) {
+    const open = real ? toldOf(root, slug, p, s).filter((t) => !t.stands).map((t) => t.n) : [];
+    return open.length ? [`${open.length > 1 ? "Slides" : "Slide"} ${and(open)} ${open.length > 1 ? "have" : "has"} no description yet of the picture as it is now`] : [];
+  }
+  if (!s.pictures.length && !s.sheet) return ["It has not been drawn yet"];
+  return s.pictures.some((x) => !x.fresh) || (s.sheet && !s.sheet.fresh) ? ["The pictures were drawn before the last change: draw them again"] : ["Not every picture has been drawn and checked: draw them again"];
+};
+const failedCount = (s: Standing) => {
+  const n = s.failed.size, all = [...(n ? [`${n === 1 ? "One picture has" : `${n} pictures have`} something wrong`] : []), ...s.general];
+  return all;
+};
+
+// ---- every design it had ----
+export type Settings = { map: Box | null; sound: StorySound | null };
+export type Present = { design: string; settings: Settings; photos: string | null };
+const ABOUT = z.object({ made: z.string(), why: z.string(), print: z.string(), job: z.number().optional(), run: z.string().optional(), approved: z.string().optional() });
+export type Version = z.infer<typeof ABOUT> & { n: number; cover: boolean };
+const dirOf = (root: string, slug: string, n?: number) => join(root, ".cache", "designs", slug, ...(n === undefined ? [] : [String(n)]));
+const settingsOf = (p: Post): Settings => ({ map: p.it.map ?? null, sound: (p.kind === "story" && p.it.sound) || null });
+export const present = async (root: string, slug: string): Promise<Present | undefined> => {
+  const p = await postOf(root, slug), design = read(topicDir(root, slug), FILE[p.kind]);
+  return design === undefined ? undefined : { design, settings: settingsOf(p), photos: read(topicDir(root, slug), "photos.json") ?? null };
+};
+const printOf = (p: Present) => versionOf(JSON.stringify([p.design, p.settings, p.photos]));
+// Newest first. One whose note can't be read is not shown, and its number is not used again.
+const numbers = (root: string, slug: string) => (existsSync(dirOf(root, slug)) ? readdirSync(dirOf(root, slug)) : []).filter((d) => /^[1-9]\d*$/.test(d)).map(Number).sort((a, b) => b - a);
+export const versionsOf = (root: string, slug: string): Version[] => numbers(root, slug).flatMap((n) => {
+  try {
+    const p = ABOUT.safeParse(readJson(join(dirOf(root, slug, n), "about.json")));
+    return p.success ? [{ ...p.data, n, cover: existsSync(join(dirOf(root, slug, n), "cover.jpg")) }] : [];
+  } catch {
+    return [];
+  }
+});
+export const currentVersion = async (root: string, slug: string, all = versionsOf(root, slug)) => {
+  const now = await present(root, slug), print = now && printOf(now);
+  return all.find((v) => v.print === print);
+};
+// The designs a person has seen as the one in use, by their print. Those are never written over. Lines are only added.
+const seenFile = (root: string, slug: string) => join(dirOf(root, slug), "seen.txt");
+const seenOf = (root: string, slug: string) => new Set((read(dirOf(root, slug), "seen.txt") ?? "").split("\n"));
+const markSeen = (root: string, slug: string, prints: string[]) => {
+  const had = seenOf(root, slug), more = [...new Set(prints)].filter((x) => !had.has(x));
+  if (!more.length) return;
+  mkdirSync(dirOf(root, slug), { recursive: true });
+  appendFileSync(seenFile(root, slug), more.map((x) => `${x}\n`).join(""));
+};
+// For the page, before it is shown. While a job draws, the pictures can still be those of its last round, so that one counts too.
+export const lookedAt = async (root: string, slug: string) => {
+  const p = await present(root, slug);
+  if (p) markSeen(root, slug, [printOf(p), ...versionsOf(root, slug).filter((v) => v.job !== undefined).map((v) => v.print)]);
+};
+export const wasSeen = async (root: string, slug: string) => {
+  const p = await present(root, slug);
+  return !!p && seenOf(root, slug).has(printOf(p));
+};
+// Keeps the design as it is now, and the same design once. The rounds of one job are one version, until the job was
+// broken off and continued, or a person has seen it or approved it: then the next round is a version of its own.
+export const keepDesign = async (root: string, slug: string, { why, now, job, picture, approved = false }: { why: string; now: Date; job?: Pick<JobRecord, "id" | "began">; picture?: string; approved?: boolean }): Promise<number | undefined> => {
+  const p = await present(root, slug);
+  if (!p) return undefined;
+  const print = printOf(p), all = versionsOf(root, slug), seen = seenOf(root, slug), same = all.find((v) => v.print === print);
+  const mine = same ?? (job && all.find((v) => v.job === job.id && v.run === job.began && !v.approved && !seen.has(v.print)));
+  if (!job) markSeen(root, slug, [print]);
+  const n = mine?.n ?? (numbers(root, slug)[0] ?? 0) + 1, dir = dirOf(root, slug, n), kind = wizardKind(root, slug);
+  mkdirSync(dir, { recursive: true });
+  if (!same) {
+    writeFileSync(join(dir, FILE[kind]), p.design);
+    writeFileSync(join(dir, "settings.json"), JSON.stringify(p.settings, null, 1));
+    if (p.photos === null) rmSync(join(dir, "photos.json"), { force: true });
+    else writeFileSync(join(dir, "photos.json"), p.photos);
+    rmSync(join(dir, "cover.jpg"), { force: true });
+    writeFileSync(join(dir, "about.json"), JSON.stringify({ made: now.toISOString(), why, print, job: job?.id, run: job?.began }, null, 1)); // last, so that a version is whole once it counts
+  }
+  if (approved) writeWhole(join(dir, "about.json"), JSON.stringify({ ...ABOUT.parse(readJson(join(dir, "about.json"))), approved: now.toISOString() }, null, 1));
+  if (picture && existsSync(picture)) {
+    try {
+      execFileSync("sips", ["-s", "format", "jpeg", "-Z", "480", picture, "--out", join(dir, "cover.jpg")], { stdio: "ignore" });
+    } catch { /* a version without its small picture is still a version */ }
+  }
+  return n;
+};
+export const coverFor = (root: string, slug: string, s: Standing) => {
+  const first = s.pictures.find((p) => p.n === 1 && p.fresh);
+  return first ? join(root, first.file) : s.sheet?.fresh ? join(root, sheetFile(slug)) : undefined;
+};
+
+// A sound that lands on words the script doesn't say, or says twice, by the time an estimated voice would say them.
+export const soundFaults = (s: Story, sound: StorySound): { sound: StorySound; faults: string[] } => {
+  const voice = estimateVoice(s.lines, s.language), all = s.lines.map((_, i) => i), faults: string[] = [];
+  const fits = (what: () => unknown) => {
+    try {
+      what();
+      return true;
+    } catch (e) {
+      faults.push((e as Error).message);
+      return false;
+    }
+  };
+  const places = (sound.places ?? []).filter((p) => fits(() => lasts(p, s.lines, voice))), effects = (sound.effects ?? []).filter((e) => fits(() => cueTime(s.lines, voice.alignment, all, e.on)));
+  return { faults, sound: { ...(sound.music ? { music: sound.music } : {}), ...(effects.length ? { effects } : {}), ...(places.length ? { places } : {}) } };
+};
+const needsMix = (root: string, slug: string, s: Story) => {
+  const { voice, recorded } = voiceOn(root, slug, s), made = join(topicDir(root, slug), "sound.json");
+  return recorded && !(existsSync(made) && isFresh(readJson(made), s.sound!, voice!.lines));
+};
+
+// Writes only the map and the sounds: every word of the post is put back as it was read.
+export const putSettings = async (root: string, slug: string, want: Partial<Settings>) => {
+  const p = await postOf(root, slug), had = settingsOf(p), next = { ...had, ...want }, differs = (k: keyof Settings) => JSON.stringify(had[k]) !== JSON.stringify(next[k]);
+  const changed = { map: differs("map"), sound: p.kind === "story" && differs("sound") };
+  if (!changed.map && !changed.sound) return changed;
+  if (p.kind === "story") {
+    const { map: _m, sound: _s, ...it } = p.it;
+    saveStory(root, slug, { ...it, ...(next.map ? { map: next.map } : {}), ...(next.sound ? { sound: next.sound } : {}) });
+  } else {
+    const { map: _m, ...it } = p.it;
+    saveCarousel(root, slug, { ...it, ...(next.map ? { map: next.map } : {}) });
+  }
+  return changed;
+};
+const SAVED = z.object({ map: z.tuple([z.number(), z.number(), z.number(), z.number()]).nullable(), sound: z.custom<StorySound>((s) => typeof s === "object" && s !== null && !Array.isArray(s)).nullable() });
+export const bringBack = async (root: string, slug: string, n: number, now: Date) => {
+  const kind = wizardKind(root, slug), dir = dirOf(root, slug, n), v = versionsOf(root, slug).find((x) => x.n === n), design = read(dir, FILE[kind]);
+  if (!v || design === undefined) throw new Refused("That design isn’t kept any more");
+  let settings: Settings, photos: Record<string, unknown> | undefined;
+  const listed = read(dir, "photos.json");
+  try {
+    settings = SAVED.parse(readJson(join(dir, "settings.json")));
+    photos = listed === undefined ? undefined : z.record(z.string(), z.unknown()).parse(JSON.parse(listed));
+  } catch {
+    throw new Refused("That design can’t be read any more, so nothing was changed");
+  }
+  // Changed by hand where it is kept, it is no longer the design that was looked at and checked.
+  if (printOf({ design, settings, photos: listed ?? null }) !== v.print) throw new Refused("That design was changed where it is kept, so it can’t be trusted. Nothing was changed");
+  const gone = Object.keys(photos ?? {}).filter((name) => !existsSync(photoFile(root, slug, name)));
+  if (gone.length) throw new Refused(`That design needs ${gone.length === 1 ? "a photo that is" : "photos that are"} no longer on this Mac: ${gone.join(", ")}. Nothing was changed`);
+  await keepDesign(root, slug, { why: "Before going back", now });
+  // The words may have changed since: a sound that has none left to land on would stop every drawing.
+  const p = await postOf(root, slug), kept = p.kind === "story" && settings.sound ? soundFaults(p.it, settings.sound) : undefined;
+  if (kept) settings = { ...settings, sound: Object.keys(kept.sound).length ? kept.sound : null };
+  const files = new Files(root), topic = topicDir(root, slug);
+  files.write(slug, FILE[kind], design, versionIn(root, slug, FILE[kind]));
+  const changed = await putSettings(root, slug, settings);
+  inTurn(root, () => {
+    if ((listed ?? null) === (read(topic, "photos.json") ?? null)) return;
+    if (listed !== undefined) files.write(slug, "photos.json", listed, versionIn(root, slug, "photos.json"));
+    else {
+      files.keep(slug, join(topic, "photos.json"), "photos.json");
+      rmSync(join(topic, "photos.json"));
+    }
+  });
+  return { ...changed, lost: kept?.faults.length ?? 0 };
+};
+export const versionPicture = (root: string, slug: string, n: number) => join(dirOf(root, slug, n), "cover.jpg");
+
+// What has to run so that the pictures show the design as it is now. All of it is refused by the runner while another job is at this post.
+export const drawSteps = async (root: string, slug: string, { map = false } = {}): Promise<string[][]> => {
+  const p = await postOf(root, slug), design = read(topicDir(root, slug), FILE[p.kind]) ?? "";
+  const cut = design.includes("./map.json") && p.it.map && (map || !existsSync(join(topicDir(root, slug), "map.json")));
+  return [...(cut ? [["map", slug]] : []), ...(p.kind === "story" && p.it.sound && needsMix(root, slug, p.it) ? [["sound", slug]] : []), [p.kind === "story" ? "frames" : "carousel", slug]];
+};

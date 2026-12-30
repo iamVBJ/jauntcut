@@ -8,7 +8,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { makeBundle } from "./bundle";
+import { startDrawing } from "./drawing";
 import { renderStill, selectComposition } from "@remotion/renderer";
 import { FPS, totalFrames } from "../src/lib";
 import { frameChanges } from "./reel-rules";
@@ -21,14 +21,14 @@ const dir = ".cache/regress";
 const base = join(dir, "baseline.json");
 (async () => {
   const chosen = goOnWith(only);
-  const serveUrl = await makeBundle();
+  const { on } = await startDrawing();
   mkdirSync(join(dir, mode), { recursive: true });
   const hashes: Record<string, string> = {};
   for (const reel of chosen) {
-    const comp = await selectComposition({ serveUrl, id: reel.slug, inputProps: reel });
+    const comp = await selectComposition({ ...on, id: reel.slug, inputProps: reel });
     for (let f = 0; f < totalFrames(reel); f += FPS) {
       const out = join(dir, mode, `${reel.slug}-${f}.png`);
-      await renderStill({ composition: comp, serveUrl, output: out, frame: f, inputProps: reel, imageFormat: "png", scale: 0.25 });
+      await renderStill({ composition: comp, ...on, output: out, frame: f, inputProps: reel, imageFormat: "png", scale: 0.25 });
       hashes[`${reel.slug}@${f}`] = createHash("sha1").update(readFileSync(out)).digest("hex");
     }
   }

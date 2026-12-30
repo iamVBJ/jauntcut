@@ -7,10 +7,12 @@ import { pathToFileURL } from "node:url";
 import type { Carousel } from "../src/carousel/schema";
 import type { Story } from "../src/story/schema";
 import { borrowed } from "../src/story/sound";
-import { creditLine, type Photo } from "../src/photos";
+import { creditLines, type Photo } from "../src/photos";
+import { described } from "./alts";
 import { checkCarousel, freshUntil } from "./carousel-rules";
 import { jpegProblems } from "./jpeg";
-import { type HandPost, type Media, type Post, type Ready, timeOf, tooOld, type VideoFacts } from "./post-rules";
+import { type HandPost, type Media, type Ready, tooOld, type VideoFacts } from "./post-rules";
+import { readingOf } from "./script-rules";
 
 const dayOf = (d: Date) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 
@@ -61,8 +63,7 @@ const mediaOf = (path: string, type: Media["type"], alt?: string): Media => {
   return { path, type, bytes: data.length, sha256: sha(data), ...(alt === undefined ? {} : { alt }) };
 };
 
-// `byHand`: for a person to post, so without accounts, and a time only if one is planned.
-export const gather = async (slug: string, root: string, now: Date, byHand = false): Promise<{ ready: Ready; problems: string[]; song?: string; freshUntil?: string }> => {
+export const gather = async (slug: string, root: string, now: Date): Promise<{ ready: Ready; problems: string[]; song?: string; freshUntil?: string; undated?: number }> => {
   const topic = resolve(root, "topics", slug), problems: string[] = [];
   const has = (f: string) => existsSync(join(topic, f));
   // The time in the address makes a changed file be read again.
@@ -70,14 +71,10 @@ export const gather = async (slug: string, root: string, now: Date, byHand = fal
   if (!/^[a-z0-9][a-z0-9-]*$/.test(slug) || !existsSync(topic)) throw new Error(`no topics/${slug}`);
   const kind = has("carousel.ts") ? "carousel" : has("story.ts") ? "story" : has("reel.ts") ? "reel" : undefined;
   if (!kind) throw new Error(`topics/${slug} has no carousel.ts, story.ts or reel.ts`);
-  if (!has("post.ts") && !byHand) throw new Error(`write topics/${slug}/post.ts first: docs/posting.md shows how`);
   if (!has("post.ts") && kind !== "carousel") throw new Error(`write topics/${slug}/post.ts first, with the caption: docs/posting.md shows how`);
-  const given: HandPost = has("post.ts") ? ((await load("post.ts")).post ?? {}) : {};
-  const missing = byHand ? [] : (["at", "to", "generated"] as const).filter((k) => given[k] === undefined).map((k) => `\`${k}\``);
-  if (missing.length) throw new Error(`to send it, topics/${slug}/post.ts also needs ${missing.join(", ")}: docs/posting.md shows how. To post it by hand it is enough: npm run pack ${slug}`);
-  const post = byHand ? { at: "", to: [], generated: { instagram: kind === "story", youtube: false }, ...given } : (given as Post);
-  const base = { slug, kind, at: post.at, to: post.to, generated: post.generated } as const;
-  problems.push(...tooOld(given, [dayOf(now), ...(post.at ? [post.at.slice(0, 10)] : [])]));
+  const post: HandPost = has("post.ts") ? ((await load("post.ts")).post ?? {}) : {};
+  const base = { slug, kind, generated: post.generated ?? { instagram: kind === "story", youtube: false } } as const;
+  problems.push(...tooOld(post, dayOf(now)));
   // Anything changed after the file that is about to go out was made from it.
   const newer = (path: string) => {
     const made = path.slice(resolve(root).length + 1);
@@ -85,7 +82,7 @@ export const gather = async (slug: string, root: string, now: Date, byHand = fal
   };
 
   if (kind === "carousel") {
-    const { carousel: c } = (await load("carousel.ts")) as { carousel: Carousel };
+    const c = described(root, slug, ((await load("carousel.ts")) as { carousel: Carousel }).carousel);
     const dir = resolve(root, "out", "carousels", slug), at = (f: string) => join(dir, f);
     if (!existsSync(at("caption.txt")) || !existsSync(at("1.jpg"))) throw new Error(`no slides yet: npm run carousel ${slug}`);
     const count = readdirSync(dir).filter((f) => /^\d+\.jpg$/.test(f)).length;
@@ -97,25 +94,24 @@ export const gather = async (slug: string, root: string, now: Date, byHand = fal
     const caption = readFileSync(at("caption.txt"), "utf8").replace(/\n$/, "");
     if (caption !== c.caption && !caption.startsWith(`${c.caption}\n\nPhotos:\n`)) problems.push("caption.txt is not the caption in carousel.ts with its photo credits");
     if (post.caption !== undefined) problems.push("a carousel's caption belongs in carousel.ts, not in post.ts");
-    // Its facts have to be fresh on the day it is read, and may not claim to be checked in the future.
-    problems.push(...new Set([dayOf(now), ...(byHand && !((timeOf(post.at) ?? now) > now) ? [] : [post.at.slice(0, 10)])].filter((d) => /^\d{4}-\d\d-\d\d$/.test(d)).flatMap((d) => checkCarousel(c, d).problems)));
-    return { ready: { ...base, caption, media: files.map((f, i) => mediaOf(f, "image/jpeg", c.slides[i]?.alt)) }, problems, freshUntil: [freshUntil(c), given.goodUntil].filter((d) => d !== undefined).sort()[0] };
+    problems.push(...checkCarousel(c, dayOf(now)).problems);
+    return { ready: { ...base, caption, media: files.map((f, i) => mediaOf(f, "image/jpeg", c.slides[i]?.alt)) }, problems, freshUntil: [freshUntil(c), post.goodUntil].filter((d) => d !== undefined).sort()[0] };
   }
 
   const file = resolve(root, "out", "instagram", `${slug}.mp4`), caption = post.caption ?? "";
+  let read: ReturnType<typeof readingOf> | undefined;
   let song: string | undefined; // how to line up a song that is added in the app
   if (!existsSync(file)) throw new Error(`no video yet: npm run render ${slug}`);
   if (kind === "story") {
     const { story } = (await load("story.ts")) as { story: Story };
     const voice = resolve(root, "public", slug, "voice.mp3");
     newer(file);
+    read = readingOf(story, dayOf(now));
+    problems.push(...read.problems);
     for (const b of story.sound ? borrowed(story.sound) : [])
       if (![b.title, b.by, b.licence, b.url].every((w) => caption.includes(w))) problems.push(`the caption has to credit "${b.title}" by ${b.by}, ${b.licence}, ${b.url}`);
     const photos = has("photos.json") ? (JSON.parse(readFileSync(join(topic, "photos.json"), "utf8")) as Record<string, Photo>) : {};
-    for (const p of Object.values(photos)) {
-      const credit = creditLine(p);
-      if (credit && !caption.includes(credit)) problems.push(`the caption has to credit a photo, word for word: ${credit}`);
-    }
+    for (const credit of creditLines(Object.values(photos))) if (!caption.includes(credit)) problems.push(`the caption has to credit a photo, word for word: ${credit}`);
     const since = post.paidVoiceSince;
     if (!since || !/^\d{4}-\d\d-\d\d$/.test(since)) problems.push("the free voice plan allows no commercial use: give paidVoiceSince, the day the paid plan started");
     else if (since > dayOf(now)) problems.push(`paidVoiceSince ${since} has not come yet`);
@@ -125,8 +121,7 @@ export const gather = async (slug: string, root: string, now: Date, byHand = fal
     const { reel } = (await load("reel.ts")) as { reel: { music?: { mode?: string } } };
     if (reel.music?.mode === "instagram") {
       const card = resolve(root, "out", "instagram", `${slug}-audio.txt`);
-      if (!byHand) problems.push(`this reel's song is added in Instagram, so it has to be posted by hand there: npm run pack ${slug}`);
-      else if (!existsSync(card)) problems.push(`out/instagram/${slug}-audio.txt is missing, which says how to line up the song: npm run render ${slug}`);
+      if (!existsSync(card)) problems.push(`out/instagram/${slug}-audio.txt is missing, which says how to line up the song: npm run render ${slug}`);
       else {
         song = readFileSync(card, "utf8");
         newer(card);
@@ -139,6 +134,6 @@ export const gather = async (slug: string, root: string, now: Date, byHand = fal
   else if (readFileSync(pass, "utf8").trim() !== film.sha256) problems.push(`the video is not the file that passed its last check: npm run render ${slug}`);
   return {
     ready: { ...base, caption, media: [film], video: videoFacts(file), ...(post.youtube ? { youtube: { description: caption, ...post.youtube } } : {}) },
-    problems, song, freshUntil: given.goodUntil,
+    problems, song, freshUntil: [read?.freshUntil, post.goodUntil].filter((d) => d !== undefined).sort()[0], undated: read?.undated.length,
   };
 };

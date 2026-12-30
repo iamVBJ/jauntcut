@@ -1,6 +1,7 @@
 // Makes topics/<name>/ with the files a post starts from, for `npm run new` and `npm run ideas -- start`.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { day as dayNumber } from "../src/carousel/words";
 import { NAMES } from "../src/language";
 import { isSpoken, KNOWN_OR_GUESS } from "./idea-languages";
@@ -61,15 +62,16 @@ const filled = (kind: Kind, body: string, idea: Idea, list: string) => {
     ["  facts: [\n", `  facts: [\n${rows(facts)}`]]);
 };
 
-// Returns what to say once it is there.
-export const startTopic = async (slug: string, kind: string, from?: { idea: Idea; list: string }): Promise<string> => {
+const SCRIPTS = resolve(fileURLToPath(import.meta.url), "..");
+// Returns what to say once it is there. `root`: the folder that topics/ is in.
+export const startTopic = async (slug: string, kind: string, from?: { idea: Idea; list: string }, root = "."): Promise<string> => {
   if (!SLUG.test(slug)) throw new Error(`"${slug}" can't be a name: small letters, numbers and dashes`);
   if (!Object.hasOwn(MAIN, kind)) throw new Error(`"${kind}" is not a kind: reel, story or carousel`);
-  const k = kind as Kind, dir = join("topics", slug), file = MAIN[k], post = join(dir, "post.ts");
-  if (existsSync(join("posted", slug))) throw new Error(`${slug} was filed away. Pick another name, or bring it back: npm run post-topic ${slug} back`);
-  const main = Object.values(MAIN).find((f) => existsSync(join(dir, f)));
+  const k = kind as Kind, dir = join("topics", slug), at = (...f: string[]) => join(root, dir, ...f), file = MAIN[k], post = at("post.ts");
+  if (existsSync(join(root, "posted", slug))) throw new Error(`${slug} was filed away. Pick another name, or bring it back: npm run post-topic ${slug} back`);
+  const main = Object.values(MAIN).find((f) => existsSync(at(f)));
   if (main) throw new Error(`${dir} is already there, with a ${main}`);
-  const starter = (f: string) => readFileSync(join("topics", "_template", f), "utf8").replace("__SLUG__", slug);
+  const starter = (f: string) => readFileSync(join(SCRIPTS, "..", "topics", "_template", f), "utf8").replace("__SLUG__", slug);
   const body = from ? filled(k, starter(file), from.idea, from.list) : starter(file);
   const day = from?.idea.now.date;
   // News carries its last day with it, whatever kind of post it becomes.
@@ -79,13 +81,14 @@ export const startTopic = async (slug: string, kind: string, from?: { idea: Idea
   const words = !day ? empty
     : k === "carousel" ? `import type { HandPost } from "../../scripts/post-rules";\n\n// When it may go out. Its words are all in carousel.ts. The guide is docs/posting.md.\n${why}\nexport const post: HandPost = {\n${until}};\n`
     : put(empty, [["export const ", `${why}\nexport const `], ...(isNews ? [[example, until] as [string, string]] : [])]);
-  mkdirSync(dir, { recursive: true });
-  if (k === "reel") for (const d of ["raw", "music"]) mkdirSync(join(dir, d), { recursive: true });
-  writeFileSync(join(dir, file), body);
+  mkdirSync(at(), { recursive: true });
+  if (k === "reel") for (const d of ["raw", "music"]) mkdirSync(at(d), { recursive: true });
+  writeFileSync(at(file), body);
   const mine = existsSync(post); // left as it is
   if ((k !== "carousel" || isNews) && !mine) writeFileSync(post, words);
-  await import("./topics");
-  const footage = k === "reel" ? readdirSync(join(dir, "raw")).filter((f) => !f.startsWith(".")).length : 0;
+  // It makes the list of the project it is run in. An address of its own each time: the screen starts more than one.
+  if (resolve(root) === resolve(".")) await import(`${pathToFileURL(join(SCRIPTS, "topics.ts")).href}?${Date.now()}`);
+  const footage = k === "reel" ? readdirSync(at("raw")).filter((f) => !f.startsWith(".")).length : 0;
   const next = footage ? `Put one song in ${dir}/music, then: npm run media ${slug}` : NEXT[k](slug);
   return `\nStarted a ${kind}: ${dir}/${file}${footage ? `, for the ${footage} file${footage > 1 ? "s" : ""} in ${dir}/raw` : ""}${k !== "carousel" ? ", and post.ts for its caption" : isNews ? ", and post.ts for the day it has to be out by" : ""}\n${isNews && mine ? `Your own post.ts is kept: add goodUntil: ${text(day!)} to it, the last day this news may go out\n` : ""}${next}\nWhat comes next at any time: npm run status ${slug}`;
 };

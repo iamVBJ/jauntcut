@@ -1,0 +1,42 @@
+; What the browser that draws may do (scripts/browser.sh starts it in here). A design is code that nobody
+; may have read, so this goes by what is allowed, and everything else is refused:
+; - it reads its own files, the fonts and macOS itself, and nothing else of the person's
+; - it writes only in the temporary folder it was given
+; - it talks to one place: the server on this Mac that has the drawing (PORT), and to whoever opened it.
+;   No other address, no other port of this Mac, and no looking up of names, which could carry words out
+; - it starts no program but itself
+; For a footage reel PORT is *: any port of this Mac. Remotion serves its video clips from ports of its
+; own, and no design is in that page.
+(version 1)
+(deny default)
+
+(allow process-fork)
+(allow process-exec (literal (param "BROWSER")))
+(allow signal (target same-sandbox))
+(allow process-info* (target same-sandbox))
+(allow sysctl-read)
+
+; /System/Library and not /System: the person's own files can be reached under /System/Volumes too.
+(allow file-read*
+  (subpath (param "BROWSER_DIR")) (subpath (param "OWN"))
+  (subpath "/System/Library") (subpath "/System/Cryptexes") (subpath "/System/Volumes/Preboot/Cryptexes") (subpath "/usr/lib") (subpath "/usr/share")
+  (subpath "/Library/Fonts") (subpath (param "FONTS"))
+  (literal "/") (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
+; That the folders on the way there exist, not what is in them.
+(allow file-read-metadata
+  (literal "/var") (literal "/tmp") (literal "/etc")
+  (path-ancestors (param "BROWSER_DIR")) (path-ancestors (param "OWN")) (path-ancestors (param "FONTS")) (path-ancestors "/System/Library") (path-ancestors "/Library/Fonts"))
+(allow file-write* (subpath (param "OWN")) (literal "/dev/null"))
+
+; It listens on a port of this Mac for whoever opened it, which is how it is told what to draw.
+(allow network-bind (local tcp "localhost:*"))
+(allow network-inbound (local tcp "localhost:*"))
+(allow network-outbound (remote tcp (string-append "localhost:" (param "PORT"))))
+
+; Its own processes find each other, the fonts on this Mac, and the graphics chip.
+(allow mach-register (global-name-prefix "org.chromium.Chromium.MachPortRendezvousServer."))
+(allow mach-lookup
+  (global-name-prefix "org.chromium.Chromium.MachPortRendezvousServer.")
+  (global-name "com.apple.fonts") (global-name "com.apple.FontObjectsServer")
+  (xpc-service-name "com.apple.MTLCompilerService"))
+(allow iokit-open (iokit-connection "IOAccelerator") (iokit-user-client-class "IOSurfaceRootUserClient"))

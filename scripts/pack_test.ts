@@ -1,5 +1,5 @@
 // The folder for posting by hand: that it holds the exact files and words, and is not there when anything
-// is wrong. No network, no accounts.
+// is wrong. No network.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -45,6 +45,16 @@ const carousel = (change: { caption?: string; checked?: string; post?: string } 
   ...Object.fromEntries(colours.map((c, i) => [`out/carousels/tide/${i + 1}.jpg`, c])), "out/carousels/tide/caption.txt": `${change.caption ?? CAPTION}\n`,
 });
 
+test("with real photos the descriptions written from the pictures go out, and an empty one is refused", async () => {
+  const s = carousel(), alts = (texts: string[]) => writeFileSync(join(s.root, "topics/tide/alts.json"), JSON.stringify(Object.fromEntries(texts.map((text, i) => [i + 1, { text, of: "x" }]))));
+  writeFileSync(join(s.root, "topics/tide/photos.json"), "{}");
+  utimesSync(join(s.root, "topics/tide/photos.json"), new Date("2020-01-01"), new Date("2020-01-01"));
+  alts(["A gate of red stone", "A tower", "A wall", "A well", ""]);
+  assert.match((await s.make()).problems.join(), /slide 5 has no description of the picture/);
+  alts(["A gate of red stone", "A tower", "A wall", "A well", "A lamp"]);
+  assert.deepEqual((await s.make()).problems, []);
+  assert.match(s.read("descriptions.txt"), /1\. A gate of red stone\n+2\. A tower\n[^]*5\. A lamp/);
+});
 test("a carousel needs no post.ts, and its slides, words and steps are in one folder", async () => {
   const s = carousel(), { problems, dir } = await s.make();
   assert.deepEqual(problems, []);
@@ -67,14 +77,6 @@ test("it says until which day its facts are fresh", async () => {
   const stale = carousel({ checked: "2026-11-01" });
   assert.match((await stale.make()).problems.join(), /checked 54 days ago/);
   assert.deepEqual(stale.list(), []);
-});
-test("a planned day counts for the facts, and one that has passed does not", async () => {
-  const at = (when: string) => ({ checked: "2026-12-20", post: `export const post = { at: "${when}" };` });
-  assert.match((await carousel(at("2027-02-10T18:30:00+05:30")).make()).problems.join(), /checked 52 days ago/);
-  assert.match((await carousel(at("2027-01-10T18:30:00")).make()).problems.join(), /time zone/);
-  const past = carousel(at("2026-12-10T18:30:00+05:30"));
-  assert.deepEqual((await past.make()).problems, []);
-  assert.doesNotMatch(past.read("steps.html"), /planned for/);
 });
 test("the app takes five hashtags, so more are refused", async () => {
   const tags = (n: number) => `Galle ${[..."abcdef"].slice(0, n).map((l) => `#galle${l}`).join(" ")}`;
@@ -102,7 +104,7 @@ const video = (main: "story" | "reel", more = "", change: { body?: string; files
 };
 const PAID = ', paidVoiceSince: "2026-12-19"';
 
-test("a story needs only its words: no account and no time", async () => {
+test("a story needs only its words", async () => {
   const s = video("story", PAID), { problems } = await s.make();
   assert.deepEqual(problems, []);
   assert.deepEqual(s.list(), ["caption.txt", "steps.html", "tide.mp4"]);
@@ -118,15 +120,26 @@ test("news past the day it was good until is not packed, whatever kind of post i
     assert.match((await make('"2026-12-24"').make()).problems.join(), /good until 2026-12-24/);
     assert.match((await make('"soon"').make()).problems.join(), /"soon".*not a day/);
   }
-  assert.match((await video("story", `${PAID}, goodUntil: "2026-12-30", at: "2027-01-02T18:30:00+05:30"`).make()).problems.join(), /good until 2026-12-30/, "nor planned for later");
+});
+test("a video whose sources were read too long ago is not packed, and one whose sources have no day says so", async () => {
+  const from = (checked?: string) => video("story", PAID, { body: STORY.replace(/ };\s*$/, `, sources: ${JSON.stringify([{ claim: "fare", url: "https://example.org/fare", backs: [], ...(checked ? { checked } : {}) }])} };`) });
+  assert.match((await from("2026-11-24").make()).problems.join(), /example\.org\/fare: checked 31 days ago, 30 at most/);
+  const fresh = from("2026-11-25"), undated = from();
+  assert.deepEqual((await fresh.make()).problems, []);
+  assert.match(fresh.read("steps.html"), /fresh until <b>25 December 2026/);
+  assert.doesNotMatch(fresh.read("steps.html"), /no day on which/);
+  const { problems, undated: many } = await undated.make();
+  assert.deepEqual([problems, many], [[], 1]);
+  assert.match(undated.read("steps.html"), /1 source has no day on which it was read, so nobody checked whether it still holds/);
 });
 test("with a YouTube title it has YouTube's words and steps too", async () => {
-  const s = video("story", `${PAID}, youtube: { title: "The wave", category: "education" }, at: "2027-01-26T18:30:00+05:30", to: ["nobody"]`);
+  const s = video("story", `${PAID}, youtube: { title: "The wave", category: "education" }`);
   assert.deepEqual((await s.make()).problems, []);
   assert.equal(s.read("youtube-title.txt"), "The wave");
   assert.equal(s.read("youtube-description.txt"), "A wave. #japan");
   const page = s.read("steps.html");
-  for (const words of ["YouTube Studio", "Education", "AI use", "26 January 2027", "18:30"]) assert.ok(page.includes(words), words);
+  for (const words of ["YouTube Studio", "Education", "AI use", "Share it.", "choose Public"]) assert.ok(page.includes(words), words);
+  assert.doesNotMatch(page, /schedule/i);
   assert.match((await video("story", `${PAID}, youtube: { title: "${"x".repeat(101)}", category: "travel" }`).make()).problems.join(), /101 letters/);
 });
 test("a reel whose song is added in the app can be posted this way, with how to line it up", async () => {
@@ -137,7 +150,7 @@ test("a reel whose song is added in the app can be posted this way, with how to 
   assert.match(s.read("steps.html"), /Funky &lt;Town&gt;/);
   assert.match((await video("reel", "", { body }).make()).problems.join(), /tide-audio\.txt is missing/);
 });
-test("what would be refused for sending is refused here too", async () => {
+test("a post that did not pass a check is refused, with the reason", async () => {
   assert.match((await video("story", PAID, { unchecked: true }).make()).problems.join(), /has not passed its last check/);
   assert.match((await video("story").make()).problems.join(), /paidVoiceSince/);
   assert.match((await video("story", `${PAID}, generated: { instagram: false, youtube: false }`).make()).problems.join(), /label/);
@@ -145,25 +158,6 @@ test("what would be refused for sending is refused here too", async () => {
   rmSync(join(s.root, "topics/tide/post.ts"));
   await assert.rejects(s.make(), /topics\/tide\/post\.ts.*caption/s);
 });
-test("a post that already went out from here is said, so it is not put up twice", async () => {
-  const s = video("reel");
-  mkdirSync(join(s.root, "posts"));
-  writeFileSync(join(s.root, "posts/tide.json"), JSON.stringify({ "places-ig": { at: "2027-01-10T18:30:00+05:30", done: true }, other: { at: "2027-01-10T18:30:00+05:30", done: true, cancelled: true } }));
-  const { notes } = await s.make();
-  assert.match(notes.join(), /already sent.*places-ig/);
-  assert.doesNotMatch(notes.join(), /other/);
-  assert.match(s.read("steps.html"), /places-ig/);
-});
-
-test("a post whose sending stopped halfway is not said to go out by itself", async () => {
-  const s = video("reel");
-  mkdirSync(join(s.root, "posts"));
-  writeFileSync(join(s.root, "posts/tide.json"), JSON.stringify({ "places-ig": { at: "2027-01-10T18:30:00+05:30", done: false } }));
-  const { notes } = await s.make();
-  assert.match(notes.join(), /places-ig stopped halfway/);
-  assert.doesNotMatch(notes.join(), /already sent|by itself/);
-});
-
 test("the command says where the folder is, and exits with an error when there is none", () => {
   const run = (root: string, ...args: string[]) => {
     const r = spawnSync(resolve("node_modules/.bin/tsx"), [resolve("scripts/pack.ts"), ...args], { cwd: root, encoding: "utf8" });

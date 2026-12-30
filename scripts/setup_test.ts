@@ -108,13 +108,13 @@ test("an update that could not be fetched is not passed over", () => {
 const brew = (then: string) => `#!/bin/sh\n[ "$1" = install ] || { echo Homebrew 4; exit 0; }\necho "$*" >> "$(dirname "$0")/../brew.log"\n${then}\n`;
 const brings = brew(`printf '#!/bin/sh\\necho v26.15.1\\n' > "$(dirname "$0")/node"`), bringsNothing = brew(":");
 test("a Node too old for some commands is replaced, and one that is new enough is left alone", () => {
-  for (const old of ["18.18.0", "20.11.0", "21.6.2", "22.8.0"]) {
+  for (const old of ["18.18.0", "20.11.0", "21.6.2", "22.8.0", "22.15.1", "23.0.0", "23.11.0"]) {
     const r = install({ node: node(old), brew: brings });
     assert.equal(r.brewed, "install node", `${old}: ${r.said}`);
-    assert.match(r.said, new RegExp(`Node v${old.replaceAll(".", "\\.")} is too old.*22\\.9`));
+    assert.match(r.said, new RegExp(`Node v${old.replaceAll(".", "\\.")} does not fit.*22\\.16 or newer, but not 23`));
     assert.match(r.said, /is ready/);
   }
-  for (const fine of ["22.9.0", "22.21.1", "23.0.0", "24.0.0", "26.15.1"]) {
+  for (const fine of ["22.16.0", "22.21.1", "24.0.0", "26.15.1"]) {
     const r = install({ node: node(fine), brew: brings });
     assert.equal(r.brewed, "", `${fine}: ${r.said}`);
     assert.match(r.said, /is ready/);
@@ -131,7 +131,7 @@ test("a Node that is there but does not start is not called old", () => {
   const r = install({ node: broken, brew: bringsNothing });
   assert.equal(r.code, 1, r.said);
   assert.match(r.said, /Node does not start \(.*bin\/node\)/);
-  assert.doesNotMatch(r.said, /too old|not found/);
+  assert.doesNotMatch(r.said, /does not fit|not found/);
   assert.match(install({ node: broken, brew: brings }).said, /is ready/);
 });
 test("an old Node from a version manager is not covered up with another one, and the way to update it is given", () => {
@@ -145,17 +145,17 @@ test("an old Node from a version manager is not covered up with another one, and
 test("only checking says an old Node is too old, and changes nothing", () => {
   for (const o of [{}, { managed: "21.6.2" }]) {
     const r = install({ node: node("21.6.2"), brew: brings }, { ...o, more: ["--check"] });
-    assert.match(r.said, /Node v21\.6\.2 is too old.*22\.9/);
+    assert.match(r.said, /Node v21\.6\.2 does not fit.*22\.16 or newer, but not 23/);
     assert.doesNotMatch(r.said, /everything is in place/);
     assert.equal(r.brewed, "");
   }
 });
 test("the installer, npm and the guides ask for the same Node", () => {
   const { engines } = JSON.parse(readFileSync("package.json", "utf8")) as { engines?: { node: string } };
-  assert.equal(/^NODE_MIN=(\S+)$/m.exec(readFileSync("install.sh", "utf8"))?.[1], "22.9");
-  assert.equal(engines?.node, ">=22.9");
+  assert.equal(/^NODE_MIN=(\S+)$/m.exec(readFileSync("install.sh", "utf8"))?.[1], "22.16");
+  assert.equal(engines?.node, "^22.16 || >=24");
   for (const f of ["README.md", "site/start.html"]) {
     const said = [...readFileSync(f, "utf8").matchAll(/\bNode (\d[\d.]*\d) or newer/g)].map((m) => m[1]);
-    assert.ok(said.length > 0 && said.every((v) => v === "22.9"), `${f}: ${said.join(", ")}`);
+    assert.ok(said.length > 0 && said.every((v) => v === "22.16"), `${f}: ${said.join(", ")}`);
   }
 });

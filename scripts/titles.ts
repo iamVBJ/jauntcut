@@ -8,12 +8,12 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openBrowser, selectComposition } from "@remotion/renderer";
+import { selectComposition } from "@remotion/renderer";
 import type { DrawnText } from "../src/carousel/words";
 import { beatFrame, clipStarts, FPS, HEIGHT, totalFrames, WIDTH } from "../src/lib";
 import { hookWholeUntil, REPORT } from "../src/Reel";
 import type { Reel } from "../src/schema";
-import { makeBundle } from "./bundle";
+import { startDrawing } from "./drawing";
 import { hardIn, momentsIn, overTime, partsOf } from "./legible";
 import { drawMoments } from "./moments";
 import { NO_CLIPS, reelsOf } from "./reels";
@@ -38,7 +38,7 @@ const offScreen = (t: DrawnText) => {
   const asked = process.argv.slice(2);
   if (!asked.length) throw new Error("usage: npm run titles <slug> [slug ...] | all");
   const { reels, empty, wrong } = reelsOf(asked[0] === "all" ? [] : asked);
-  const serveUrl = await makeBundle(), browser = await openBrowser("chrome");
+  const drawing = await startDrawing(), { serveUrl } = drawing.on, browser = await drawing.open();
   let failed = empty.length + wrong.length;
   for (const s of empty) console.log(`FAIL ${s}: ${NO_CLIPS}`);
   for (const w of wrong) console.log(`FAIL ${w}`);

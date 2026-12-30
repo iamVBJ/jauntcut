@@ -1,16 +1,19 @@
 // Files away a reel, story or carousel you have finished with, and everything made from it.
 //   npm run post-topic <name>         moves it all to posted/<name>/
 //   npm run post-topic <name> back    puts every file back where it was
-// It then no longer shows in the studio or renders. Nothing is deleted, and posts/<name>.json stays, so
-// `npm run posts` still knows what went out.
+// It then no longer shows in the studio or renders. Nothing is deleted, and what is remembered of it, such
+// as its idea and its results, stays under its name.
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { MAIN, SLUG } from "./mcp-files";
-import { BASELINE, type Frames, madeFor, moveAll, readJson, usedBy, waiting, writeJson } from "./topic-files";
+import { DB, Memory } from "./memory";
+import { keptFor, refuseWhileBusy, refuseWhileRecording } from "./move-in";
+import { listedAfter } from "./topic-list";
+import { BASELINE, type Frames, madeFor, moveAll, readJson, usedBy, writeJson } from "./topic-files";
 
 type Move = { from: string; to: string }; // `to` is inside posted/<name>/
 const RECORD = "filed.json", FRAMES = "qa/regress-baseline.json";
-const movesOf = (slug: string): Move[] => madeFor(slug).map(({ from, filed }) => ({ from, to: filed }));
+const movesOf = (slug: string): Move[] => [...madeFor(slug), ...keptFor(slug)].map(({ from, filed }) => ({ from, to: filed }));
 
 const away = (slug: string) => {
   const dir = join("posted", slug);
@@ -18,7 +21,6 @@ const away = (slug: string) => {
   if (!Object.values(MAIN).some((f) => existsSync(join("topics", slug, f)))) throw new Error(`topics/${slug} has no reel.ts, story.ts or carousel.ts`);
   if (existsSync(dir)) throw new Error(`${dir} is already there`);
   const users = usedBy(slug);
-  waiting(slug);
   if (users.length) throw new Error(`other topics use files of ${slug}, and would break:\n${users.map((u) => `  ${u}`).join("\n")}`);
 
   const frames = Object.entries(existsSync(BASELINE) ? readJson<Frames>(BASELINE) : {}), mine = frames.filter(([k]) => k.split("@")[0] === slug);
@@ -67,7 +69,16 @@ const back = (slug: string) => {
   const [slug, what, ...more] = process.argv.slice(2);
   if (!slug || more.length || (what !== undefined && what !== "back")) throw new Error("usage: npm run post-topic <name> [back]");
   if (!SLUG.test(slug)) throw new Error(`"${slug}" can't be a name: small letters, numbers and dashes`);
-  const said = what ? back(slug) : away(slug);
+  if (!what) refuseWhileRecording(slug);
+  if (!what && existsSync(DB)) {
+    const memory = new Memory(".");
+    try {
+      refuseWhileBusy(memory, slug, new Date());
+    } finally {
+      memory.close();
+    }
+  }
+  const said = listedAfter(() => (what ? back(slug) : away(slug)));
   await import("./topics");
   console.log(`\n${said.join("\n")}`);
 })().catch((e) => {

@@ -6,9 +6,9 @@ import { checkedLine, day, type Drawn, goesStale, mayShow, mustShow, pinsOf, spa
 import { kmBetween } from "../src/story/geo";
 import { collide } from "../src/story/safe";
 import { type Language, languageProblems } from "../src/language";
+import { ageProblem, freshUntilOf, lastingProblem } from "./fresh-rules";
 import { amountsIn } from "./number-rules";
 
-const STALE = 30; // days
 const SLIDES = 10; // Instagram's publishing service; the app itself takes 20
 const TIPS = 3;
 const DAY_HOURS = 14;
@@ -65,12 +65,11 @@ const checkDays = (c: Carousel) => {
 };
 
 // The last day its facts are fresh enough to post, if any of them can get old.
-export const freshUntil = (c: Carousel): string | undefined => {
-  const days = c.facts.flatMap((f) => (f.lasting ? [] : (day(f.checked) ?? [])));
-  return days.length ? new Date((Math.min(...days) + STALE) * 86_400_000).toISOString().slice(0, 10) : undefined;
-};
+export const freshUntil = (c: Carousel): string | undefined => freshUntilOf(c.facts);
 
-export const checkCarousel = (c: Carousel, today: string) => {
+// `alts`: whether each picture has to have its description. With real photos those come last (alts.ts): "later" reads the
+// ones there are and asks for none, and "apart" is for whoever judges the words alone.
+export const checkCarousel = (c: Carousel, today: string, alts: "asked" | "later" | "apart" = "asked") => {
   const problems = languageProblems([...c.slides.flatMap((s) => Object.values(s.words)), c.caption], c.language), unsourced: string[] = [];
   const now = day(today);
   if (now === undefined) throw new Error(`${today} is not a day`);
@@ -85,8 +84,9 @@ export const checkCarousel = (c: Carousel, today: string) => {
   if (c.type === "itinerary" && !count("day")) problems.push("an itinerary needs a day slide");
   if (c.type === "tips" && count("tip") < TIPS) problems.push(`${count("tip")} tips, needs ${TIPS}`);
   c.slides.forEach((s, i) => {
-    if (!s.alt.trim()) problems.push(`slide ${i + 1}: no description of the picture`);
-    if (s.alt.length > 1000) problems.push(`slide ${i + 1}: the description is ${s.alt.length} letters, 1000 at most`);
+    const alt = alts === "apart" ? undefined : s.alt;
+    if (alts === "asked" && !alt?.trim()) problems.push(`slide ${i + 1}: no description of the picture`);
+    if (alt && alt.length > 1000) problems.push(`slide ${i + 1}: the description is ${alt.length} letters, 1000 at most`);
     if (s.kind === "visa" && !s.passport?.trim()) problems.push(`slide ${i + 1}: does not say whose passport the visa rules are for`);
   });
   const tags = c.caption.match(/#[\p{L}\p{M}\p{N}_]+/gu)?.length ?? 0;
@@ -98,7 +98,7 @@ export const checkCarousel = (c: Carousel, today: string) => {
   // facts: a plan's own times are checked as a plan, below, so they are not claims here
   const said = [...c.slides.flatMap((s, i) => [
     ...mustShow(s).filter((t) => t !== s.passport).map((text) => ({ where: `slide ${i + 1}`, text, picture: false })),
-    { where: `slide ${i + 1}`, text: s.alt, picture: true }, // may name a visa without stating a rule; without a source it is listed
+    ...(alts !== "apart" && s.alt ? [{ where: `slide ${i + 1}`, text: s.alt, picture: true }] : []), // may name a visa without stating a rule; without a source it is listed
   ]), { where: "the caption", text: c.caption, picture: false }];
   for (const { where, text, picture } of said) {
     const claim = text.replace(/^(?:Day|दिन|दिवस) \p{Nd}+(?![\p{L}\p{M}\p{N}_])/iu, "");
@@ -109,16 +109,16 @@ export const checkCarousel = (c: Carousel, today: string) => {
     if (!rules.length && !covers(claim, [...backs, ...own], c.language)) problems.push(`${where}: "${text}" has no source for every number in it`);
     else for (const s of bare) if (claim.trim() && !names.has(text) && !rules.includes(s) && !unsourced.includes(s)) unsourced.push(s);
   }
-  const anywhere = (words: string) => [...said.map((s) => s.text), ...c.slides.flatMap((s) => s.passport ?? [])].some((t) => spans(t, words).length);
+  const anywhere = (words: string) => [...said.map((s) => s.text), ...c.slides.flatMap((s) => [s.passport ?? [], s.alt ?? []].flat())].some((t) => spans(t, words).length);
   for (const f of c.facts) {
     if (!/^https?:\/\/[^\s/]+\.[^\s/]+/.test(f.url)) problems.push(`"${f.url}" is not a link to a source`);
-    const checked = day(f.checked);
-    if (checked === undefined || checked > now) problems.push(`${f.url}: "${f.checked}" is not a day it can have been checked`);
-    else if (!f.lasting && now - checked > STALE) problems.push(`${f.url}: checked ${now - checked} days ago, ${STALE} at most: read it again`);
+    const old = ageProblem(f, now);
+    if (old) problems.push(old);
     for (const b of f.backs) {
       if (ALONE.test(b.trim())) problems.push(`a source backs "${b}" alone: give the words around it, as the slide says them`);
       if (!anywhere(b)) problems.push(`a source backs "${b}", which is said nowhere`);
-      if (f.lasting && goesStale(b)) problems.push(`"${b}" is a price or visa rule, so it can't be lasting`);
+      const quick = f.lasting && lastingProblem(b);
+      if (quick) problems.push(quick);
     }
   }
   for (const o of own) {

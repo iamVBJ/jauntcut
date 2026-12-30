@@ -2,13 +2,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { checkShortlist, type KnowledgeIdea, missingKinds, postingDays } from "./idea-rules";
 import { aboutDefence, aboutFarming, aboutScience, endingOf, feedItems, flybysIn, launchesIn, notASubject, todaysPage } from "./knowledge-rules";
 import { KINDS, kindsIn, nameOfKind } from "./kinds";
+import { Memory } from "./memory";
 
 const TODAY = "2026-12-29", days = postingDays(TODAY), known = { today: TODAY, advice: {} };
 const base = {
@@ -139,7 +140,7 @@ const folder = (files: Record<string, string> = {}, env: Record<string, string> 
   return { root, run: (...args: string[]) => { const r = spawnSync(resolve("node_modules/.bin/tsx"), [resolve("scripts/ideas.ts"), ...args], { cwd: root, encoding: "utf8", env: { ...process.env, ...env } }); return { exit: r.status, said: r.stdout + r.stderr }; } };
 };
 test("the choice of kinds is kept beside the countries, and a wrong one changes nothing", () => {
-  const f = folder({ "ideas/choice.json": JSON.stringify({ for: ["IN"], about: ["OM"] }) }), kept = () => JSON.parse(readFileSync(join(f.root, "ideas/choice.json"), "utf8"));
+  const f = folder({ "ideas/choice.json": JSON.stringify({ for: ["IN"], about: ["OM"] }) }), kept = () => { const m = new Memory(f.root); try { return m.choices().ideas; } finally { m.close(); } };
   const r = f.run("kinds", "what if, space");
   assert.equal(r.exit, 0, r.said);
   assert.match(r.said, /what if, space and technology/);
@@ -148,7 +149,7 @@ test("the choice of kinds is kept beside the countries, and a wrong one changes 
   assert.equal(f.run("about", "Japan").exit, 0);
   assert.deepEqual(kept(), { for: ["IN"], about: ["JP"], kinds: ["whatif", "space"] });
   assert.equal(f.run("kinds", "all").exit, 0);
-  assert.equal(kept().kinds.length, KINDS.length);
+  assert.equal(kept().kinds?.length, KINDS.length);
 });
 test("the check asks for the kinds the list was gathered for; one from before the new kinds needs only the old", () => {
   const list = (kinds?: string[]) => folder({ "ideas/2026-12-25/shortlist.json": "[]", "ideas/2026-12-25/found.json": JSON.stringify(kinds ? { kinds } : {}) }).run("check");

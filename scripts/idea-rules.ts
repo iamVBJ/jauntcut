@@ -55,10 +55,10 @@ export { KINDS };
 
 const DAY = 86_400_000;
 export const HOOK_WORDS = 12;
-const QUESTIONS = 4;
-const STALE = 14; // days since an official page was read
-const NEWS_FROM = 14; // days since it happened
-const NEWS_READ = 3; // days since its sources were read
+export const QUESTIONS = 4;
+export const STALE = 14; // days since an official page was read
+export const NEWS_FROM = 14; // days since it happened
+export const NEWS_READ = 3; // days since its sources were read
 
 export const postingDays = (today: string, from = 14, to = 42) =>
   Array.from({ length: to - from + 1 }, (_, i) => new Date(Date.parse(today) + (from + i) * DAY).toISOString().slice(0, 10));

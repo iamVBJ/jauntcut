@@ -1,16 +1,22 @@
-// What the screen in the browser shows, worked out from real files in a folder of its own, and that it
-// can only be looked at: nothing it is asked for changes a file, and only this Mac can ask.
+// What the screen in the browser shows, worked out from real files in a folder of its own. That looking at it
+// changes nothing, that only its own pages can ask it to do something, and that the wizard's steps keep their order.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
-import { cards, detail, ideaList } from "./app-data";
-import { appServer } from "./app";
+import { Script } from "node:vm";
+import { CLIENT } from "./app-client";
+import { cards, detail, ideaList, picturesOf } from "./app-data";
+import { type AppOptions, appServer } from "./app";
 import { plainly } from "./app-pages";
+import { approve, stateOf } from "./wizard/state";
+import { setUp } from "./wizard/testing";
+import { type Body, type Ctx, Refused, type StepModule, type StepName, STEPS } from "./wizard/types";
+import { act, group, jobBox, safe } from "./wizard/ui";
 
 const roots: string[] = [], servers: Server[] = [];
 after(() => {
@@ -39,17 +45,17 @@ const story = (slug: string, more: object = {}) =>
   `export const story = ${JSON.stringify({ slug, title: "The <b>tide</b> that waits", voice: { id: "v", name: "V" }, lines: [{ caption: "This tide comes in once a day." }, { caption: "It has done so for 300 years." }], sources: [], ...more })};`;
 
 // Asks as a browser would, with any address in the Host line.
-const ask = (server: Server, path: string, { method = "GET", host, headers = {} }: { method?: string; host?: string; headers?: Record<string, string> } = {}) =>
+const ask = (server: Server, path: string, { method = "GET", host, headers = {}, body }: { method?: string; host?: string; headers?: Record<string, string>; body?: string } = {}) =>
   new Promise<{ status: number; headers: Record<string, unknown>; body: Buffer }>((ok, no) => {
     const { port } = server.address() as AddressInfo;
     const r = request({ port, host: "127.0.0.1", path, method, headers: { host: host ?? `localhost:${port}`, ...headers } }, (res) => {
       const parts: Buffer[] = [];
       res.on("data", (d) => parts.push(d)).on("end", () => ok({ status: res.statusCode!, headers: res.headers, body: Buffer.concat(parts) }));
     });
-    r.on("error", no).end();
+    r.on("error", no).end(body);
   });
-const serve = async (root: string, clock = () => NOW) => {
-  const s = appServer(root, clock);
+const serve = async (root: string, clock = () => NOW, options: AppOptions = {}) => {
+  const s = appServer(root, clock, { connected: async () => "missing", ...options });
   servers.push(s);
   await new Promise<void>((ok) => s.listen(0, "127.0.0.1", ok));
   return s;
@@ -104,11 +110,11 @@ test("the pages write out what is in the files, never run it", async () => {
   assert.match((await ask(s, "/")).body.toString(), /The &lt;b&gt;tide&lt;\/b&gt; that waits/);
 });
 
-test("it can only be looked at: no form, every way of sending is refused, and no file changes", async () => {
+test("looking changes nothing: no form, every way of sending to a page is refused, and no file changes", async () => {
   const { root, put } = folder();
   put({ "topics/tide/story.ts": story("tide"), "out/stories/tide/1.png": "p" });
   const s = await serve(root), before = everyFile(root);
-  for (const path of ["/", "/post/tide", "/ideas", "/results", "/picture/tide/1"]) {
+  for (const path of ["/", "/post/tide", "/ideas", "/results", "/picture/tide/1", "/create", "/create/tide", "/create/tide/words", "/settings"]) {
     assert.ok(!/<form/i.test((await ask(s, path)).body.toString()), path);
     for (const method of ["POST", "PUT", "DELETE", "PATCH"]) assert.equal((await ask(s, path, { method })).status, 405, `${method} ${path}`);
   }
@@ -174,6 +180,14 @@ test("a picture keeps the number of its line, and one of a line that is gone is 
   assert.doesNotMatch((await ask(s, "/post/cut")).body.toString(), /picture\/cut\/3/);
 });
 
+test("a picture that is only a link to a missing file is left out, and the others stay", () => {
+  const { root } = folder(), dir = join(root, "out", "stories", "gone-picture");
+  mkdirSync(dir, { recursive: true });
+  for (const n of ["01", "03"]) writeFileSync(join(dir, `${n}.png`), "png");
+  symlinkSync(join(root, "nowhere.png"), join(dir, "02.png"));
+  assert.deepEqual(picturesOf(root, "gone-picture", "story").map((p) => p.file), ["01", "03"].map((n) => join("out", "stories", "gone-picture", `${n}.png`)));
+});
+
 test("a picture or video that is made again changes the page, and its address in it", async () => {
   const { root, put } = folder();
   put({ "topics/tide/story.ts": story("tide"), "topics/coast/reel.ts": "export {}" });
@@ -224,10 +238,18 @@ test("a screen left open overnight takes a result noted the next day", async () 
 });
 
 test("the address it gives is its own, also when another program has the same number on localhost", async () => {
-  const other = createServer((_, res) => res.end("another program"));
-  servers.push(other);
-  await new Promise<void>((ok) => other.listen(0, "::1", ok));
-  const { port } = other.address() as AddressInfo, { root } = folder();
+  // A number that is free at 127.0.0.1 too: only then is it this screen's to take.
+  const free = (port: number) => new Promise<boolean>((ok) => {
+    const s = createServer().on("error", () => ok(false)).listen(port, "127.0.0.1", () => s.close(() => ok(true)));
+  });
+  let port = 0;
+  do {
+    const other = createServer((_, res) => res.end("another program"));
+    servers.push(other);
+    await new Promise<void>((ok) => other.listen(0, "::1", ok));
+    port = (other.address() as AddressInfo).port;
+  } while (!(await free(port)));
+  const { root } = folder();
   const run = spawn(resolve("node_modules/.bin/tsx"), [resolve("scripts/app.ts"), String(port)], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
   try {
     let said = "";
@@ -242,4 +264,301 @@ test("the address it gives is its own, also when another program has the same nu
   } finally {
     run.kill();
   }
+});
+
+// ---- the wizard ----
+const wizard = async (changes: Partial<Record<StepName, Partial<StepModule>>> = {}, given: AppOptions = {}) => {
+  const w = setUp(), done: { step: string; body: Body }[] = [];
+  const modules = Object.fromEntries(STEPS.map((step) => [step, {
+    page: async (_: Ctx, at: object) => ({ title: `The ${step} page`, body: `${group(act("Do it", `${step}/note`))}<i>${safe(JSON.stringify(at))}</i>` }),
+    actions: { note: async (_: Ctx, body: Body) => (done.push({ step, body }), {}) }, ...changes[step],
+  }])) as Record<StepName, StepModule>;
+  w.put({ "topics/tide/story.ts": story("tide"), "topics/coast/reel.ts": "export {}", "topics/visa/carousel.ts": `export const carousel = ${JSON.stringify({ slug: "visa", title: "Visa", slides: [], sources: [] })};` });
+  const s = await serve(w.root, () => NOW, { memory: w.memory, runner: w.ctx.runner, connected: async () => "ready", modules, ...given }), { port } = s.address() as AddressInfo;
+  const page = async (path: string) => { const r = await ask(s, path); return { ...r, html: r.body.toString() }; };
+  const secret = /<meta name="jauntcut" content="([^"]+)">/.exec((await page("/")).html)![1];
+  const good = { origin: `http://localhost:${port}`, "content-type": "application/json", "x-jauntcut": secret };
+  const send = async (does: string, body: unknown, headers: Record<string, string | undefined> = {}, host?: string) => {
+    const all = Object.fromEntries(Object.entries({ ...good, ...headers }).filter(([, v]) => v !== undefined)) as Record<string, string>;
+    const r = await ask(s, `/do/${does}`, { method: "POST", host, headers: all, body: typeof body === "string" ? body : JSON.stringify(body) });
+    return { status: r.status, said: JSON.parse(r.body.toString()) as { why?: string; go?: string; job?: number; say?: string } };
+  };
+  return { ...w, s, port, page, send, secret, done };
+};
+const approved = async (w: { memory: Ctx["memory"]; root: string }, slug: string, ...steps: ("words" | "look" | "voice")[]) => {
+  for (const step of steps) await approve(w.memory, w.root, slug, step, (await stateOf(w.memory, w.root, slug)).prints[step], NOW);
+};
+
+test("only the screen's own pages can ask for something: anything else is refused with nothing done", async () => {
+  const { send, done, port, s, secret } = await wizard(), slug = { slug: "tide" };
+  const other = await serve(folder().root), wrong = /content="([^"]+)"><script/.exec((await ask(other, "/")).body.toString())![1];
+  assert.notEqual(wrong, secret); // made at each start
+  for (const [what, headers, host] of [
+    ["another website", { origin: "https://evil.example" }], ["another program on this Mac", { origin: `http://localhost:${port + 1}` }], ["https", { origin: `https://localhost:${port}` }],
+    ["no origin", { origin: undefined }], ["a hidden origin", { origin: "null" }], ["the other name of this Mac", { origin: `http://127.0.0.1:${port}` }],
+    ["no secret", { "x-jauntcut": undefined }], ["an empty secret", { "x-jauntcut": "" }], ["another start's secret", { "x-jauntcut": wrong }], ["a longer secret", { "x-jauntcut": `${secret}a` }], ["part of the secret", { "x-jauntcut": secret.slice(0, -1) }],
+    ["what a form sends", { "content-type": "text/plain" }], ["no type", { "content-type": undefined }], ["a type with ours in it", { "content-type": "text/plain; application/json" }],
+    ["another host", {}, `evil.example:${port}`], ["another host that says it is its own", { origin: `http://evil.example:${port}` }, `evil.example:${port}`], ["another number", { origin: `http://localhost:${port + 1}` }, `localhost:${port + 1}`],
+  ] as [string, Record<string, string | undefined>, string?][]) {
+    const r = await send("words/note", slug, headers, host).catch(() => ({ status: 403 })); // another host is answered without JSON, as for a page
+    assert.equal(r.status, 403, what);
+  }
+  for (const method of ["GET", "HEAD", "PUT", "DELETE", "PATCH", "OPTIONS"]) assert.equal((await ask(s, "/do/words/note", { method, headers: { origin: `http://localhost:${port}`, "x-jauntcut": secret } })).status, 405, method);
+  assert.equal(done.length, 0);
+  assert.equal((await send("words/note", slug)).status, 200);
+  assert.equal((await send("words/note", slug, { origin: `http://127.0.0.1:${port}` }, `127.0.0.1:${port}`)).status, 200);
+  assert.equal(done.length, 2);
+});
+
+test("what is sent has to be readable, small, and for a button, a post and a step that are there", async () => {
+  const w = await wizard(), { send, done } = w, big = JSON.stringify({ slug: "tide", text: "x".repeat(1024 * 1024) });
+  for (const [does, body, status] of [
+    ["words/note", big, 413], ["words/note", "{", 400], ["words/note", "[]", 400], ["words/note", "null", 400], ["words/note", "", 400],
+    ["words/none", {}, 404], ["words/constructor", { slug: "tide" }, 404], ["words/__proto__", { slug: "tide" }, 404], ["none/note", {}, 404], ["words", {}, 404], ["words/note/more", {}, 404], ["job/none", {}, 404],
+    ["words/note", {}, 404], ["words/note", { slug: "none" }, 404], ["words/note", { slug: "../topics/tide" }, 404], ["words/note", { slug: "tide." }, 404], ["words/note", { slug: ["tide"] }, 404],
+    ["look/note", { slug: "tide" }, 409], ["voice/note", { slug: "tide" }, 409], ["finish/note", { slug: "tide" }, 409], ["words/note", { slug: "coast" }, 400],
+  ] as [string, unknown, number][]) assert.equal((await send(does, body)).status, status, `${does} ${JSON.stringify(body).slice(0, 60)}`);
+  // Without saying beforehand how long it is.
+  const much = await new Promise<number>((ok, no) => {
+    const r = request({ port: w.port, host: "127.0.0.1", path: "/do/words/note", method: "POST", headers: { host: `localhost:${w.port}`, origin: `http://localhost:${w.port}`, "content-type": "application/json", "x-jauntcut": w.secret, "transfer-encoding": "chunked" } }, (res) => { ok(res.statusCode!); res.resume(); });
+    r.on("error", no);
+    r.write(big);
+    r.end();
+  });
+  assert.equal(much, 413);
+  // Who never ends what they send is told all the same, after a while.
+  const t = Date.now(), slow = await new Promise<number>((ok, no) => {
+    const r = request({ port: w.port, host: "127.0.0.1", path: "/do/words/note", method: "POST", headers: { host: `localhost:${w.port}`, origin: `http://localhost:${w.port}`, "content-type": "application/json", "x-jauntcut": w.secret, "transfer-encoding": "chunked" } }, (res) => (res.resume(), ok(res.statusCode!), r.destroy()));
+    r.on("error", no);
+    r.write(big);
+  });
+  assert.equal(slow, 413);
+  assert.ok(Date.now() - t < 5000);
+  assert.equal(done.length, 0);
+  await approved(w, "tide", "words");
+  assert.equal((await send("look/note", { slug: "tide" })).status, 200);
+  assert.equal((await send("voice/note", { slug: "tide" })).status, 409);
+  w.put({ "topics/tide/story.ts": story("tide", { title: "Changed by hand" }) });
+  assert.equal((await send("look/note", { slug: "tide" })).status, 409); // the approval no longer counts
+  assert.deepEqual(done.map((d) => d.step), ["look"]);
+});
+
+test("what goes wrong comes back in words, never with where in the code it was", async (t) => {
+  const log = t.mock.method(console, "error", () => undefined);
+  const { send, page } = await wizard({ words: {
+    page: async () => { throw new Error("The page broke"); },
+    actions: { refuse: async () => { throw new Refused("Approve the words first"); }, break: async () => { throw new Error("The disk is full"); }, away: async () => ({ go: "//evil.example" }), back: async () => ({ go: "/\\\\evil.example" }), more: async () => ({ say: "Yes", stack: "secret" }) as object },
+  } });
+  assert.deepEqual(await send("words/refuse", { slug: "tide" }), { status: 400, said: { why: "Approve the words first" } });
+  assert.equal(log.mock.callCount(), 0);
+  assert.deepEqual(await send("words/break", { slug: "tide" }), { status: 500, said: { why: "The disk is full" } });
+  assert.equal(log.mock.callCount(), 1);
+  for (const does of ["words/away", "words/back"]) assert.equal((await send(does, { slug: "tide" })).status, 500, does);
+  assert.deepEqual((await send("words/more", { slug: "tide" })).said, { say: "Yes" });
+  const { status, html } = await page("/create/tide/words");
+  assert.equal(status, 500);
+  assert.match(html, /The page broke/);
+  assert.doesNotMatch(html, /app_test|\.ts:\d/);
+});
+
+test("what is asked of one post is done one after the other, and another post does not wait", async () => {
+  const began: string[] = [], over: string[] = [], gates: (() => void)[] = [];
+  const { send, put } = await wizard({ words: { actions: { slow: async (_, b) => {
+    began.push(`${b.slug} ${b.n}`);
+    await new Promise<void>((ok) => gates.push(ok));
+    over.push(`${b.slug} ${b.n}`);
+    if (b.n === 1) throw new Refused("no");
+    return {};
+  } } } });
+  put({ "topics/monk/story.ts": story("monk") });
+  const until = async (n: number) => { while (began.length < n) await new Promise((ok) => setTimeout(ok, 5)); };
+  const one = send("words/slow", { slug: "tide", n: 1 });
+  await until(1);
+  const two = send("words/slow", { slug: "tide", n: 2 }), other = send("words/slow", { slug: "monk", n: 3 });
+  await until(2);
+  await new Promise((ok) => setTimeout(ok, 50));
+  assert.deepEqual(began, ["tide 1", "monk 3"]);
+  gates[0]();
+  assert.equal((await one).status, 400);
+  await until(3); // also after one that was refused
+  assert.deepEqual([began[2], over], ["tide 2", ["tide 1"]]);
+  gates[1]();
+  gates[2]();
+  assert.deepEqual([(await two).status, (await other).status], [200, 200]);
+});
+
+test("the wizard opens at the first step that is not approved, and never past it", async () => {
+  const w = await wizard(), { page, memory } = w, to = async (path: string) => { const { status, headers } = await page(path); return [status, headers.location]; };
+  const [id] = memory.addIdeas([{ title: "x" } as never], { list: "2026-12-29", from: "list" });
+  assert.match((await page("/create")).html, /The idea page/);
+  assert.match((await page(`/create/format/${id}`)).html, /The format page.*&quot;idea&quot;:1/s);
+  for (const path of ["/create/format/99", "/create/format/0", "/create/format/x", "/create/none", "/create/none/words", "/create/tide/idea", "/create/tide/none", "/create/tide/words/more", "/create/tide./words", "/create/..%2ftide", "/create/coast/words", "/settings/none", "/job/1", "/job/x", "/job"]) assert.equal((await page(path)).status, 404, path);
+  assert.deepEqual(await to("/create/tide"), [302, "/create/tide/words"]);
+  for (const step of ["look", "voice", "finish"]) assert.deepEqual(await to(`/create/tide/${step}`), [302, "/create/tide/words"], step);
+  assert.deepEqual(await to("/create/coast"), [302, "/post/coast"]); // a reel keeps today's page
+  await approved(w, "tide", "words", "look");
+  assert.deepEqual(await to("/create/tide"), [302, "/create/tide/voice"]);
+  assert.equal((await page("/create/tide/words")).status, 200);
+  assert.deepEqual(await to("/create/tide/finish"), [302, "/create/tide/voice"]);
+  await approved(w, "visa", "words");
+  assert.deepEqual(await to("/create/visa/finish"), [302, "/create/visa/look"]);
+});
+
+test("the steps say which are done, which one this is and which are not open yet", async () => {
+  const w = await wizard(), { page } = w;
+  await approved(w, "tide", "words");
+  const way = async (path: string) => [...(await page(path)).html.matchAll(/<li class="(done)?"( aria-current="step")?>(<a href="([^"]+)">)?(?:<span>)?(\w+)<\/(?:a|span)><span class="hid">([^<]*)/g)].map((m) => `${m[5]}${m[2] ? "*" : ""}${m[6]}${m[4] ? ` ${m[4]}` : ""}`);
+  assert.deepEqual(await way("/create"), ["Idea*", "Format, not open yet", "Words, not open yet", "Look, not open yet", "Voice, not open yet", "Finish, not open yet"]);
+  assert.deepEqual(await way("/create/tide/words"), ["Idea, done", "Format, done", "Words*", "Look /create/tide/look", "Voice, not open yet", "Finish, not open yet"]);
+  assert.deepEqual(await way("/create/tide/look"), ["Idea, done", "Format, done", "Words, done /create/tide/words", "Look*", "Voice, not open yet", "Finish, not open yet"]);
+  assert.deepEqual(await way("/create/visa/words"), ["Idea, done", "Format, done", "Words*", "Look, not open yet", "Finish, not open yet"]); // a carousel has no voice
+  // Known which idea it came from: that one and its format can be gone back to, with the post's own steps on top.
+  const [id, other] = w.memory.addIdeas([{ title: "x" }, { title: "y" }] as never[], { list: "2026-12-29", from: "list" });
+  w.memory.keepPost({ slug: "tide", idea: id, started: NOW.toISOString() });
+  const idea = "Idea, done /create?post=tide", format = `Format, done /create/format/${id}?post=tide`, rest = ["Words, done /create/tide/words", "Look /create/tide/look", "Voice, not open yet", "Finish, not open yet"];
+  assert.deepEqual((await way("/create/tide/words")).slice(0, 2), [idea, format]);
+  assert.deepEqual((await way("/create/visa/words")).slice(0, 2), ["Idea, done", "Format, done"]);
+  assert.deepEqual(await way("/create?post=tide"), ["Idea*", format, ...rest]);
+  assert.deepEqual(await way(`/create/format/${id}?post=tide`), [idea, "Format*", ...rest]);
+  for (const path of ["/create?post=visa", "/create?post=none", "/create?post=../tide", "/create?post=coast"]) assert.equal((await way(path))[1], "Format, not open yet", path); // as for a new one
+  assert.equal((await way(`/create/format/${other}?post=tide`))[2], "Words, not open yet"); // not the idea of that post
+  assert.match((await page("/")).html, /href="\/create">Create post/);
+  assert.match((await page("/post/tide")).html, /href="\/create\/tide">Open in the wizard/);
+  assert.match((await page("/post/visa")).html, /Open in the wizard/);
+  assert.doesNotMatch((await page("/post/coast")).html, /Open in the wizard/);
+});
+
+test("a title can't run as code, or take the place of what the server puts in the page", async () => {
+  const { page, put, secret } = await wizard();
+  put({ "topics/tide/story.ts": story("tide", { title: "@SECRET@ @NONCE@ @TAG@ </header><script>x</script>" }) });
+  for (const path of ["/", "/post/tide", "/create/tide/words"]) {
+    const { html, headers } = await page(path), nonce = /'nonce-([^']+)'/.exec(String(headers["content-security-policy"]))![1];
+    assert.equal(html.split(secret).length, 2, path); // once
+    assert.equal(html.split(nonce).length, 2, path);
+    assert.match(html, /@SECRET@ @NONCE@ @TAG@ &lt;\/header&gt;/);
+    assert.equal(html.match(/<script/g)!.length, 1);
+    assert.doesNotMatch(html.replace(/<script.*?<\/script>/s, ""), /\son[a-z]+=/);
+  }
+});
+
+test("the script of the pages can be read by a browser", () => {
+  assert.doesNotThrow(() => new Script(`{${CLIENT}}`));
+});
+
+test("a job is followed without what it handed in, and is shown on every page with Stop", async () => {
+  const w = await wizard({ words: { page: async ({ memory }) => ({ title: "Words", body: memory.jobs().map(jobBox).join("") }) } }), { memory, page, send } = w;
+  const id = memory.addJob({ kind: "words", what: "Writing <the words>", slug: "tide", input: { secret: "input" } }, NOW);
+  memory.changeJob(id, { state: "going", result: { secret: "result" }, session: "session" });
+  memory.sayInJob(id, "Reading usgs.gov");
+  const { status, html, headers } = await page(`/job/${id}`);
+  assert.equal(status, 200);
+  assert.match(String(headers["content-type"]), /json/);
+  assert.deepEqual(JSON.parse(html), { id, state: "going", what: "Writing <the words>", said: ["Reading usgs.gov"], goOn: true });
+  const boxes = async (path: string) => (await page(path)).html.split(`data-job="${id}"`).length - 1;
+  assert.deepEqual([await boxes("/"), await boxes("/ideas"), await boxes("/settings"), await boxes("/create"), await boxes("/create/tide/words")], [1, 1, 1, 1, 1]);
+  assert.match((await page("/")).html, /Writing &lt;the words&gt;/);
+  // A new line is followed by the page: it is no reason to load it again.
+  const tag = (await page("/")).headers.etag;
+  memory.sayInJob(id, "Reading nasa.gov");
+  assert.equal((await page("/")).headers.etag, tag);
+  assert.deepEqual(await send("job/stop", { id }), { status: 200, said: {} });
+  assert.equal(memory.job(id)!.state, "stopped");
+  assert.equal(await boxes("/"), 0);
+  memory.changeJob(id, { settled: true, why: "Closed, as you approved the look meanwhile" });
+  assert.equal(JSON.parse((await page(`/job/${id}`)).html).goOn, false);
+  assert.deepEqual(await send("job/go-on", { id }), { status: 400, said: { why: "Closed, as you approved the look meanwhile. Load the page again" } });
+  memory.changeJob(id, { settled: false, why: undefined });
+  assert.deepEqual(await send("job/go-on", { id }), { status: 200, said: { job: id } });
+  memory.changeJob(id, { state: "done" });
+  assert.equal((await send("job/go-on", { id })).status, 400);
+  for (const bad of [{}, { id: 99 }, { id: "x" }]) assert.equal((await send("job/stop", bad)).status, 400);
+});
+
+test("going on never records a voice or starts a video: that has a button which says what it costs", async () => {
+  const went: number[] = [], w = setUp(), { memory } = w;
+  const { page, send } = await wizard({}, { memory, runner: { ...w.ctx.runner, goOn: (id) => (went.push(id), id) } });
+  const job = (steps: unknown, result?: unknown, kind = "run") => {
+    const id = memory.addJob({ kind, what: "x", input: { steps } }, NOW);
+    memory.changeJob(id, { state: "stopped", ...(result === undefined ? {} : { result }) });
+    return id;
+  };
+  const says = async (id: number) => (JSON.parse((await page(`/job/${id}`)).html) as { goOn: boolean }).goOn;
+  const voice = [["voice", "tide"], ["sound", "tide"], ["frames", "tide"]], video = [["check", "tide"], ["render", "tide"], ["pack", "tide"]];
+  for (const [what, id] of Object.entries({
+    voice: job(voice), "voice, none done": job(voice, { did: 0 }), video: job(video), "video, checked": job(video, { did: 1 }), "a second voice": job([["voice", "a"], ["voice", "b"]], { did: 1 }),
+    "a count that is none": job(voice, { did: "1" }), "a count below none": job(voice, { did: -1 }), "half a step": job(voice, { did: 0.5 }), "no result to read": job(voice, null),
+  })) {
+    assert.equal(await says(id), false, what);
+    assert.deepEqual(await send("job/go-on", { id }), { status: 400, said: { why: "Open the post and press the button there: it says what it costs" } }, what);
+  }
+  assert.deepEqual(went, []);
+  const fine = [job(voice, { did: 1 }), job(video, { did: 2 }), job([["sound", "voice"], ["frames", "render"]]), job(undefined, undefined, "words")];
+  for (const id of fine) {
+    assert.equal(await says(id), true);
+    assert.equal((await send("job/go-on", { id })).status, 200);
+  }
+  assert.deepEqual(went, fine);
+});
+
+test("a step hands over its own pictures and sounds, in parts, and nothing else", async () => {
+  const outside = folder();
+  outside.put({ "a.mp3": "outside" });
+  const asked: string[] = [];
+  const w = await wizard({ words: { file: async ({ root }, slug, name) => {
+    asked.push(`${slug} ${name}`);
+    return ({ "a.mp3": { file: join(root, "public/tide/a.mp3"), type: "audio/mpeg" }, "page.html": { file: join(root, "public/tide/a.mp3"), type: "text/html" }, "drawing.svg": { file: join(root, "public/tide/a.mp3"), type: "image/svg+xml" }, "far.mp3": { file: join(outside.root, "a.mp3"), type: "audio/mpeg" }, "gone.mp3": { file: join(root, "gone"), type: "audio/mpeg" } } as Record<string, { file: string; type: string }>)[name];
+  } } });
+  w.put({ "public/tide/a.mp3": "0123456789" });
+  const at = "/create/tide/words/file/", part = await ask(w.s, `${at}a.mp3`, { headers: { range: "bytes=2-4" } });
+  assert.deepEqual([part.status, part.headers["content-type"], part.headers["content-range"], part.body.toString()], [206, "audio/mpeg", "bytes 2-4/10", "234"]);
+  for (const name of ["page.html", "drawing.svg", "far.mp3", "gone.mp3", "none.mp3"]) assert.equal((await w.page(at + name)).status, 404, name);
+  asked.length = 0;
+  for (const name of ["..%2f..%2f.env", ".env", "%2e%2e", "a%5cb", "a%00", "%E0%A4%A", ""]) assert.equal((await w.page(at + name)).status, 404, name);
+  for (const path of ["/create/tide/look/file/a.mp3", "/create/tide/words/other/a.mp3", "/create/none/words/file/a.mp3"]) assert.equal((await w.page(path)).status, 404, path);
+  assert.deepEqual(asked, []);
+});
+
+test("no route follows a link out of the folder its files belong in", async () => {
+  const far = folder();
+  far.put({ "1.png": "SECRET far", "tide.mp4": "SECRET far", "steps.html": "SECRET far", "a.mp3": "SECRET far" });
+  const routes = [["/picture/tide/1", "out/stories/tide/1.png"], ["/picture/visa/1", "out/carousels/visa/1.jpg"], ["/video/tide", "out/instagram/tide.mp4"], ["/steps/tide", "out/packs/tide/steps.html"], ["/create/tide/words/file/a.mp3", "public/tide/a.mp3"]] as const;
+  for (const [path, file] of routes) {
+    const w = await wizard({ words: { file: async ({ root }) => ({ file: join(root, "public/tide/a.mp3"), type: "audio/mpeg" }) } }), at = join(w.root, file), name = file.split("/").at(-1)!;
+    w.put({ ".env": "SECRET key", "topics/tide/notes.txt": "SECRET notes", "public/monk/a.mp3": "SECRET other post", [file]: "fine", [`${dirname(file)}/other.bin`]: "beside it" });
+    const got = async () => { const { status, body } = await ask(w.s, path); return [status, body.toString()] as const; };
+    assert.deepEqual(await got(), [200, "fine"], path);
+    for (const to of [".env", "jauntcut.db", "jauntcut.db-wal", "topics/tide/notes.txt", "topics/tide/story.ts", "public/monk/a.mp3"].map((f) => join(w.root, f)).concat(join(far.root, "1.png"), "/etc/hosts", join(w.root, dirname(file)))) {
+      rmSync(at, { recursive: true });
+      symlinkSync(to, at);
+      const [status, body] = await got();
+      assert.equal(status, 404, `${path} to ${to}`);
+      assert.doesNotMatch(body, /SECRET|SQLite|localhost\n/);
+    }
+    // One in the same folder is as good as the file itself.
+    rmSync(at);
+    symlinkSync("other.bin", at);
+    assert.deepEqual(await got(), [200, "beside it"], path);
+    // The folder itself is a link, to one with a file of that name.
+    rmSync(dirname(at), { recursive: true });
+    far.put({ [name]: "SECRET far" });
+    symlinkSync(far.root, dirname(at));
+    assert.equal((await got())[0], 404, `${path}, folder`);
+  }
+});
+
+test("no page can be shown inside another, and the packed steps are kept apart from this screen", async () => {
+  const w = await wizard(), policy = async (path: string, how: Parameters<typeof ask>[2] = {}) => String((await ask(w.s, path, how)).headers["content-security-policy"]);
+  w.put({ "out/packs/tide/steps.html": "<h1>Steps</h1>", "out/stories/tide/1.png": "p", "out/instagram/tide.mp4": "v" });
+  for (const path of ["/", "/post/tide", "/ideas", "/results", "/settings", "/create", "/create/tide", "/create/tide/words", "/steps/tide", "/none", "/picture/tide/1", "/video/tide", "/job/1"]) assert.match(await policy(path), /frame-ancestors 'none'/, path);
+  for (const how of [{ host: "evil.example" }, { method: "PUT" }]) assert.match(await policy("/", how), /frame-ancestors 'none'/);
+  const steps = (await policy("/steps/tide")).split("; ");
+  assert.ok(steps.includes("sandbox allow-scripts")); // and not allow-same-origin, which would undo it
+  assert.ok(steps.includes("default-src 'none'")); // so it can ask nobody for anything
+});
+
+test("closing it stops the jobs before the memory is closed", async () => {
+  const order: string[] = [], { root } = folder(), w = setUp();
+  const s = await serve(root, () => NOW, { memory: Object.assign(w.memory, {}), runner: { ...w.ctx.runner, close: async () => { await new Promise((ok) => setTimeout(ok, 20)); order.push(`runner, ${w.memory.jobs().length} jobs`); } } });
+  await Promise.all([(s as ReturnType<typeof appServer>).finish(), (s as ReturnType<typeof appServer>).finish()]);
+  assert.deepEqual(order, ["runner, 0 jobs"]);
 });

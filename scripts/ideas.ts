@@ -1,8 +1,9 @@
 // Finds topics worth making in the next weeks: stories, places in season, offbeat places, trips, tips,
 // and subjects that need no place: what if, space and technology, how it works, facts, farming, defence, news explained.
 //   npm run ideas            gathers candidates into ideas/<today>/found.json
-//   npm run ideas -- check   checks and ranks ideas/<latest>/shortlist.json
+//   npm run ideas -- check   takes in ideas/<day>/shortlist.json where one was written, and checks and ranks the newest list
 //   npm run ideas -- start 3 <name>        starts a post from idea 3 of that check, with what the idea says
+//   npm run ideas -- made 3 <name>         says that a post that is there already was made from idea 3
 //   npm run ideas -- for India, Japan      who they are for: the questions, news and searches read
 //   npm run ideas -- about Oman, Japan     the countries they are about, or: about anywhere
 //   npm run ideas -- kinds what if, space  the kinds to look for, or: kinds all
@@ -15,23 +16,26 @@
 // Asks slowly: Wikipedia answers about 10 page questions a minute, so the first run of a day takes about
 // ten minutes, or fifteen with Hindi and Marathi. Anything it could not read is listed and the script
 // exits 1; run it again and it asks only for what is missing.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Language, NAMES } from "../src/language";
 import { get, today, unread, wikiToday } from "./ask";
-import { keepChoice, onPages, readChoice } from "./countries";
+import { onPages } from "./countries";
 import { anywhere, type Choice, codesIn, inChosen, kindsOf, nameOf, OFFBEAT, pageUrl, sayChoice, searchedIn } from "./country-rules";
 import { inLanguage, isSpoken, languagesIn, languagesOf, type Spoken } from "./idea-languages";
 import { anniversary, checkShortlist, type DatedEvent, eventsWithPlace, type FeedEvent, FEW, type Idea, lookupJump, missingKinds, missingLanguages, postingDays, rankIdeas, rankJumps, trendTitles } from "./idea-rules";
 import { FIRST_KINDS, type IdeaKind, isKind, kindsIn, KNOWLEDGE, nameOfKind, TRAVEL } from "./kinds";
 import { gatherKnowledge, sayKnowledge } from "./knowledge";
+import { SLUG } from "./mcp-files";
+import type { Memory } from "./memory";
+import { asListed, cameFrom, listDays, listOf, openMemory, type Refused, takeIn } from "./move-in";
 import { aboutDefence, aboutFarming, aboutScience, calledInEnglish, endingOf, notASubject } from "./knowledge-rules";
 import { learn, standings } from "./result-rules";
 import { readResults, tell } from "./results";
 import { startTopic } from "./start-topic";
-import { writeJson } from "./topic-files";
 import { type Found, gatherTravel, readAdvice } from "./travel";
 import { MONTHS } from "./travel-rules";
+import type { KeptIdea } from "./wizard/types";
 
 const DIR = "ideas";
 const TOP_DAYS = 7;
@@ -234,8 +238,8 @@ const showStories = (choice: Choice, dates: Awaited<ReturnType<typeof comingDate
   for (const t of trending.spots) console.log(`  ${t.country}  ${t.search} -> ${t.place} (${t.size}): ${t.news}`);
 };
 
-const gather = async () => {
-  const choice = readChoice(), kinds = kindsOf(choice), wants = (...some: IdeaKind[]) => some.some((k) => kinds.includes(k));
+const gather = async (choice: Choice) => {
+  const kinds = kindsOf(choice), wants = (...some: IdeaKind[]) => some.some((k) => kinds.includes(k));
   console.log(`${sayChoice(choice)}\n`);
   // Dates come from another part of Wikipedia with its own limit, so they can be read meanwhile.
   // So do the travel sources. What two kinds need is read once.
@@ -272,54 +276,66 @@ const gather = async () => {
   }
 };
 
-const read = (d: string) => JSON.parse(readFileSync(join(DIR, d, "shortlist.json"), "utf8")) as Idea[];
-const lists = () => {
-  const dates = existsSync(DIR) ? readdirSync(DIR).filter((d) => existsSync(join(DIR, d, "shortlist.json"))).sort() : [], latest = dates.at(-1);
-  if (!latest) throw new Error("no shortlist yet: write ideas/<date>/shortlist.json");
-  return { dates, latest };
+// The newest list, after taking in what was written as a file. Its order is that of the numbers.
+const newest = (memory: Memory): { latest: string; kept: KeptIdea[]; refused: Refused[] } => {
+  const refused = takeIn(memory, "."), latest = listDays(memory)[0];
+  if (!latest) throw new Error(["no shortlist yet: write ideas/<date>/shortlist.json", ...refused.map((r) => `${r.title}: ${r.why}`)].join("\n"));
+  return { latest, kept: listOf(memory, latest), refused: refused.filter((r) => r.list >= latest) };
 };
-const learnedKinds = () => learn(standings(readResults()).posts, "kind");
+const learnedKinds = (memory: Memory) => learn(standings(readResults(".", new Date(), memory)).posts, "kind");
 const pointsIn = (kinds: ReturnType<typeof learnedKinds>) => Object.fromEntries(kinds.map((k) => [k.name, k.points]));
-
-// Starts a post from an idea by its number in the check, and marks the idea as picked and made into it.
-const start = async (number: string, name: string, kind?: string) => {
-  const { latest } = lists(), ideas = read(latest);
-  const idea = /^[1-9]\d*$/.test(number) ? rankIdeas(ideas, pointsIn(learnedKinds()))[Number(number) - 1] : undefined;
-  if (!idea) throw new Error(`no idea ${number}: there are ${ideas.length} in ${DIR}/${latest}/shortlist.json. To see their numbers: npm run ideas -- check`);
+// An idea by its number in the check.
+const numbered = (memory: Memory, number: string) => {
+  const { latest, kept } = newest(memory), ideas = new Map(kept.map((k) => [asListed(k), k.id]));
+  const idea = /^[1-9]\d*$/.test(number) ? rankIdeas([...ideas.keys()], pointsIn(learnedKinds(memory)))[Number(number) - 1] : undefined;
+  if (!idea) throw new Error(`no idea ${number}: there are ${kept.length} in the list of ${latest}. To see their numbers: npm run ideas -- check`);
   if (idea.topic) throw new Error(`"${idea.title}" is already made into topics/${idea.topic}`);
+  return { idea, id: ideas.get(idea)!, latest };
+};
+
+// Starts a post from an idea by its number in the check, and marks the idea as made into it.
+const start = async (memory: Memory, number: string, name: string, kind?: string) => {
+  const { idea, id, latest } = numbered(memory, number);
   // A "reel" from the list needs no footage of your own: it is narrated, unless you say otherwise.
   const said = await startTopic(name, kind ?? ("format" in idea && idea.format === "carousel" ? "carousel" : "story"), { idea, list: latest });
-  Object.assign(idea, { decision: "picked", topic: name });
-  writeJson(join(DIR, latest, "shortlist.json"), ideas);
+  memory.keepPost({ slug: name, idea: id, started: new Date().toISOString() });
   console.log(`\n"${idea.title}" is picked. Its hook, questions and sources are in the file; read each source again before you lean on it.\n${said.trimStart()}`);
+};
+const made = (memory: Memory, number: string, name: string) => {
+  const { idea, id } = numbered(memory, number);
+  if (!SLUG.test(name) || ![join("topics", name), join("posted", name)].some((d) => existsSync(d))) throw new Error(`no post called ${name} in topics/ or posted/`);
+  const other = memory.idea(memory.post(name)?.idea ?? -1);
+  if (other) throw new Error(`${name} was made from "${other.idea.title}"`);
+  cameFrom(memory, name, id, new Date().toISOString());
+  console.log(`"${idea.title}" was made into ${name}`);
 };
 
 // The kinds the list was gathered for. One from before they could be chosen was for the first five.
-const kindsFor = (list: string): IdeaKind[] => {
+const kindsFor = (list: string, chosen: Choice): IdeaKind[] => {
   const file = join(DIR, list, "found.json");
-  if (!existsSync(file)) return kindsOf(readChoice());
+  if (!existsSync(file)) return kindsOf(chosen);
   const { kinds } = JSON.parse(readFileSync(file, "utf8")) as { kinds?: unknown };
   if (kinds === undefined) return [...FIRST_KINDS];
   if (!Array.isArray(kinds) || !kinds.length || !kinds.every(isKind)) throw new Error(`${file} does not say which kinds it is for: npm run ideas again`);
   return kinds;
 };
 
-const languagesFor = (list: string): Spoken[] => {
+const languagesFor = (list: string, chosen: Choice): Spoken[] => {
   const file = join(DIR, list, "found.json");
-  if (!existsSync(file)) return languagesOf(readChoice());
+  if (!existsSync(file)) return languagesOf(chosen);
   const { choice } = JSON.parse(readFileSync(file, "utf8")) as { choice?: { languages?: unknown } }, languages = choice?.languages;
   if (languages === undefined) return ["en"];
   if (!Array.isArray(languages) || !languages.length || !languages.every(isSpoken)) throw new Error(`${file} does not say which languages it is in: npm run ideas again`);
   return languages;
 };
 
-const check = async () => {
-  const { dates, latest } = lists();
-  const ideas = read(latest);
+const check = async (memory: Memory) => {
+  const { latest, kept, refused } = newest(memory), chosen = memory.choices().ideas;
+  const ideas = kept.map(asListed), before = memory.ideas().filter((k) => !kept.some((i) => i.id === k.id)).map(asListed);
   const { advice, says } = await readAdvice(ideas.flatMap((i) => ("countries" in i && i.countries) || []));
-  const kinds = learnedKinds();
-  const { problems, ranked } = checkShortlist(ideas, postingDays(latest), dates.slice(0, -1).flatMap(read), { today, advice }, pointsIn(kinds));
-  problems.push(...missingKinds(ideas, kindsFor(latest)).map((k) => `no ${nameOfKind(k)} idea in this list`), ...missingLanguages(ideas, languagesFor(latest)).map((l) => `no ${NAMES[l]} idea in this list`), ...unread.map((u) => `not read: ${u}`));
+  const kinds = learnedKinds(memory);
+  const { problems, ranked } = checkShortlist(ideas, postingDays(latest), before, { today, advice }, pointsIn(kinds));
+  problems.push(...refused.map((r) => `${r.title}: ${r.why}`), ...missingKinds(ideas, kindsFor(latest, chosen)).map((k) => `no ${nameOfKind(k)} idea in this list`), ...missingLanguages(ideas, languagesFor(latest, chosen)).map((l) => `no ${NAMES[l]} idea in this list`), ...unread.map((u) => `not read: ${u}`));
   ranked.forEach((i, n) => {
     const scores = Object.entries(i.scores), kind = i.kind ?? "story";
     const when = i.now.date ?? ("months" in i && i.months?.length ? `go in ${short(i.months)}` : "any time");
@@ -328,35 +344,32 @@ const check = async () => {
   console.log(kinds.length ? `YOUR RESULTS  what earlier posts say about each kind:\n${tell(kinds).join("\n")}` : "YOUR RESULTS  none that count yet, so the scores stand alone: npm run results");
   for (const [country, warnings] of Object.entries(says)) if (warnings.length) console.log(`READ  Germany on ${country}:\n${warnings.map((w) => `        ${w}`).join("\n")}`);
   for (const p of problems) console.error(`FAIL  ${p}`);
-  console.log(`ideas: ${ranked.length} checked, ${problems.length} problems`);
+  console.log(`ideas: ${ranked.length + refused.length} checked, ${problems.length} problems`);
   if (problems.length) process.exitCode = 1;
   else console.log("next  pick one: npm run ideas -- start <number> <name>");
 };
 
+const USAGE = "usage: npm run ideas [-- check | start <number> <name> | made <number> <name> | choice | for <countries> | about <countries, or anywhere> | kinds <kinds, or all> | in <languages>], with commas between them";
+const choose: Record<string, (said: string) => Partial<Choice>> = {
+  for: (said) => ({ for: codesIn(said) }), about: (said) => ({ about: anywhere(said) ? [] : codesIn(said) }), kinds: (said) => ({ kinds: kindsIn(said) }), in: (said) => ({ languages: languagesIn(said) }),
+};
 (async () => {
   const [mode, ...rest] = process.argv.slice(2), said = rest.join(" ");
-  if ((mode === "for" || mode === "about") && said) {
-    const choice = readChoice(), countries = mode === "about" && anywhere(said) ? [] : codesIn(said);
-    keepChoice({ ...choice, [mode]: countries });
-    return console.log(sayChoice(readChoice()));
+  if (mode === "start" && (rest.length < 2 || rest.length > 3)) throw new Error("usage: npm run ideas -- start <number> <name> [story|carousel|reel]");
+  if (mode === "made" && rest.length !== 2) throw new Error("usage: npm run ideas -- made <number> <name>");
+  const change = mode && said && Object.hasOwn(choose, mode) ? choose[mode](said) : undefined;
+  if (mode && !change && !["start", "made"].includes(mode) && (said || !["check", "choice"].includes(mode))) throw new Error(USAGE);
+  const memory = openMemory(".", new Date(), console.log);
+  try {
+    if (change) memory.together(() => memory.choose({ ideas: { ...memory.choices().ideas, ...change } }));
+    if (change || mode === "choice") console.log(sayChoice(memory.choices().ideas));
+    else if (mode === "start") await start(memory, rest[0], rest[1], rest[2]);
+    else if (mode === "made") made(memory, rest[0], rest[1]);
+    else if (mode === "check") await check(memory);
+    else await gather(memory.choices().ideas);
+  } finally {
+    memory.close();
   }
-  if (mode === "kinds" && said) {
-    const kinds = kindsIn(said);
-    keepChoice({ ...readChoice(), kinds });
-    return console.log(sayChoice(readChoice()));
-  }
-  if (mode === "in" && said) {
-    const languages = languagesIn(said);
-    keepChoice({ ...readChoice(), languages });
-    return console.log(sayChoice(readChoice()));
-  }
-  if (mode === "start") {
-    if (rest.length < 2 || rest.length > 3) throw new Error("usage: npm run ideas -- start <number> <name> [story|carousel|reel]");
-    return start(rest[0], rest[1], rest[2]);
-  }
-  if (mode === "choice" && !said) return console.log(sayChoice(readChoice()));
-  if (mode && (mode !== "check" || said)) throw new Error("usage: npm run ideas [-- check | start <number> <name> | choice | for <countries> | about <countries, or anywhere> | kinds <kinds, or all> | in <languages>], with commas between them");
-  await (mode ? check() : gather());
 })().catch((e) => {
   console.error(e.message);
   process.exit(1);

@@ -53,15 +53,6 @@ export const moveAll = (pairs: [from: string, to: string][]) => {
   }
 };
 
-// Stops at a post that still needs this topic under its name, as far as this Mac knows.
-export const waiting = (slug: string) => {
-  const file = join("posts", `${slug}.json`);
-  if (!existsSync(file)) return;
-  const held = Object.entries(readJson<Record<string, { at: string; done: boolean; cancelled?: true }>>(file)).filter(([, s]) => !s.cancelled).flatMap(([nick, s]) =>
-    !s.done ? [`${nick}: sending it stopped halfway`] : new Date(s.at).getTime() > Date.now() ? [`${nick}: it goes out at ${s.at}`] : []);
-  if (held.length) throw new Error(`${slug} is not finished with:\n${held.map((h) => `  ${h}`).join("\n")}\nWait for it or send it again, or take it back: npm run post ${slug} cancel`);
-};
-
 // The code of a topic, and where in it a text starts with the name of a topic's folder.
 export const codeOf = (slug: string) => readdirSync(join("topics", slug), { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f)).map((f) => join("topics", slug, f));
 export const folderIn = (slug: string) => new RegExp(`(["'\`](?:(?:\\.\\.?|topics|public)/)*)${slug}/`, "g");

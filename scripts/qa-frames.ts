@@ -2,7 +2,7 @@
 // .cache/qa/<slug>/c<NN>_<k>.jpeg and prints the clip list as JSON. Used by qa.py.
 import { mkdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { makeBundle } from "./bundle";
+import { startDrawing } from "./drawing";
 import { renderStill, selectComposition } from "@remotion/renderer";
 import { reelSchema } from "../src/schema";
 import { topics } from "../src/topics.generated";
@@ -11,8 +11,8 @@ import { FPS, clipStarts, isVideo, transitionFrames, transitionOf } from "../src
 (async () => {
   const slug = process.argv[2];
   const reel = reelSchema.parse({ ...topics.find((t) => t.slug === slug), hideText: true });
-  const serveUrl = await makeBundle();
-  const comp = await selectComposition({ serveUrl, id: slug, inputProps: reel });
+  const { on } = await startDrawing();
+  const comp = await selectComposition({ ...on, id: slug, inputProps: reel });
   const dir = join(".cache/qa", slug);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
@@ -27,7 +27,7 @@ import { FPS, clipStarts, isVideo, transitionFrames, transitionOf } from "../src
     for (const [k, p] of [0.1, 0.5, 0.9].entries()) {
       const f = s.from + skip + Math.round((s.frames - skip) * p);
       const out = join(dir, `c${String(i + 1).padStart(2, "0")}_${k}.jpeg`);
-      await renderStill({ composition: comp, serveUrl, output: out, frame: f, inputProps: reel, imageFormat: "jpeg", scale: 0.25 });
+      await renderStill({ composition: comp, ...on, output: out, frame: f, inputProps: reel, imageFormat: "jpeg", scale: 0.25 });
       files.push(out);
     }
     const c = reel.clips[i];

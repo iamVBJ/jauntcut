@@ -17,8 +17,9 @@ export type SceneProps = { scene: number; lines: SceneLine[]; cue: (words: strin
 export type StoryTopic = { story: Story; voice?: Voice; mix?: unknown; photos?: Record<string, Photo>; Scene: React.FC<SceneProps> };
 
 // Its recording, or estimated times until there is one. Worked out once: every frame asks.
-const voices = new WeakMap<StoryTopic, ReturnType<typeof voiceFor>>();
-export const voiceOf = (t: StoryTopic) => {
+type Spoken = Pick<StoryTopic, "story" | "voice">; // a script has a story without its Scene
+const voices = new WeakMap<Spoken, ReturnType<typeof voiceFor>>();
+export const voiceOf = (t: Spoken) => {
   const v = voices.get(t) ?? voiceFor(t.story.lines, t.voice, t.story.language);
   voices.set(t, v);
   return v;

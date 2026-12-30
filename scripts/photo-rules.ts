@@ -1,9 +1,9 @@
 // Which photos a story or a carousel may use, how each is credited, and whether words over one can be read.
 // No network here; see photos.ts. Whether a photo really shows the place is for a person to judge.
-import { WIDTH } from "../src/carousel/schema";
+import { HEIGHT, WIDTH } from "../src/carousel/schema";
 import type { Photo } from "../src/photos";
 
-export { creditLine, type Photo, photoProblems } from "../src/photos";
+export { creditLines, LONGEST_CAPTION, type Photo, photoProblems, withCredits } from "../src/photos";
 
 export type Found = Photo & { file: string; thumb: string };
 type Answer = { found: Found[]; left: Record<string, number> };
@@ -66,6 +66,51 @@ export const fromPexels = (answer: object): Answer => {
       : { id: `pexels-${p.id}`, title: p.alt ?? "", by: p.photographer, from: "Pexels", page: p.url, licence: "Pexels licence", licenceUrl: "https://www.pexels.com/license/", width: p.width, height: p.height, people: false, file: p.src.original, thumb: p.src.medium },
   );
 };
+
+// ---- which copy is fetched ----
+// Wikimedia scales down what is wider than this by itself, and asks to slow down far sooner for the originals.
+export const COPY = 3840, SMALL_COPY = 1920; // px wide
+export const KEPT = { story: 4000, carousel: 2700 }; // px kept of the longer side: it has to fill the frame with room to move in
+const TALL = { story: 1920, carousel: HEIGHT };
+type Size = { width: number; height: number };
+type Kind = keyof typeof KEPT;
+// How a photo that was found comes in: as it is, or as the copy.
+export const cameAs = ({ width, height, from }: Size & { from: Photo["from"] }, widest = COPY): Size => {
+  const s = from === "Wikimedia Commons" ? Math.min(1, widest / width) : 1;
+  return { width: Math.round(width * s), height: Math.round(height * s) };
+};
+// How much closer a photo may be shown than just filling the frame. Under 1 it can't fill it.
+export const roomIn = ({ width: w, height: h }: Size, kind: Kind) => Math.min(1, KEPT[kind] / Math.max(w, h)) * Math.min(w / WIDTH, h / TALL[kind]);
+// Whether the smallest copy still fills where it goes. `over`: how many slides it runs across.
+export const smallDoes = (p: Size & { from: Photo["from"] }, kind: Kind, over = 1): boolean => {
+  const { width, height } = cameAs(p, SMALL_COPY);
+  return width < p.width && width >= WIDTH * over && height >= TALL[kind];
+};
+
+// ---- when a site is busy ----
+export const SLOW = 75; // what photos.ts ends with when it was told not to wait itself, after a line "SLOW <seconds> <why>"
+export const slowIn = (r: { code: number; said: string }) => {
+  const m = r.code === SLOW ? /^SLOW (\d+) (.+)$/m.exec(r.said) : null;
+  return m ? { seconds: Number(m[1]), why: m[2] } : undefined;
+};
+export const waitText = (why: string, seconds: number) => `${why}: goes on in ${seconds} ${seconds === 1 ? "second" : "seconds"}`;
+// What a site says in Retry-After, a number of seconds or a time. Nothing it said is 30.
+export const secondsIn = (said: string | null, now: number): number => {
+  const n = said?.trim() ? (/^\d+$/.test(said.trim()) ? Number(said) : Math.ceil((Date.parse(said) - now) / 1000)) : NaN;
+  return Number.isFinite(n) ? Math.max(0, n) : 30;
+};
+
+// The finds shown small on the screen: the first of each search, each once, and only from the two sites' own servers.
+// More of a search for the whole post, as it is there for every line or slide.
+export const SHOWN = 12, SHOWN_WHOLE = 36;
+const WHOLE = ", for the whole post: ";
+export const titlesFor = (words: string, whole = false) => ["Commons", "Pexels"].map((site) => `${site}${whole ? WHOLE : ", "}"${words}"`);
+export const shownOf = (title: string, found: Found[]) => found.slice(0, /^(Commons|Pexels), for the whole post: "/.test(title) ? SHOWN_WHOLE : SHOWN);
+const SITES = /^https:\/\/(upload\.wikimedia\.org|thumb\.wikimedia\.org|images\.pexels\.com)\//;
+export const onPhotoSite = (url: string): boolean => SITES.test(url); // small copies and full-size ones alike
+export const smallCopies = (seen: Record<string, Found[]>): Found[] => [
+  ...new Map(Object.entries(seen).flatMap(([title, found]) => shownOf(title, found)).filter((p) => /^(commons|pexels)-\d+$/.test(p.id) && onPhotoSite(p.thumb)).map((p) => [p.id, p])).values(),
+];
 
 // ---- can the words be read ----
 export type RGB = [number, number, number];

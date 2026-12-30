@@ -15,7 +15,7 @@ carousel.ts -> check -> slides.tsx -> look -> you approve -> export -> post
 | 2. Map | give `map` in `carousel.ts`, then `npm run map <slug>` | `topics/<slug>/map.json`: the coastline, if the slides need one |
 | 3. Photos | `npm run photos <slug> near`, pick, then `take <id> <name>` | real photos taken at each stop, each kept with its licence and credit |
 | 4. Slides | write `topics/<slug>/slides.tsx` | one component that draws each slide |
-| 5. Look | `npm run carousel <slug> look` | `out/carousels/<slug>/look.jpg`, all slides side by side, even if a check fails |
+| 5. Look | `npm run carousel <slug> look` | `out/carousels/<slug>/look.jpg`, all slides side by side, even if a check fails, and each at full size in `look/` beside it, with what was wrong in `look/failed.txt` |
 | 6. Export | `npm run carousel <slug>` | the slides, caption, picture descriptions and sources, only if every check passes |
 | 7. File away | once posted, `npm run post-topic <slug>` | everything moved to `posted/<slug>/`; `back` at the end brings it back |
 
@@ -87,6 +87,8 @@ it left out and why.
   `carousel.ts`. So what was checked is what is shown.
 - Words that don't stand out from what is behind them: 3 to 1 for large words, 4.5 to 1 for words under
   67 px, over the whole line and at every letter, on a drawing or a photo.
+- A line in nearly the colour of the words that runs through their letters. One far thinner than the letters, or that
+  begins and ends with the words, may be meant: that is a `NOTE`, and a person has to look.
 - Hindi or Marathi words in a typeface without their letters, or with space between the letters.
 - Words with something drawn over most of a letter, or not in one plain colour, so they can't be measured.
 
@@ -96,6 +98,10 @@ it left out and why.
 
 **Files**
 - More than 10 slides, a slide without a picture description, a file over 8 MB.
+
+With real photos nobody can say what a slide shows before it is drawn. So there the descriptions are written in the
+Look step, from the finished slides, and kept in `topics/<slug>/alts.json`, each with a print of the picture it was
+written from: a slide that changes asks for its own again. By hand, `alt` in `carousel.ts` does as before.
 
 Some things it lists and does not refuse, because a person has to judge them: numbers that are our
 own plan and not a claim (`own`), travel times that are our estimate, facts without a number and
@@ -112,7 +118,7 @@ what the slide says or shows people who can be recognised.
   surf, in an open sky, on the paving. The same box or band on every slide looks like a template,
   even when nothing is shared in the code.
 - **10 slides, 1080x1350, JPEG.** The app allows 20 slides, but its publishing service takes 10, no
-  taller than 4:5, JPEG only, up to 8 MB. Keeping to that leaves scheduled posting open.
+  taller than 4:5, JPEG only, up to 8 MB. Keeping to that leaves posting from here open for later.
 - **Fares are a typical range with a date,** not live prices.
 
 ## Not covered

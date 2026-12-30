@@ -1,5 +1,5 @@
 // Where each post stands and what comes next, worked out from real files in a folder of its own.
-// Nothing is drawn, recorded or sent.
+// Nothing is drawn or recorded.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -229,20 +229,6 @@ test("a reel is followed from its footage to the pack", async () => {
   says(await s.step(), /layout\.json changed after/, /npm run render tide/);
 });
 
-// ---- sent and posted ----
-test("what was sent from here comes before how its files stand", async () => {
-  const s = folder(), sent = (o: object) => s.put({ "posts/tide.json": JSON.stringify({ insta: { at: "2026-12-20T10:00:00Z", done: true, ...o } }) });
-  s.put({ "topics/tide/carousel.ts": carousel({ caption: "" }) });
-  sent({ at: "2027-01-10T10:00:00Z" });
-  says(await s.step(), /goes out to insta at 2027-01-10T10:00:00Z/, /npm run posts/);
-  sent({ done: false });
-  says(await s.step(), /insta stopped halfway/, /npm run posts/);
-  sent({});
-  says(await s.step(), /sent to insta, for 2026-12-20/, /npm run posts.*npm run results tide insta/);
-  sent({ cancelled: true });
-  says(await s.step(), /1 problem in the words/, /check/);
-});
-
 // ---- the end of each command ----
 const lineOf = (said: string) => said.split("\n").filter((l) => l.startsWith("next  "));
 test("a check of the words that passes says what comes next, and one that fails does not", () => {
@@ -318,7 +304,7 @@ test("the list names every post with what comes next, ideas not started, and wha
   s.put({
     "topics/tide/carousel.ts": carousel({ caption: "" }), "topics/coast/raw/a.mov": "film", "posted/dunes/topic/reel.ts": "", "posted/fort/topic/reel.ts": "",
     "results.json": JSON.stringify([{ post: "fort", where: "insta", kind: "tip", format: "reel", posted: "2026-12-10", read: "2026-12-20", views: 10 }]),
-    "ideas/2026-12-20/shortlist.json": JSON.stringify([{ title: "Old wave", decision: "picked" }, { title: "Done wave", decision: "picked", topic: "tide" }, { title: "Not this", decision: "no" }]),
+    "ideas/2026-12-20/shortlist.json": JSON.stringify([{ title: "Old wave", decision: "picked" }, { title: "Done wave", decision: "picked", topic: "tide" }, { title: "Not this", decision: "no" }].map((i) => ({ ...i, hook: "h", questions: [], now: { why: "w" }, sources: [], scores: {} }))),
   });
   const { exit, said } = s.run("status.ts");
   assert.equal(exit, 0, said);

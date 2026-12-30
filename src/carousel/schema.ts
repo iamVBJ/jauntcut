@@ -1,5 +1,6 @@
 import type { Language } from "../language";
 import type { Box, Point } from "../story/geo";
+import type { Differ } from "../story/schema";
 
 // A post of still slides about a place: what each one says, and where every claim comes from.
 // How the slides look is in slides.tsx, next to it.
@@ -18,7 +19,7 @@ export type Way = { by: "walk" | "bike" | "road" | "train" | "boat" | "flight"; 
 export type Stop = Pin & { from: string; to: string; way?: Way }; // from, to: 09:00
 export type Slide = {
   kind: "cover" | "route" | "day" | "travel" | "visa" | "costs" | "tip" | "summary";
-  alt: string; // what the picture shows, for people who can't see it
+  alt?: string; // what the picture shows, for people who can't see it. With real photos it is written later: scripts/alts.ts
   words: Record<string, string>; // all the slide says, by names of your choosing
   pins?: Pin[];
   stops?: Stop[]; // of a day
@@ -33,6 +34,7 @@ export type Carousel = {
   slides: Slide[];
   caption: string; // goes with the post, hashtags included
   facts: Fact[];
+  differ?: Differ[]; // what the sources do not agree on. Empty: looked for, and found none
   own?: string[]; // words with a number that are our own plan or count, not a claim
 };
 

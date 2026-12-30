@@ -8,7 +8,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { makeBundle } from "./bundle";
+import { startDrawing } from "./drawing";
 import { goOnWith, stop } from "./reels";
 import { writeChanged } from "./topic-files";
 import { renderStill, selectComposition } from "@remotion/renderer";
@@ -93,14 +93,14 @@ const main = async () => {
   const target = process.argv[2] ?? "all";
   const chosen = goOnWith(target === "all" ? [] : [target]);
   ensureHelper();
-  const serveUrl = await makeBundle();
+  const { on } = await startDrawing();
   const dir = ".cache/layout";
   mkdirSync(dir, { recursive: true });
   const sheets: object[] = [];
   for (const t of chosen) {
     const reel = reelSchema.parse({ ...t, layout: {}, hideText: true });
     const inputProps = { ...reel };
-    const comp = await selectComposition({ serveUrl, id: reel.slug, inputProps });
+    const comp = await selectComposition({ ...on, id: reel.slug, inputProps });
     const starts = clipStarts(reel);
     const hookEnd = hookEndFrame(reel);
     const last = starts[starts.length - 1];
@@ -112,7 +112,7 @@ const main = async () => {
     const shots: Record<string, string> = {};
     for (const f of [...hookFrames, ...closeFrames]) {
       const out = join(dir, `${reel.slug}-${f}.jpeg`);
-      await renderStill({ composition: comp, serveUrl, output: out, frame: f, inputProps, imageFormat: "jpeg", scale: 0.25 });
+      await renderStill({ composition: comp, ...on, output: out, frame: f, inputProps, imageFormat: "jpeg", scale: 0.25 });
       shots[f] = out;
     }
     const sal: Record<string, Sal> = {};

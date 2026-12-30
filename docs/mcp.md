@@ -26,30 +26,31 @@ Try it by asking: *list my Jauntcut topics*.
 | Check and look | `check`, `check_types`, `look` |
 | Gather | `find_ideas`, `find_photos`, `take_photo`, `make_map`, `prepare_reel`, `look_at_clip`, `mix_sound` |
 | **Asks you first** | `record_voice`, `render_video` |
-| Finish | `export_carousel`, `pack_post`, `prepare_post`, `list_posts` |
+| Finish | `export_carousel`, `pack_post` |
 | Long commands | `job`, `stop_job` |
 
 ## What it can't do
 
-- **Send, change or cancel a post, or touch your accounts.** `pack_post` puts all you need to post by
-  hand in one folder, with no account ([what is in it](posting.md#by-hand)). If you have connected accounts,
-  `prepare_post` checks the post and makes the page to look at. You send it yourself, in Terminal:
-  [posting.md](posting.md).
+- **Post anything.** `pack_post` puts all you need to post by hand in one folder:
+  [what is in it](posting.md#packing-a-post).
 - **Spend voice credits or render without your yes.** The question comes from the app, not from
   words in the chat, and says how many credits. A yes counts for the files as they were when you were asked.
   If the app can't ask, nothing starts, and you get the command to run yourself.
 - **Read or write anything but a topic's own files.** It can write `reel.ts`, `story.ts`,
-  `scenes.tsx`, `carousel.ts`, `slides.tsx` and `post.ts`, and can't read `.env` or `accounts.json`.
+  `scenes.tsx`, `carousel.ts`, `slides.tsx` and `post.ts`, and can't read `.env`.
 - **Replace a file it has not read,** or one you changed since. The old file, and the last carousel export,
   are kept in `.cache/mcp/<slug>/`.
 
 One thing to know: **those files are code, and checking or drawing a topic runs it on your Mac**, with your
-rights. The limits above are on the tools, not on what such code could do. So let the app ask before
+rights. A design (`scenes.tsx`, `slides.tsx`) is read first and refused, with the reasons, if it does more than draw.
+The other files are not read that way. So let the app ask before
 it writes a file, and use an assistant you would trust with a Terminal. Every tool that runs
 those files is marked as risky, so an app that asks only about risky tools asks about these too.
 
 ## Good to know
 
+- Jauntcut's own screen and your assistant never work on one post at the same time: whoever comes second is told
+  what is going on, and nothing is changed.
 - One command runs at a time. One that takes longer than 45 seconds goes on by itself, and the
   assistant asks about it with `job`.
 - Closing the app stops what is running, a render included.

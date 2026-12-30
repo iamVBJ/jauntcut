@@ -2,7 +2,7 @@
 // Small hand-made answers in the shape the sites give. No network, no drawing.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { contrast, creditLine, fromCommons, fromPexels, lostPart, type Photo, photoProblems, readable } from "./photo-rules";
+import { contrast, creditLines, fromCommons, fromPexels, lostPart, type Photo, photoProblems, readable, withCredits } from "./photo-rules";
 
 type Meta = Record<string, string>;
 const page = (id: number, meta: Meta = {}, info: object = {}) => ({
@@ -59,9 +59,18 @@ test("a Pexels photo is credited to its photographer, with the page it is on", (
 
 const photo = (more: Partial<Photo> = {}): Photo => ({ id: "commons-7", title: "Harbour", by: "Ann", from: "Wikimedia Commons", page: "https://c.example/7", licence: "CC BY 4.0", licenceUrl: "https://l.example/by", width: 2700, height: 2025, people: false, ...more });
 test("a credit names the photo, the maker, the licence with its link, and that it was changed", () => {
-  assert.equal(creditLine(photo()), '"Harbour" by Ann, CC BY 4.0 (https://l.example/by), cropped. https://c.example/7');
-  assert.equal(creditLine(photo({ from: "Pexels", licence: "Pexels licence", title: "" })), "Photo by Ann on Pexels. https://c.example/7");
-  assert.equal(creditLine(photo({ from: "own" })), undefined);
+  assert.deepEqual(creditLines([photo()]), ['"Harbour" by Ann, CC BY 4.0. https://commons.wikimedia.org/?curid=7', "This photo is cropped. CC BY 4.0: https://l.example/by"]);
+  assert.deepEqual(creditLines([photo({ from: "Pexels", licence: "Pexels licence", title: "" })]), ["Photo by Ann on Pexels. https://c.example/7"]);
+  assert.deepEqual(creditLines([photo({ from: "own" })]), []);
+  assert.deepEqual(creditLines([photo({ licence: "CC0", by: "" })]), ['"Harbour" by an unnamed photographer, CC0. https://commons.wikimedia.org/?curid=7', "This photo is cropped."]);
+  // One line for each photo, though it is there twice, and each licence said once.
+  const many = [photo(), photo(), photo({ id: "commons-8", title: "Pier", licence: "CC BY 2.0", licenceUrl: "https://l.example/2" }), photo({ id: "commons-9", title: "Quay" })];
+  assert.deepEqual(creditLines(many), [
+    '"Harbour" by Ann, CC BY 4.0. https://commons.wikimedia.org/?curid=7', '"Pier" by Ann, CC BY 2.0. https://commons.wikimedia.org/?curid=8', '"Quay" by Ann, CC BY 4.0. https://commons.wikimedia.org/?curid=9',
+    "These photos are cropped. CC BY 4.0: https://l.example/by CC BY 2.0: https://l.example/2",
+  ]);
+  assert.equal(withCredits("Words", [photo({ from: "own" })]), "Words");
+  assert.equal(withCredits("Words", [photo()]), `Words\n\nPhotos:\n${creditLines([photo()]).join("\n")}`);
 });
 
 const drawn = (more = {}) => ({ src: "http://localhost/public/x/photos/harbour.jpg", width: 1080, height: 1350, natural: [2700, 2025] as [number, number], ...more });

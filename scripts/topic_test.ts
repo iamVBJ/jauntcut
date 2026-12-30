@@ -1,15 +1,19 @@
 // Starting a post and filing it away, with the real commands in a folder of its own.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { checkCarousel } from "./carousel-rules";
+import { versionOf } from "./mcp-files";
+import { DB, Memory } from "./memory";
+import { asListed, listOf } from "./move-in";
 import { checkScript } from "./script-rules";
 import { writeChanged } from "./topic-files";
 
+const LISTS = ["src/topics.generated.ts", "src/designs.generated.ts"];
 const repo = resolve(__dirname, ".."), roots: string[] = [];
 after(() => roots.forEach((r) => rmSync(r, { recursive: true, force: true })));
 
@@ -22,14 +26,41 @@ const folder = (files: Record<string, string> = {}) => {
     mkdirSync(dirname(join(root, f)), { recursive: true });
     writeFileSync(join(root, f), body);
   }
+  // The two lists the commands write themselves are never wrong, also when a command failed: they name every
+  // post that is there, and nothing that is not. Before the first command that writes them there are none.
+  const listsRight = (after: string) => {
+    if (!LISTS.some((f) => existsSync(join(root, f)))) return;
+    const there = readdirSync(join(root, "topics")).filter((t) => !t.startsWith("_") && ((has: (f: string) => boolean) => has("reel.ts") || (has("story.ts") && has("scenes.tsx")) || (has("carousel.ts") && has("slides.tsx")))((f) => existsSync(join(root, "topics", t, f)))).sort();
+    for (const f of LISTS) {
+      const named = [...readFileSync(join(root, f), "utf8").matchAll(/from "\.\.\/(topics\/([^/"]+)\/[^"]+)"/g)];
+      assert.deepEqual([...new Set(named.map((m) => m[2]))].sort(), there, `${f} after ${after}`);
+      for (const [, path] of named) assert.ok(["", ".ts", ".tsx"].some((x) => existsSync(join(root, path + x))), `${f} names ${path} after ${after}`);
+    }
+  };
   const run = (script: string, ...args: string[]) => {
     const r = spawnSync(join(repo, "node_modules/.bin/tsx"), [join(repo, "scripts", script), ...args], { cwd: root, encoding: "utf8" });
+    listsRight(`${script} ${args.join(" ")}`);
     return { exit: r.status, said: r.stdout + r.stderr };
   };
-  // Every file there is and what is in it, but for the list the commands write themselves.
+  const remembered = <T>(what: (m: Memory) => T) => {
+    const m = new Memory(root);
+    try {
+      return what(m);
+    } finally {
+      m.close();
+    }
+  };
+  // Every file there is and what is in it, but for the lists the commands write themselves, which run() checks. Of the database, every row it holds.
+  const rows = () => remembered((m) => JSON.stringify(m.db.prepare("select name from sqlite_master where type = 'table' order by name").all().map(({ name }) => [name, m.db.prepare(`select * from ${name}`).all()]), null, 1));
   const all = () => Object.fromEntries(readdirSync(root, { recursive: true, encoding: "utf8" }).sort()
-    .filter((f) => statSync(join(root, f)).isFile() && f !== "src/topics.generated.ts").map((f) => [f, readFileSync(join(root, f), "utf8")]));
-  return { root, run, all, has: (f: string) => existsSync(join(root, f)), read: (f: string) => readFileSync(join(root, f), "utf8") };
+    .filter((f) => statSync(join(root, f)).isFile() && !LISTS.includes(f) && !f.startsWith(`${DB}-`)).map((f) => [f, f === DB ? rows() : readFileSync(join(root, f), "utf8")]));
+  // Files of ideas and results from before are moved in by the first command that needs them, also one that is then refused.
+  const movedIn = () => {
+    const r = run("ideas.ts", "choice");
+    assert.equal(r.exit, 0, r.said);
+    return all();
+  };
+  return { root, run, all, remembered, movedIn, has: (f: string) => existsSync(join(root, f)), read: (f: string) => readFileSync(join(root, f), "utf8") };
 };
 
 const STORY = 'export const story = { slug: "tide", lines: [] };\n';
@@ -146,7 +177,7 @@ test("a story started from an idea has its hook, questions and sources, and the 
   assert.deepEqual(story.sources, IDEAS[1].sources.map((x) => ({ ...x, backs: [] })));
   for (const words of ["Trees gave the year", "2027-01-26", "it was on 26 January"]) assert.ok(s.read("topics/tide/story.ts").includes(words), words);
   assert.match(s.read("topics/tide/post.ts"), /2027-01-26/);
-  const ideas = JSON.parse(s.read(LIST));
+  const ideas = s.remembered((m) => listOf(m, "2026-12-25").map(asListed));
   assert.deepEqual(ideas, IDEAS.map((i, n) => (n === 1 ? { ...i, decision: "picked", topic: "tide" } : i)));
   assert.match(r.said, /npm run script tide/);
   // Nothing is made up to fill a gap: what is missing is a problem the check names.
@@ -187,7 +218,7 @@ test("news started as any kind of post carries the day it must be out by", async
     assert.equal((await import(pathToFileURL(join(s.root, "topics/un/post.ts")).href)).post.goodUntil, "2027-01-05", kind);
     assert.match(s.read(`topics/un/${kind}.ts`), /2026-12-27.*2026-12-28/s);
     if (kind === "carousel") assert.doesNotMatch(s.read("topics/un/post.ts"), /video|caption:/);
-    const none = shortlist([{ ...NEWS, now: { why: "x" } }]), before = none.all(), no = none.run("ideas.ts", "start", "1", "un", kind);
+    const none = shortlist([{ ...NEWS, now: { why: "x" } }]), before = none.movedIn(), no = none.run("ideas.ts", "start", "1", "un", kind);
     assert.equal(no.exit, 1);
     assert.match(no.said, /day to post it by/);
     assert.deepEqual(none.all(), before);
@@ -201,7 +232,7 @@ test("nothing in an idea can become code in the file it starts", async () => {
     for (const f of readdirSync(join(s.root, "topics/tide")).filter((f) => f.endsWith(".ts"))) await import(pathToFileURL(join(s.root, "topics/tide", f)).href);
     assert.equal((globalThis as { ran?: boolean }).ran, undefined, kind);
     // The day an official page was read is a day, or nothing is started.
-    const wrong = shortlist([{ ...say, official: { url: "https://rail.example", checked: bad } }]), before = wrong.all(), no = wrong.run("ideas.ts", "start", "1", "tide", kind);
+    const wrong = shortlist([{ ...say, official: { url: "https://rail.example", checked: bad } }]), before = wrong.movedIn(), no = wrong.run("ideas.ts", "start", "1", "tide", kind);
     assert.equal(no.exit, 1, no.said);
     assert.match(no.said, /is not a day/);
     assert.deepEqual(wrong.all(), before);
@@ -225,7 +256,7 @@ test("an idea for a reel is a narrated video unless you say it is from your own 
   assert.ok(own.has("topics/market/raw"));
 });
 test("nothing is started from a number that is not there, an idea already started, or over a topic", () => {
-  const s = folder({ [LIST]: JSON.stringify([IDEAS[0], { ...IDEAS[1], topic: "wave" }], null, 1), ...topic("coast") }), before = s.all();
+  const s = folder({ [LIST]: JSON.stringify([IDEAS[0], { ...IDEAS[1], topic: "wave" }], null, 1), ...topic("coast") }), before = s.movedIn();
   for (const [args, why] of [
     [["9", "tide"], /no idea 9.*2 in/], [["0", "tide"], /no idea 0/], [["1", "tide"], /already.*topics\/wave|wave.*already/], [["2", "coast"], /topics\/coast is already there/],
     [["2", "The Fort"], /small letters/], [["2"], /usage/], [["2", "fort", "video"], /"video" is not a kind/],
@@ -317,22 +348,12 @@ test("what was deleted from posted/ is named when the rest comes back", () => {
   assert.ok(s.has("topics/tide/story.ts") && !s.has("out/tide.mp4"));
 });
 
-test("a post that is waiting or half sent stays where it is", () => {
-  const sent = (o: object) => JSON.stringify({ "places-yt": { at: "2020-01-01T10:00:00Z", done: true, ...o } });
-  for (const [record, why] of [
-    [sent({ at: "2999-01-01T10:00:00Z" }), /places-yt.*2999-01-01.*npm run post tide cancel/s],
-    [sent({ done: false }), /places-yt.*halfway/s],
-  ] as const) {
-    const s = folder({ ...MADE, "posts/tide.json": record }), before = s.all();
-    const r = s.run("post-topic.ts", "tide");
-    assert.equal(r.exit, 1, r.said);
-    assert.match(r.said, why);
-    assert.deepEqual(s.all(), before);
-  }
-  for (const record of [sent({}), sent({ at: "2999-01-01T10:00:00Z", cancelled: true })]) {
-    const s = folder({ ...MADE, "posts/tide.json": record });
-    assert.equal(s.run("post-topic.ts", "tide").exit, 0);
-    assert.equal(s.read("posts/tide.json"), record, "what was sent where is still known");
+test("a record from when posts were sent from here stops nothing, and is left alone", () => {
+  const record = JSON.stringify({ yt: { at: "2999-01-01T10:00:00Z", done: false } });
+  for (const [script, ...args] of [["post-topic.ts", "tide"], ["rename-topic.ts", "tide", "low-water"]]) {
+    const s = folder({ ...MADE, "posts/tide.json": record }), r = s.run(script, ...args);
+    assert.equal(r.exit, 0, r.said);
+    assert.equal(s.read("posts/tide.json"), record);
   }
 });
 
@@ -373,12 +394,12 @@ test("what can't be filed away or brought back says why", () => {
 
 // ---- renaming ----
 test("renaming takes everything made for a topic along, and nothing of one with a longer name", () => {
-  const s = folder({ ...MADE, ...POOLS, "posts/tide.json": JSON.stringify({ yt: { at: "2020-01-01T10:00:00Z", done: true } }), ".cache/regress/baseline.json": JSON.stringify({ "tide@1": "a", "tide-pools@1": "b" }) });
+  const s = folder({ ...MADE, ...POOLS, ".cache/regress/baseline.json": JSON.stringify({ "tide@1": "a", "tide-pools@1": "b" }) });
   const before = s.all(), r = s.run("rename-topic.ts", "tide", "low-water");
   assert.equal(r.exit, 0, r.said);
   const after = s.all(), named = (f: string) => f.replace(/(^|\/)(qa-)?tide(?=[/.]|-(audio|1|cuts))/, "$1$2low-water");
   for (const f of Object.keys(POOLS)) assert.equal(after[f], before[f], f);
-  for (const f of [...Object.keys(MADE), "posts/tide.json"]) {
+  for (const f of Object.keys(MADE)) {
     assert.ok(!s.has(f), `${f} is still there`);
     assert.equal(after[named(f)], f === "topics/tide/story.ts" ? STORY.replace("tide", "low-water") : before[f], named(f));
   }
@@ -429,10 +450,12 @@ test("the place that sorts new footage into a topic follows it", () => {
 });
 
 test("its results and the idea it came from follow it", () => {
-  const files = (n: string) => ({ "results.json": JSON.stringify([{ post: n, views: 1 }, { post: "tide-pools", views: 2 }], null, 1), "ideas/2026-09-01/shortlist.json": JSON.stringify([{ title: "tide", topic: n }], null, 1) });
-  const s = folder({ ...topic("tide"), ...files("tide") });
+  const reading = (post: string, views: number) => ({ post, where: "insta", kind: "story", format: "story", posted: "2026-10-01", read: "2026-10-10", views });
+  const results = (n: string) => [reading(n, 1), reading("tide-pools", 2)], ideas = (n: string) => [{ ...IDEAS[0], title: "tide", decision: "picked", topic: n }];
+  const s = folder({ ...topic("tide"), "results.json": JSON.stringify(results("tide")), "ideas/2026-09-01/shortlist.json": JSON.stringify(ideas("tide")) });
   assert.equal(s.run("rename-topic.ts", "tide", "low-water").exit, 0);
-  for (const [f, body] of Object.entries(files("low-water"))) assert.equal(s.read(f), body);
+  assert.deepEqual(s.remembered((m) => m.results()), results("low-water"));
+  assert.deepEqual(s.remembered((m) => listOf(m, "2026-09-01").map(asListed)), ideas("low-water"));
 });
 
 test("a finished post is still newer than what it was made from after a rename", () => {
@@ -462,25 +485,23 @@ test("made files that still say the old name are listed", () => {
   assert.doesNotMatch(said, /credits\.txt/);
 });
 
-test("nothing is renamed onto something, or while it waits to go out, or to a wrong name", () => {
-  const sent = (o: object) => JSON.stringify({ yt: { at: "2020-01-01T10:00:00Z", done: true, ...o } });
+test("nothing is renamed onto something, or to a wrong name", () => {
   for (const [files, args, why] of [
     [{}, ["tide", "tide-pools"], /topics\/tide-pools is already there/],
     [{ "posted/coast/topic/reel.ts": "" }, ["tide", "coast"], /coast was filed away/],
     [{ "posted/coast/topic/reel.ts": "" }, ["coast", "cliffs"], /coast was filed away.*npm run post-topic coast back/s],
     [{ "out/stories/coast/1.png": "old" }, ["tide", "coast"], /out\/stories\/coast is already there/],
-    [{ "posts/coast.json": sent({}) }, ["tide", "coast"], /posts\/coast\.json is already there/],
     [{ "out/packs/coast/caption.txt": "old" }, ["tide", "coast"], /out\/packs\/coast is already there/],
-    [{ "results.json": '[{"post":"coast","where":"insta"}]' }, ["tide", "coast"], /results\.json.*coast/],
+    [{ "results.json": '[{"post":"coast","where":"insta","kind":"tip","format":"reel","posted":"2026-10-01","read":"2026-10-10","views":1}]' }, ["tide", "coast"], /already results.*coast/],
+    [{ ".cache/designs/coast/1/about.json": "old" }, ["tide", "coast"], /\.cache\/designs\/coast is already there/],
+    [{ ".cache/wizard/coast/searches.json": "old" }, ["tide", "coast"], /\.cache\/wizard\/coast is already there/],
     [{ "out/instagram/coast.mp4": "old" }, ["tide", "coast"], /out\/instagram\/coast\.mp4/],
     [{ "out/qa/coast-text.jpg": "old" }, ["tide", "coast"], /out\/qa\/coast-text\.jpg/], // would pass for its own
     [{ ...topic("coast-1"), }, ["tide", "coast"], /out\/archive\/coast-1\.mp4/], // would pass for coast-1's
-    [{ "posts/tide.json": sent({ at: "2999-01-01T10:00:00Z" }) }, ["tide", "coast"], /yt.*2999-01-01.*npm run post tide cancel/s],
-    [{ "posts/tide.json": sent({ done: false }) }, ["tide", "coast"], /yt.*halfway/s],
     [{}, ["nowhere", "coast"], /no topics\/nowhere/], [{}, ["tide", "Low Water"], /small letters, numbers and dashes/], [{}, ["../src", "coast"], /small letters, numbers and dashes/],
     [{}, ["_template", "coast"], /small letters, numbers and dashes/], [{}, ["tide"], /usage/], [{}, ["tide", "low", "water"], /usage/], [{}, [], /usage/],
   ] as [Record<string, string>, string[], RegExp][]) {
-    const s = folder({ ...MADE, ...POOLS, ...files }), before = s.all();
+    const s = folder({ ...MADE, ...POOLS, ...files }), before = "results.json" in files ? s.movedIn() : s.all();
     const r = s.run("rename-topic.ts", ...args);
     assert.equal(r.exit, 1, `${args}: ${r.said}`);
     assert.match(r.said, why);
@@ -497,9 +518,195 @@ test("a rename that fails halfway leaves every file as it was", () => {
   assert.deepEqual(s.all(), before);
 });
 
+test("the lists of posts are right after a move that fails halfway, and one that fails at its very end", () => {
+  const files = { ...MADE, ...POOLS, ".cache/regress/baseline.json": JSON.stringify({ "tide@1": "a" }) }, baseline = ".cache/regress/baseline.json";
+  for (const [shut, open, script, ...args] of [["out/qa", 0o755, "rename-topic.ts", "tide", "low-water"], ["out/qa", 0o755, "post-topic.ts", "tide"], [baseline, 0o644, "post-topic.ts", "tide"]] as [string, number, string, ...string[]][]) {
+    const s = folder(files);
+    assert.equal(s.run("topics.ts").exit, 0);
+    chmodSync(join(s.root, shut), shut === baseline ? 0o444 : 0o555);
+    const r = s.run(script, ...args); // which checks the lists
+    chmodSync(join(s.root, shut), open);
+    assert.equal(r.exit, 1, r.said);
+    assert.equal(s.read(LISTS[0]).includes("topics/tide/"), s.has("topics/tide"), `${script} with ${shut} shut`);
+  }
+  const s = folder(files);
+  s.run("post-topic.ts", "tide");
+  chmodSync(join(s.root, baseline), 0o444);
+  const r = s.run("post-topic.ts", "tide", "back");
+  assert.equal(r.exit, 1, r.said);
+  assert.match(s.read(LISTS[1]), /topics\/tide\/scenes/);
+});
+test("a list that can't be written takes the other one with it", () => {
+  const s = folder({ ...MADE });
+  assert.equal(s.run("topics.ts").exit, 0);
+  chmodSync(join(s.root, LISTS[1]), 0o444);
+  const r = s.run("rename-topic.ts", "tide", "low-water");
+  assert.equal(r.exit, 1, r.said);
+  for (const f of LISTS) assert.ok(!s.has(f), f);
+  assert.equal(s.run("topics.ts").exit, 0);
+  assert.match(s.read(LISTS[0]), /topics\/low-water\//);
+});
+
 test("renaming there and back leaves every file as it was", () => {
   const s = folder({ ...MADE, ...POOLS }), before = s.all();
   s.run("rename-topic.ts", "tide", "low-water");
   assert.equal(s.run("rename-topic.ts", "low-water", "tide").exit, 0);
   assert.deepEqual(s.all(), before);
+});
+
+// ---- what the pages keep of a post ----
+const settings = { map: { west: 1 }, sound: null }, photosFile = '[{"id":"tide/a"}]';
+const scene = (n: string) => `import land from "../../topics/${n}/map.json";\nexport const Scene = () => <><Photo slug="${n}" name="tide" /><Img src={staticFile("${n}/photos/a.jpg")} /></>;\n`;
+const about = (code: string, photos: string | null) => JSON.stringify({ made: "2026-12-29", why: "first", print: versionOf(JSON.stringify([code, settings, photos])) }, null, 1);
+const KEPT = {
+  ".cache/designs/tide/1/scenes.tsx": scene("tide"), ".cache/designs/tide/1/settings.json": JSON.stringify(settings, null, 1), ".cache/designs/tide/1/photos.json": photosFile, ".cache/designs/tide/1/about.json": about(scene("tide"), photosFile),
+  ".cache/designs/tide/2/scenes.tsx": scene("tide"), ".cache/designs/tide/2/settings.json": JSON.stringify(settings, null, 1), ".cache/designs/tide/2/about.json": about(scene("tide"), null), ".cache/designs/tide/drawn.json": "{}",
+  ".cache/wizard/tide/searches.json": '{"1":["a tide pool"]}',
+};
+const KEPT_POOLS = { ".cache/designs/tide-pools/1/scenes.tsx": scene("tide-pools"), ".cache/wizard/tide-pools/searches.json": "{}" };
+test("every kept design and the photo searches get the new name, and a design still is the one it was", () => {
+  const s = folder({ ...MADE, ...KEPT, ...KEPT_POOLS }), before = s.all(), r = s.run("rename-topic.ts", "tide", "low-water");
+  assert.equal(r.exit, 0, r.said);
+  const now = s.all(), at = (f: string) => now[f.replace("/tide/", "/low-water/")];
+  for (const f of Object.keys(KEPT)) assert.ok(!s.has(f), `${f} is still there`);
+  for (const n of [1, 2]) assert.equal(at(`.cache/designs/tide/${n}/scenes.tsx`), scene("low-water"));
+  assert.equal(at(".cache/designs/tide/1/about.json"), about(scene("low-water"), photosFile));
+  assert.equal(at(".cache/designs/tide/2/about.json"), about(scene("low-water"), null));
+  for (const f of ["designs/tide/1/settings.json", "designs/tide/1/photos.json", "designs/tide/drawn.json", "wizard/tide/searches.json"]) assert.equal(at(`.cache/${f}`), before[`.cache/${f}`], f);
+  for (const [f, body] of Object.entries(KEPT_POOLS)) assert.equal(now[f], body, f);
+  assert.equal(s.run("rename-topic.ts", "low-water", "tide").exit, 0);
+  assert.deepEqual(s.all(), before);
+});
+test("they stay where and as they were when a move fails, before theirs or at it", () => {
+  for (const shut of ["out/qa", ".cache/designs", ".cache/wizard"]) for (const [script, ...args] of [["rename-topic.ts", "tide", "low-water"], ["post-topic.ts", "tide"]]) {
+    const s = folder({ ...MADE, ...KEPT }), before = s.all();
+    chmodSync(join(s.root, shut), 0o555);
+    const r = s.run(script, ...args);
+    chmodSync(join(s.root, shut), 0o755);
+    assert.equal(r.exit, 1, `${script} ${shut}: ${r.said}`);
+    assert.match(r.said, /nothing was moved/);
+    assert.deepEqual(s.all(), before, `${script} ${shut}`);
+  }
+});
+test("they are filed away with the post, and come back with it", () => {
+  const s = folder({ ...MADE, ...KEPT, ...KEPT_POOLS }), before = s.all();
+  assert.equal(s.run("post-topic.ts", "tide").exit, 0);
+  for (const f of Object.keys(KEPT)) assert.ok(!s.has(f), `${f} is still there`);
+  assert.equal(s.read("posted/tide/cache/designs/2/scenes.tsx"), scene("tide"));
+  assert.equal(s.read("posted/tide/cache/wizard/searches.json"), KEPT[".cache/wizard/tide/searches.json"]);
+  for (const [f, body] of Object.entries(KEPT_POOLS)) assert.equal(s.read(f), body, f);
+  assert.equal(s.run("post-topic.ts", "tide", "back").exit, 0);
+  assert.deepEqual(s.all(), before);
+});
+
+// ---- what is remembered of a post ----
+const REMEMBERED = (m: Memory) => {
+  const [id] = m.addIdeas([IDEAS[0] as never], { list: "2026-12-25", from: "list" });
+  m.keepPost({ slug: "tide", idea: id, started: "2026-12-26" });
+  m.approve("tide", "words", "abc", new Date());
+  m.addPosted({ post: "tide", where: "insta", day: "2026-12-27" });
+};
+test("a rename that fails halfway leaves what is remembered as it was", () => {
+  const s = folder(MADE);
+  s.remembered(REMEMBERED);
+  const before = s.movedIn();
+  chmodSync(join(s.root, "out/qa"), 0o555);
+  const r = s.run("rename-topic.ts", "tide", "low-water");
+  chmodSync(join(s.root, "out/qa"), 0o755);
+  assert.equal(r.exit, 1);
+  assert.deepEqual(s.all(), before);
+  assert.equal(s.run("rename-topic.ts", "tide", "low-water").exit, 0);
+  assert.deepEqual(s.remembered((m) => [m.post("tide"), m.ideas()[0].posts, m.approval("low-water", "words")?.print, m.posted()[0].post]), [undefined, ["low-water"], "abc", "low-water"]);
+});
+test("a rename killed at any of its steps is put right by the next one, and nothing of the post is lost", () => {
+  const base = folder(MADE);
+  base.remembered(REMEMBERED);
+  base.movedIn();
+  writeFileSync(join(base.root, "kill.cjs"), `const fs = require("node:fs"), was = fs.renameSync, rm = fs.rmSync; let n = 0; const step = (f) => (...a) => { if (++n === Number(process.env.KILL_AT)) process.kill(process.pid, "SIGKILL"); return f(...a); }; fs.renameSync = step(was); fs.rmSync = step(rm); require("node:module").syncBuiltinESMExports();`);
+  const start = () => { // each from the same files, dates and rows
+    const s = folder();
+    cpSync(base.root, s.root, { recursive: true, preserveTimestamps: true });
+    return s;
+  };
+  const clean = start(), names = (m: Memory) => [m.post("tide"), m.ideas()[0].posts, m.approval("low-water", "words")?.print, m.posted()[0].post];
+  assert.equal(clean.run("rename-topic.ts", "tide", "low-water").exit, 0);
+  const good = clean.all(), then = [undefined, ["low-water"], "abc", "low-water"];
+  let killed = 0, half = 0, whole = 0;
+  for (let at = 1; ; at++) {
+    const s = start(), r = spawnSync(process.execPath, ["--require", join(s.root, "kill.cjs"), "--import", pathToFileURL(join(repo, "node_modules/tsx/dist/loader.mjs")).href, join(repo, "scripts/rename-topic.ts"), "tide", "low-water"], { cwd: s.root, encoding: "utf8", env: { ...process.env, KILL_AT: String(at), NODE_PATH: join(repo, "node_modules") } });
+    if (r.status === 0) break; // it has fewer steps than that
+    assert.equal(r.signal, "SIGKILL", r.stderr);
+    killed++;
+    if (existsSync(join(s.root, "topics/tide")) || existsSync(join(s.root, ".cache/renaming.json"))) {
+      const again = s.run("rename-topic.ts", "tide", "low-water");
+      assert.equal(again.exit, 0, `killed at ${at}: ${again.said}`);
+      if (/cut off half way/.test(again.said)) half++;
+      if (/cut off at its end/.test(again.said)) whole++;
+    }
+    assert.deepEqual(s.remembered(names), then, `killed at ${at}`);
+    assert.deepEqual(Object.fromEntries(Object.entries(s.all()).filter(([f]) => !f.endsWith(".part"))), good, `killed at ${at}`);
+  }
+  assert.ok(killed > 5 && half > 0 && whole > 0, `${killed} killed, ${half} half way, ${whole} at the end`);
+});
+test("what was changed by hand after a cut-off rename stays, and what can't be put right is said", () => {
+  const s = folder(MADE), file = join(s.root, "topics/tide/story.ts"), note = join(s.root, ".cache/renaming.json");
+  mkdirSync(dirname(note), { recursive: true });
+  const cut = (more: object) => writeFileSync(note, JSON.stringify({ old: "tide", name: "low-water", moves: [["topics/tide", "topics/low-water"]], edits: [["topics/tide/story.ts", "before", "after"]], ...more }));
+  cut({});
+  const mine = readFileSync(file, "utf8");
+  s.run("rename-topic.ts", "tide", "tide-two");
+  assert.equal(readFileSync(join(s.root, "topics/tide-two/story.ts"), "utf8"), mine.replaceAll('"tide"', '"tide-two"'));
+  cut({ moves: [["topics/gone", "topics/gone-too"]] });
+  const r = s.run("rename-topic.ts", "tide-two", "tide");
+  assert.equal(r.exit, 1);
+  assert.match(r.said, /can't be put right by itself[^]*topics\/gone and topics\/gone-too/);
+  assert.ok(s.has("topics/tide-two") && existsSync(note));
+});
+test("a post that is being recorded in a Terminal is not renamed or filed away", async () => {
+  for (const [script, ...args] of [["rename-topic.ts", "tide", "low-water"], ["post-topic.ts", "tide"]]) {
+    const s = folder(MADE);
+    writeFileSync(join(s.root, "record.ts"), `import { recordAlone } from ${JSON.stringify(join(repo, "scripts/wizard/takes"))};\nrecordAlone(".", "tide"); console.log("records"); process.stdin.on("end", () => process.exit(0)).resume();`);
+    const child = spawn(join(repo, "node_modules/.bin/tsx"), ["record.ts"], { cwd: s.root, stdio: ["pipe", "pipe", "inherit"] }), ended = new Promise((ok) => child.on("close", ok));
+    await new Promise((ok) => child.stdout.once("data", ok)); // it holds the post now
+    const r = s.run(script, ...args);
+    assert.equal(r.exit, 1);
+    assert.match(r.said, /a recording of tide is still running/);
+    assert.ok(s.has("topics/tide"));
+    child.stdin.end();
+    await ended;
+    assert.equal(s.run(script, ...args).exit, 0);
+  }
+});
+test("a post something is being made for is not renamed or filed away; once that ended it is", () => {
+  for (const [script, ...args] of [["rename-topic.ts", "tide", "low-water"], ["post-topic.ts", "tide"]]) {
+    const s = folder(MADE), id = s.remembered((m) => m.addJob({ kind: "run", what: "Drawing the pictures", slug: "tide" }, new Date())), before = s.movedIn(), r = s.run(script, ...args);
+    assert.equal(r.exit, 1);
+    assert.match(r.said, /tide is being worked on: Drawing the pictures/);
+    assert.deepEqual(s.all(), before);
+    s.remembered((m) => m.changeJob(id, { state: "done" }));
+    assert.equal(s.run(script, ...args).exit, 0);
+  }
+});
+test("a post a connected app is working on is not renamed or filed away; once it is done it is", () => {
+  for (const [script, ...args] of [["rename-topic.ts", "tide", "low-water"], ["post-topic.ts", "tide"]]) {
+    const s = folder(MADE); // this test's own process stands for the app: it is running
+    s.remembered((m) => m.useFor("tide", "npm run map tide"));
+    const before = s.movedIn(), r = s.run(script, ...args);
+    assert.equal(r.exit, 1);
+    assert.match(r.said, /a connected app is working on tide: npm run map tide/);
+    assert.deepEqual(s.all(), before);
+    s.remembered((m) => m.doneWith());
+    assert.equal(s.run(script, ...args).exit, 0);
+  }
+});
+test("a post started by a command is remembered with its idea, and one that is refused leaves no database", () => {
+  const s = folder(topic("coast"));
+  assert.equal(s.run("new-topic.ts", "coast", "story").exit, 1);
+  assert.ok(!s.has(DB));
+  assert.equal(s.run("new-topic.ts", "tide", "story").exit, 0);
+  assert.equal(s.remembered((m) => m.post("tide")?.idea), undefined);
+  assert.ok(s.remembered((m) => m.post("tide")));
+  const from = shortlist();
+  assert.equal(from.run("ideas.ts", "start", "1", "wave").exit, 0);
+  assert.equal(from.remembered((m) => m.idea(m.post("wave")!.idea!)!.idea.title), IDEAS[1].title);
 });

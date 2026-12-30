@@ -7,8 +7,10 @@ import type { Carousel } from "../src/carousel/schema";
 import type { Story } from "../src/story/schema";
 import { isFresh } from "../src/story/sound";
 import { spokenText } from "../src/story/timing";
+import { ALTS, hasPhotos } from "./alts";
 import { checkCarousel } from "./carousel-rules";
 import { type Kind, MAIN, SLUG } from "./mcp-files";
+import { type Memory, resultsIn } from "./memory";
 import { readyToPack } from "./pack";
 import { changedSince, hasPassed } from "./post-files";
 import { type HandPost, tooOld } from "./post-rules";
@@ -17,7 +19,6 @@ import { list, readJson } from "./topic-files";
 
 // `phase`: still being made, ready for you to post, or sent, on its way out or posted.
 export type Step = { kind?: Kind; phase: "making" | "ready" | "out"; stage: string; next: string; notes: string[] };
-type Sent = Record<string, { at: string; done: boolean; cancelled?: true }>;
 
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 export const dayOf = (d: Date) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
@@ -36,10 +37,11 @@ export const voiceOn = (root: string, slug: string, s: Story) => {
 // What a story's stills are drawn from, besides the times of its voice.
 export const DRAWN_FROM = ["story.ts", "scenes.tsx", "map.json", "photos.json"];
 
-// The kind that is packed and sent, where a topic has files of more than one.
+// The kind that is packed, where a topic has files of more than one.
 export const kindIn = (dir: string): Kind | undefined => (["carousel", "story", "reel"] as const).find((k) => existsSync(join(dir, MAIN[k])));
 
-export const stepOf = async (slug: string, root: string, now: Date): Promise<Step> => {
+// `memory`: the one that is open already, if one is.
+export const stepOf = async (slug: string, root: string, now: Date, memory?: Memory): Promise<Step> => {
   if (!SLUG.test(slug)) throw new Error(`"${slug}" can't be a name: small letters, numbers and dashes`);
   const topic = join("topics", slug), at = (f: string) => join(root, f), has = (f: string) => existsSync(at(f)), mine = (f: string) => join(topic, f);
   if (!has(topic)) throw new Error(has(join("posted", slug)) ? `${slug} was filed away. To bring it back: npm run post-topic ${slug} back` : `no topics/${slug}`);
@@ -57,19 +59,13 @@ export const stepOf = async (slug: string, root: string, now: Date): Promise<Ste
   if (!kind) return footage ? say(`only footage, ${count(footage, "file")}`, `npm run new ${slug}`) : say("an empty folder", `npm run new ${slug}, or add story or carousel after the name`);
 
   // ---- once it is out, how its files stand no longer matters ----
-  const sent = Object.entries(has(`posts/${slug}.json`) ? readJson<Sent>(at(`posts/${slug}.json`)) : {}).filter(([, s]) => !s.cancelled);
-  const halfway = sent.filter(([, s]) => !s.done).map(([nick]) => nick), waiting = sent.filter(([, s]) => s.done && new Date(s.at) > now);
-  if (halfway.length) return out(`sending it to ${halfway.join(", ")} stopped halfway`, "npm run posts says how it stands");
-  if (waiting.length) return out(waiting.map(([nick, s]) => `goes out to ${nick} at ${s.at}`).join(", "), "nothing until then. How it stands: npm run posts");
-  const noted = (has("results.json") ? readJson<{ post: string; where: string }[]>(at("results.json")) : []).filter((r) => r.post === slug).map((r) => r.where);
-  const unnoted = sent.map(([nick]) => nick).filter((nick) => !noted.includes(nick));
+  const noted = resultsIn(root, memory).filter((r) => r.post === slug).map((r) => r.where);
   const results = (where: string) => `a week after it went out: npm run results ${slug} ${where} views=...`;
-  if (unnoted.length) return out(`sent to ${sent.map(([nick, s]) => `${nick}, for ${s.at.slice(0, 10)}`).join("; ")}`, `see that it went out: npm run posts. Then, ${results(unnoted[0])}`);
   if (noted.length) return out(`posted, results noted for ${[...new Set(noted)].join(", ")}`, `once you are done with it: npm run post-topic ${slug}`);
 
   // ---- making it ----
   const post: HandPost = has(mine("post.ts")) ? ((await load("post.ts")).post ?? {}) : {};
-  notes.push(...tooOld(post, [dayOf(now)]));
+  notes.push(...tooOld(post, dayOf(now)));
   const captioned = kind === "carousel" || !!post.caption?.trim();
   // The map a drawing asks for, or its words do.
   const mapped = (file: string, asked: boolean) => has(mine("map.json")) || !(asked || (has(mine(file)) && readFileSync(at(mine(file)), "utf8").includes("./map.json")));
@@ -80,7 +76,7 @@ export const stepOf = async (slug: string, root: string, now: Date): Promise<Ste
       const c = own(((await load("carousel.ts")) as { carousel: Carousel }).carousel, "carousel.ts");
       const check = `npm run carousel ${slug} check`, look = `out/carousels/${slug}/look.jpg`;
       if (!c.slides.length) return say("started, no slides written yet", `write the words in ${mine("carousel.ts")}, then: ${check}`);
-      const { problems } = checkCarousel(c, dayOf(now));
+      const { problems } = checkCarousel(c, dayOf(now), hasPhotos(root, slug, memory?.post(slug)?.look) ? "apart" : "asked");
       if (problems.length) return say(`${count(problems.length, "problem")} in the words`, `${check} lists them; they are put right in ${mine("carousel.ts")}`);
       if (!mapped("slides.tsx", c.map !== undefined)) return cutMap();
       if (!has(mine("slides.tsx"))) return say("the words are ready", `design the slides in ${mine("slides.tsx")} (real photos: npm run photos ${slug} near), then: npm run carousel ${slug} look`);
@@ -93,7 +89,7 @@ export const stepOf = async (slug: string, root: string, now: Date): Promise<Ste
       const check = `npm run script ${slug}`, frames = `npm run frames ${slug}`, dir = `out/stories/${slug}`;
       if (!s.lines.length) return say("started, no lines written yet", `write the script in ${mine("story.ts")}, then: ${check}`);
       const { voice, recorded } = voiceOn(root, slug, s);
-      const { problems } = checkScript(s), wrong = `${count(problems.length, "problem")} in the script`;
+      const { problems } = checkScript(s, dayOf(now)), wrong = `${count(problems.length, "problem")} in the script`;
       if (problems.length && !recorded) return say(wrong, `${check} lists them; they are put right in ${mine("story.ts")}`);
       if (problems.length) notes.push(`${wrong}, though its voice is recorded: ${check}`);
       if (!captioned) notes.push(`no caption yet: it goes in ${mine("post.ts")}`);
@@ -131,7 +127,7 @@ export const stepOf = async (slug: string, root: string, now: Date): Promise<Ste
   const { problems } = await readyToPack(slug, root, now).catch((e: Error) => ({ problems: [e.message.replace(`${resolve(root)}/`, "")] }));
   if (problems.length) return say(`can't be packed: ${problems[0]}${problems.length > 1 ? `, and ${count(problems.length - 1, "more problem")}` : ""}`, `put it right, then: npm run pack ${slug}`);
   const steps = `out/packs/${slug}/steps.html`;
-  if (!newer(steps, [file, mine("post.ts")])) return say("ready to pack for posting by hand", `npm run pack ${slug}`, "ready");
+  if (!newer(steps, [file, mine("post.ts"), mine(ALTS)])) return say("ready to pack for posting by hand", `npm run pack ${slug}`, "ready");
   return say("packed. Whether you posted it by hand is not known here", `open ${steps} and post it. Then, ${results("<account>")}`, "ready");
 };
 

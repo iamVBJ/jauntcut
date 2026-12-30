@@ -5,7 +5,7 @@
   "license": "MIT",
   "private": true,
   "engines": {
-    "node": ">=22.9"
+    "node": "^22.16 || >=24"
   },
   "scripts": {
     "studio": "tsx scripts/topics.ts && remotion studio",
@@ -44,19 +44,18 @@
     "ideas": "tsx scripts/ideas.ts",
     "ideas-test": "tsx --test scripts/ideas_test.ts scripts/country_test.ts scripts/travel_test.ts scripts/knowledge_test.ts scripts/idea_language_test.ts scripts/results_test.ts",
     "results": "tsx scripts/results.ts",
-    "post": "node --env-file-if-exists=.env --import tsx scripts/post.ts",
     "pack": "tsx scripts/pack.ts",
-    "posts": "node --env-file-if-exists=.env --import tsx scripts/post.ts",
-    "accounts": "node --env-file-if-exists=.env --import tsx scripts/accounts.ts",
-    "posting-test": "tsx --test scripts/post_test.ts scripts/youtube_test.ts scripts/poster_test.ts scripts/accounts_test.ts scripts/post_command_test.ts scripts/pack_test.ts",
-    "poster-live-test": "tsx --test scripts/poster_live_test.ts",
+    "posting-test": "tsx --test scripts/post_test.ts scripts/pack_test.ts",
     "topic-test": "tsx --test scripts/topic_test.ts scripts/status_test.ts",
+    "wall-test": "tsx --test --test-concurrency=1 scripts/design_test.ts scripts/sandbox_test.ts",
     "drawn-test": "tsx --test scripts/drawn_test.ts",
     "letters-test": "tsx --test scripts/letters_test.ts",
     "language-test": "tsx --test scripts/language_test.ts",
     "mcp": "tsx scripts/mcp.ts",
     "mcp-test": "tsx --test scripts/mcp_test.ts",
     "post-topic": "tsx scripts/post-topic.ts",
+    "memory-test": "tsx --test scripts/memory_test.ts scripts/similar_test.ts",
+    "wizard-test": "tsx --test scripts/runner_test.ts scripts/answer_test.ts scripts/assistant_test.ts scripts/settings_test.ts scripts/idea_step_test.ts scripts/words_step_test.ts scripts/look_step_test.ts scripts/finish_step_test.ts",
     "postinstall": "tsx scripts/topics.ts"
   },
   "dependencies": {

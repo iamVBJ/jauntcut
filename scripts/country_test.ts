@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, test } from "node:test";
 import { anywhere, byPage, codeOf, codesIn, guideName, inChosen, listFor, namedIn, nameOf, newsAbout, pageUrl, questionsFor, sayChoice, searchedIn } from "./country-rules";
+import { Memory } from "./memory";
 
 const roots: string[] = [];
 after(() => roots.forEach((r) => rmSync(r, { recursive: true, force: true })));
@@ -81,7 +82,7 @@ const run = (root: string, ...args: string[]) => {
   return { exit: r.status, said: r.stdout + r.stderr };
 };
 const folder = () => { const r = mkdtempSync(join(tmpdir(), "choice-")); roots.push(r); return r; };
-const kept = (root: string) => JSON.parse(readFileSync(join(root, "ideas/choice.json"), "utf8"));
+const kept = (root: string) => { const m = new Memory(root); try { return m.choices().ideas; } finally { m.close(); } };
 
 test("the choice is kept, one half at a time, and can be taken back", () => {
   const root = folder();

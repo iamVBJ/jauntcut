@@ -13,6 +13,7 @@ import { asksIf, countryIn, editionsFor, headlinesUrl, languagesIn, languagesOf,
 import { checkShortlist, type KnowledgeIdea, missingLanguages, postingDays, rankJumps } from "./idea-rules";
 import { sayKnowledge } from "./knowledge";
 import { NEWS_ON, STARTS } from "./knowledge-rules";
+import { Memory } from "./memory";
 
 const roots: string[] = [];
 after(() => roots.forEach((r) => rmSync(r, { recursive: true, force: true })));
@@ -135,8 +136,9 @@ const folder = (files: Record<string, string> = {}) => {
   const run = (...args: string[]) => { const r = spawnSync(resolve("node_modules/.bin/tsx"), [resolve("scripts/ideas.ts"), ...args], { cwd: root, encoding: "utf8" }); return { exit: r.status, said: r.stdout + r.stderr }; };
   return { root, run, read: (f: string) => readFileSync(join(root, f), "utf8") };
 };
+const remembered = <T>(root: string, what: (m: Memory) => T) => { const m = new Memory(root); try { return what(m); } finally { m.close(); } };
 test("the languages are kept beside the countries and kinds, and a wrong one changes nothing", () => {
-  const f = folder({ "ideas/choice.json": JSON.stringify({ for: ["IN"], about: ["OM"], kinds: ["whatif"] }) }), kept = () => JSON.parse(f.read("ideas/choice.json"));
+  const f = folder({ "ideas/choice.json": JSON.stringify({ for: ["IN"], about: ["OM"], kinds: ["whatif"] }) }), kept = () => remembered(f.root, (m) => m.choices().ideas);
   const r = f.run("in", "Hindi,", "Marathi");
   assert.equal(r.exit, 0, r.said);
   assert.match(r.said, /Languages: Hindi, Marathi/);
@@ -171,7 +173,7 @@ test("a reel of your own clips can't be in Hindi, and says so before anything is
   assert.equal(r.exit, 1);
   assert.match(r.said, /Hindi.*story or carousel/);
   assert.ok(!existsSync(join(f.root, "topics/no-moon")));
-  assert.equal(JSON.parse(f.read("ideas/2026-12-25/shortlist.json"))[0].topic, undefined);
+  assert.deepEqual(remembered(f.root, (m) => m.ideas().map((i) => [i.state, i.posts, i.idea])), [["suggested", [], JSON.parse(JSON.stringify(hindi))]]);
 });
 test("a page is called what Wikidata calls it in English, and one it doesn't have is left without a name", async () => {
   const { calledInEnglish } = await import("./knowledge-rules");

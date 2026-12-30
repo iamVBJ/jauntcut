@@ -7,7 +7,7 @@ const START = "(?<![\\p{L}\\p{M}])", END = "(?![\\p{L}\\p{M}])", DOT = "\\u093c?
 // Words that only begin like one of these are left out: वीजेचा is "of electricity", फीसदी percent, यूरोप Europe,
 // पौंडिचेरी a town, and किरायेदार and भाडेकरू a tenant.
 export const VISA = new RegExp(`\\b(e-?visas?|visas?|eta|passports?)\\b|${START}(?:ई-?)?(?:वीज़(?:[ाे]|ों)|वीजा(?!ं)|वीज(?:े|ों)${END}|व्हिसा|पासपोर्ट|पारपत्र)`, "iu");
-const MONEY = new RegExp(`[$€£¥₹฿₫]|\\b(rs|inr|usd|lkr|eur|gbp|thb|vnd|jpy|idr|myr|rupees?|dollars?|euros?|pounds?|baht|yen|dong|fares?|fees?)\\b|${START}(?:(?:रु|रू)${END}|फ${DOT}ी${END}(?! सद)|रुप[एयै]|रूप[एय]ै?|डॉलर|(?:यू|यु)रो(?!प(?!ेक्षा|र्यंत|ैकी))|पाउंड|पौंड(?!िचे)|किरा[यए](?!ा?े?दार)|भाड${DOT}(?:े(?!कर)|[ा्])|शुल्क|फ${DOT}ीस(?!द))`, "iu");
+const MONEY = new RegExp(`[$€£¥₹฿₫]|(?<![a-z])(rs|rm|inr|usd|lkr|eur|gbp|thb|vnd|jpy|idr|myr|rupees?|dollars?|euros?|pounds?|baht|yen|dong|ringgit|fares?|fees?)(?![a-z])|${START}(?:(?:रु|रू)${END}|फ${DOT}ी${END}(?! सद)|रुप[एयै]|रूप[एय]ै?|डॉलर|(?:यू|यु)रो(?!प(?!ेक्षा|र्यंत|ैकी))|पाउंड|पौंड(?!िचे)|किरा[यए](?!ा?े?दार)|भाड${DOT}(?:े(?!कर)|[ा्])|शुल्क|फ${DOT}ीस(?!द))`, "iu");
 export const goesStale = (s: string) => VISA.test(s) || MONEY.test(s);
 
 // Every place `part` is said in `whole`, as [start, end]. A number has to match whole: 250 is not

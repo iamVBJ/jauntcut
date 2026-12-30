@@ -5,9 +5,12 @@
 # A narrated story has no footage to prepare, so it goes: frames (can the words be
 # read) -> render master -> instagram copy ->
 # story-qa. It is always asked for by name.
+# The browser that draws is locked in: remotion.config.ts sees to it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 target=${1:?usage: npm run render <slug>|all}
+as=${2:-}   # as=<print>, from the screen: what the person said yes to
+[ -z "$as" ] || seen=$(npx tsx scripts/wizard/approved.ts "$target" "$as")
 npx tsx scripts/topics.ts >/dev/null
 if [ "$target" = "all" ]; then
   slugs=$(npx tsx scripts/reel-info.ts ready)   # names those that have no clips yet
@@ -28,15 +31,16 @@ timed() {
     alarm $limit; waitpid($pid, 0); exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
   ' "$@"
 }
-npx tsx scripts/bundle.ts >/dev/null   # one shared bundle; renders below reuse it
 for s in $slugs; do
   echo "== $s"
   if [ -f "topics/$s/story.ts" ]; then
     npx tsx scripts/frames.ts "$s"
+    npx tsx scripts/bundle.ts "$s" >/dev/null   # the page: this post alone, with its design
     # Two tabs at low priority: slower, but the computer stays cool and usable. The graphics chip
     # draws, as for the stills (STORY_GL in bundle.ts).
     timed 1800 nice -n 10 npx remotion render .cache/bundle "$s" "out/$s.mp4" --concurrency=2 --gl=angle --log=error || { echo "FAIL render of $s"; exit 1; }
     bash scripts/strip-meta.sh "out/$s.mp4"
+    [ -z "$as" ] || npx tsx scripts/wizard/approved.ts "$s" "$as" "$seen" >/dev/null || { rm -f "out/$s.mp4"; exit 1; }   # it may show a change made meanwhile
     bash scripts/export-ig.sh "$s"
     npx tsx scripts/story-qa.ts "$s"
     npx tsx scripts/status.ts "$s" || true   # what comes next; the video itself is done and passed
@@ -47,7 +51,7 @@ for s in $slugs; do
   npx tsx scripts/check.ts "$s"
   npx tsx scripts/titles.ts "$s"   # do the title and closing line fit, and can they be read
   python3 scripts/qa.py "$s" --pre
-  npx tsx scripts/bundle.ts >/dev/null   # rebuild in place (layout may have changed)
+  npx tsx scripts/bundle.ts >/dev/null   # the page: the reels, no design. Made here, as layout may have changed
   # Chrome can crash under memory pressure with heavy SVG effects (ripple, bloom) and
   # then hang instead of exiting. Each attempt has a time limit; on a crash or hang it
   # retries with fewer parallel tabs (2 rendered the spa reel when 5 crashed at frame 116).

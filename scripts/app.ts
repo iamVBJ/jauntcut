@@ -1,84 +1,305 @@
-// The screen: every post, where it stands and what is next, in your browser. For looking only.
+// The screen: every post, where it stands and what is next, and the wizard that makes new ones, in your browser.
 //   npm run app           opens http://127.0.0.1:4321; Ctrl+C stops it
 //   npm run app 5000      at another number, if that one is taken
-// It answers only this Mac, changes no file, sends nothing and starts no other command. The pages are
-// worked out from the files each time, and load again by themselves when you come back to them.
+// It answers only this Mac. Looking at a page changes nothing. What a button asks is taken from the screen's own
+// pages alone: they hold a secret made at each start, which no other website can read. The pages are worked out
+// from the files each time, and load again by themselves when you come back to them.
 import { spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createReadStream, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cards, detail, filedIn, ideaList, ideasOrWhy, learnedFrom, picturesOf, slugsIn, videoOf } from "./app-data";
-import { detailPage, ideasPage, postsPage, resultsPage, sorryPage } from "./app-pages";
+import { detailPage, ideasPage, postsPage, resultsPage, settingsPage, sorryPage, withNow, wizardPage } from "./app-pages";
+import { connected } from "./assistant";
+import { Memory } from "./memory";
+import { moveIn, sayMoved } from "./move-in";
 import { dayOf, kindIn } from "./next-step";
 import { standings } from "./result-rules";
 import { readResults } from "./results";
+import { makeRunner } from "./runner";
+import { settings, type SettingsStep } from "./wizard/settings";
+import { loadCarousel, loadStory } from "./wizard/files";
+import { type State, stateOf } from "./wizard/state";
+import { MODULES } from "./wizard/steps";
+import { type Action, type Body, type Connected, type Ctx, type JobRecord, number, Refused, type Reply, type Runner, type StepModule, type StepName, STEPS } from "./wizard/types";
 
 const PORT = 4321;
 const MINE = /^(localhost|127\.0\.0\.1)(:\d+)?$/; // another website that points its own name here is refused
 
-type Found = { html: string } | { file: string; type: string } | { steps: string };
-const find = async (root: string, url: URL, now: Date): Promise<Found | undefined> => {
+type Found = { html: string } | { file: string; type: string } | { steps: string } | { to: string } | { data: Buffer; type: string } | { json: object };
+// A file is handed over only from the folder it is meant to be in, and where it really is: a link there could
+// lead to .env, the memory, or anything else on this Mac. What is given back is the real one, which is then read.
+const really = (root: string, file: string, ...folders: string[]): string | undefined => {
+  try {
+    const real = realpathSync(file), top = realpathSync(root);
+    return folders.some((f) => real.startsWith(join(top, f) + sep)) && statSync(real).isFile() ? real : undefined;
+  } catch {
+    return undefined; // it isn't there
+  }
+};
+const find = async (root: string, url: URL, now: Date, memory: Memory): Promise<Found | undefined> => {
   const [what = "", slug = "", n, ...more] = url.pathname.split("/").slice(1);
   if (more.length) return undefined;
   if (!slug && n === undefined) {
-    if (what === "") return { html: postsPage(await cards(root, now), ideasOrWhy(root, now), filedIn(root), dayOf(now)) };
+    if (what === "") return { html: postsPage(await cards(root, now, memory), ideasOrWhy(root, now, memory), filedIn(root), dayOf(now)) };
     if (what === "ideas") {
-      const day = url.searchParams.get("list") ?? undefined, list = ideaList(root, day, now);
+      const day = url.searchParams.get("list") ?? undefined, list = ideaList(root, day, now, memory);
       return day && !list ? undefined : { html: ideasPage(list, url.searchParams.get("kind") ?? undefined) };
     }
-    if (what === "results") return { html: resultsPage(standings(readResults(root, now)), learnedFrom(root, now)) };
+    if (what === "results") return { html: resultsPage(standings(readResults(root, now, memory)), learnedFrom(root, now, memory)) };
     return undefined;
   }
   if (!slugsIn(root).includes(slug)) return undefined; // so a name is always one folder in topics/
   if (what === "picture" && n && /^[1-9]\d*$/.test(n)) {
     const file = picturesOf(root, slug, kindIn(join(root, "topics", slug))).find((p) => p.n === Number(n))?.file;
-    return file ? { file: join(root, file), type: file.endsWith(".png") ? "image/png" : "image/jpeg" } : undefined;
+    const real = file && really(root, join(root, file), join("out", "stories", slug), join("out", "carousels", slug));
+    return real ? { file: real, type: file.endsWith(".png") ? "image/png" : "image/jpeg" } : undefined;
   }
   if (n !== undefined) return undefined;
-  if (what === "post") return { html: detailPage(await detail(slug, root, now)) };
-  if (what === "video" && existsSync(join(root, videoOf(slug)))) return { file: join(root, videoOf(slug)), type: "video/mp4" };
-  const steps = join(root, "out", "packs", slug, "steps.html");
-  return what === "steps" && existsSync(steps) ? { steps } : undefined;
+  if (what === "post") return { html: detailPage(await detail(slug, root, now, memory)) };
+  if (what === "video") {
+    const file = really(root, join(root, videoOf(slug)), join("out", "instagram"));
+    return file ? { file, type: "video/mp4" } : undefined;
+  }
+  const pack = join("out", "packs", slug), steps = what === "steps" ? really(root, join(root, pack, "steps.html"), pack) : undefined;
+  return steps ? { steps } : undefined;
 };
 
-const PLAIN = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cross-Origin-Resource-Policy": "same-origin", "Cache-Control": "no-cache" };
-const sendPage = (res: ServerResponse, status: number, html: string) => {
-  const tag = `"${createHash("sha256").update(html).digest("hex").slice(0, 16)}"`, nonce = randomBytes(16).toString("base64");
-  const body = html.replace("@TAG@", () => tag.replaceAll('"', "&quot;")).replace("@NONCE@", () => nonce);
+// ---- the wizard ----
+export type AppOptions = { memory?: Memory; runner?: Runner & { close?(): Promise<void> }; connected?: () => Promise<Connected>; modules?: Record<StepName, StepModule>; settings?: SettingsStep };
+type Parts = { modules: Record<StepName, StepModule>; settings: SettingsStep };
+const isStep = (s: string): s is StepName => (STEPS as readonly string[]).includes(s);
+const makes = (root: string, slug: string) => ["story", "carousel"].includes(kindIn(join(root, "topics", slug)) ?? "");
+const current = (s: State) => s.open.at(-1)!; // the first that is not approved yet
+const standing = async ({ root, memory }: Ctx, slug: string) => {
+  const state = await stateOf(memory, root, slug), { title } = state.kind === "story" ? await loadStory(root, slug) : await loadCarousel(root, slug);
+  return { title: title?.trim() || slug, state, idea: memory.post(slug)?.idea };
+};
+const MEDIA = /^(image\/(png|jpeg|webp|gif)|audio\/[\w.-]+|video\/mp4)$/; // a file that could hold a script is not handed over
+const OWN = ["public", join("out", "stories"), join("out", "carousels"), join(".cache", "photos"), join(".cache", "designs")]; // each has a folder for every post
+const nameIn = (part = "") => {
+  try {
+    const name = decodeURIComponent(part);
+    return /^[^./\\\0][^/\\\0]*$/.test(name) ? name : undefined; // one file, never a way to another folder
+  } catch {
+    return undefined;
+  }
+};
+// What spends credits or starts a video has a button with its own question, on its own page. Going on from here asks nothing.
+const ASKED_FIRST = ["voice", "render"];
+const asksFirst = ({ kind, input, result }: JobRecord) => {
+  if (kind !== "run") return false;
+  const did = (result as { did?: unknown } | null | undefined)?.did, steps = Array.isArray(input.steps) ? (input.steps as unknown[]) : [];
+  return steps.slice(Number.isInteger(did) && (did as number) > 0 ? (did as number) : 0).some((s) => Array.isArray(s) && ASKED_FIRST.includes(s[0]));
+};
+const findInWizard = async (ctx: Ctx, url: URL, { modules, settings }: Parts): Promise<Found | undefined> => {
+  const [what, a, b, c, d, ...more] = url.pathname.split("/").slice(1), { root, memory } = ctx, query = url.searchParams;
+  if (more.length) return undefined;
+  if (what === "job") {
+    const j = b === undefined && /^[1-9]\d*$/.test(a ?? "") ? memory.job(Number(a)) : undefined;
+    return j && { json: { id: j.id, state: j.state, what: j.what, said: j.said, why: j.why, until: j.until, goOn: !j.settled && !asksFirst(j) } };
+  }
+  if (what === "settings") {
+    if (a === undefined) return { html: settingsPage(await settings.page(ctx, { query })) };
+    return a === "sample" && b && c && d === undefined ? settings.sample(ctx, b, c) : undefined;
+  }
+  if (what !== "create") return undefined;
+  // Going back to the idea or the format of a post that is there: its own steps stay on top.
+  const from = query.get("post") ?? "", back = async (idea?: number) => {
+    const known = slugsIn(root).includes(from) && makes(root, from) ? memory.post(from)?.idea : undefined;
+    return known !== undefined && (idea ?? known) === known ? standing(ctx, from) : undefined;
+  };
+  if (a === undefined) return { html: wizardPage("idea", await modules.idea.page(ctx, { query }), await back()) };
+  if (a === "format" && c === undefined && /^[1-9]\d*$/.test(b ?? "")) return memory.idea(Number(b)) && { html: wizardPage("format", await modules.format.page(ctx, { idea: Number(b), query }), await back(Number(b))) };
+  if (!slugsIn(root).includes(a)) return undefined;
+  if (!makes(root, a)) return b === undefined ? { to: `/post/${a}` } : undefined;
+  if (b !== undefined && (!isStep(b) || b === "idea" || b === "format")) return undefined;
+  const state = await stateOf(memory, root, a), at = `/create/${a}/${current(state)}`;
+  if (b === undefined) return { to: at };
+  if (c !== undefined) {
+    const name = nameIn(d);
+    if (c !== "file" || !name || !state.open.includes(b)) return undefined;
+    const file = await modules[b].file?.(ctx, a, name);
+    const real = file && MEDIA.test(file.type) ? really(root, file.file, ...OWN.map((f) => join(f, a))) : undefined;
+    return real ? { file: real, type: file!.type } : undefined;
+  }
+  if (!state.open.includes(b)) return { to: at };
+  return { html: wizardPage(b, await modules[b].page(ctx, { slug: a, query }), await standing(ctx, a)) };
+};
+
+// ---- what a button asks ----
+const MOST = 1024 * 1024; // letters in one request
+class No extends Error { constructor(readonly status: number, why: string, readonly old = false) { super(why); } }
+const same = (a: string, b: string) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
+const mayAsk = (req: IncomingMessage, secret: string) => {
+  const { host = "", origin, "content-type": type = "", "x-jauntcut": given } = req.headers;
+  if (![`127.0.0.1:${req.socket.localPort}`, `localhost:${req.socket.localPort}`].includes(host) || origin !== `http://${host}`) throw new No(403, "Only this screen’s own pages can ask for that");
+  if (!/^application\/json(; ?charset=utf-8)?$/i.test(type)) throw new No(403, "This was not sent the way this screen sends it");
+  if (typeof given !== "string" || !same(given, secret)) throw new No(403, "Load this page again, then press it once more", true);
+};
+// Who is still sending when it is refused would find the line cut and never see why: so the rest is let go by, for a while.
+const PASSING = 2000; // ms
+const letBy = (req: IncomingMessage) => new Promise<void>((ok) => {
+  if (req.complete || req.destroyed) return ok();
+  const late = setTimeout(ok, PASSING), over = () => (clearTimeout(late), ok());
+  req.once("end", over).once("close", over).once("error", over).resume();
+});
+const bodyOf = async (req: IncomingMessage): Promise<Body> => {
+  const parts: Buffer[] = [];
+  let size = 0;
+  const much = () => new No(413, "That is too much text for one go");
+  if (Number(req.headers["content-length"] ?? 0) > MOST) throw much();
+  // Leaving a loop over the request itself would cut the line before the answer is out.
+  for await (const part of req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
+    if ((size += part.length) > MOST) throw much();
+    parts.push(part);
+  }
+  try {
+    const body: unknown = JSON.parse(Buffer.concat(parts).toString("utf8"));
+    if (body && typeof body === "object" && !Array.isArray(body)) return body as Body;
+  } catch { /* said below */ }
+  throw new No(400, "What was sent can’t be read");
+};
+const jobActions: Record<string, Action> = {
+  stop: async ({ runner, memory }, b) => {
+    if (!memory.job(number(b, "id"))) throw new Refused("This job isn’t there any more");
+    await runner.stop(number(b, "id"));
+    return {};
+  },
+  "go-on": async ({ runner, memory }, b) => {
+    const j = memory.job(number(b, "id"));
+    if (!j || !["paused", "stopped", "failed"].includes(j.state)) throw new Refused("There is nothing left to continue here. Load the page again");
+    if (j.settled) throw new Refused(`${j.why ?? "This was decided about already"}. Load the page again`);
+    if (asksFirst(j)) throw new Refused("Open the post and press the button there: it says what it costs");
+    return { job: runner.goOn(j.id) };
+  },
+};
+const actionFor = (path: string, { modules, settings }: Parts): { step: string; run: Action } => {
+  const [, step = "", name = "", ...more] = path.split("/").slice(1);
+  const actions = more.length ? undefined : step === "job" ? jobActions : step === "settings" ? settings.actions : isStep(step) ? modules[step].actions : undefined;
+  if (!actions || !Object.hasOwn(actions, name)) throw new No(404, "This button does nothing yet");
+  return { step, run: actions[name] };
+};
+// What is asked of a post that is there, at a step that is open.
+const checkStep = async (ctx: Ctx, step: string, slug: unknown): Promise<string> => {
+  if (!isStep(step) || step === "idea" || step === "format") return typeof slug === "string" && slugsIn(ctx.root).includes(slug) ? slug : step;
+  if (typeof slug !== "string" || !slugsIn(ctx.root).includes(slug)) throw new No(404, "This post isn’t there, or it was filed away");
+  return slug;
+};
+const answer = async (ctx: Ctx, step: string, run: Action, body: Body): Promise<Reply> => {
+  if (isStep(step) && step !== "idea" && step !== "format") {
+    const { open } = await stateOf(ctx.memory, ctx.root, body.slug as string);
+    if (!open.includes(step)) throw new No(409, "This step isn’t open yet: approve the one before it first");
+  }
+  const { go, job, say } = await run(ctx, body);
+  if (go !== undefined && !/^\/(?![/\\])/.test(go)) throw new Error(`${step} leads away from this screen`);
+  return { go, job, say };
+};
+
+const PLAIN = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cross-Origin-Resource-Policy": "same-origin", "Cache-Control": "no-cache", "Content-Security-Policy": "frame-ancestors 'none'" };
+const sendJson = (res: ServerResponse, status: number, what: object) => res.writeHead(status, { ...PLAIN, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }).end(JSON.stringify(what));
+const sendPage = (res: ServerResponse, status: number, html: string, secret: string) => {
+  // How far a job has come is followed by the page itself: a new line there is no change of the page.
+  const tag = `"${createHash("sha256").update(html.replace(/<p class="last"[^]*?<\/p>/g, "")).digest("hex").slice(0, 16)}"`, nonce = randomBytes(16).toString("base64");
+  const body = html.replace("@TAG@", () => tag.replaceAll('"', "&quot;")).replace("@SECRET@", () => secret).replace("@NONCE@", () => nonce);
   res.writeHead(status, { ...PLAIN, "Content-Type": "text/html; charset=utf-8", ETag: tag, "Content-Security-Policy": `default-src 'none'; img-src 'self' data:; media-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` });
   res.end(body);
 };
-// A file, or the part of it a player asks for.
-const sendFile = (req: IncomingMessage, res: ServerResponse, file: string, type: string) => {
-  const { size } = statSync(file), [, a, b] = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "") ?? [];
-  const part = a !== undefined && (a || b);
-  const from = part ? (a ? Number(a) : Math.max(0, size - Number(b))) : 0, to = part && a && b ? Math.min(Number(b), size - 1) : size - 1;
-  if (part && from > to) return void res.writeHead(416, { ...PLAIN, "Content-Range": `bytes */${size}` }).end();
-  res.writeHead(part ? 206 : 200, { ...PLAIN, "Content-Type": type, "Content-Length": to - from + 1, "Accept-Ranges": "bytes", ...(part ? { "Content-Range": `bytes ${from}-${to}/${size}` } : {}) });
+// All of it, or the part a player asks for.
+const sendPart = (req: IncomingMessage, res: ServerResponse, size: number, type: string, part: (from: number, to: number) => NodeJS.ReadableStream | Buffer) => {
+  const [, a, b] = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "") ?? [];
+  const some = a !== undefined && (a || b);
+  const from = some ? (a ? Number(a) : Math.max(0, size - Number(b))) : 0, to = some && a && b ? Math.min(Number(b), size - 1) : size - 1;
+  if (some && from > to) return void res.writeHead(416, { ...PLAIN, "Content-Range": `bytes */${size}` }).end();
+  res.writeHead(some ? 206 : 200, { ...PLAIN, "Content-Type": type, "Content-Length": to - from + 1, "Accept-Ranges": "bytes", ...(some ? { "Content-Range": `bytes ${from}-${to}/${size}` } : {}) });
   if (req.method === "HEAD" || !size) return void res.end();
-  createReadStream(file, { start: from, end: to }).on("error", () => res.destroy()).pipe(res);
+  const what = part(from, to);
+  if (Buffer.isBuffer(what)) res.end(what);
+  else what.on("error", () => res.destroy()).pipe(res);
 };
+const sendFile = (req: IncomingMessage, res: ServerResponse, file: string, type: string) => sendPart(req, res, statSync(file).size, type, (start, end) => createReadStream(file, { start, end }));
 
-export const appServer = (root: string, clock = () => new Date()): Server =>
-  createServer(async (req, res) => {
-    if (!MINE.test(req.headers.host ?? "")) return void res.writeHead(403, PLAIN).end("only for this Mac");
-    if (req.method !== "GET" && req.method !== "HEAD") return void res.writeHead(405, { ...PLAIN, Allow: "GET, HEAD" }).end("for looking only");
+// What was kept in files before is read in at the start. If a file can't be, the pages say which and why.
+const remembering = (root: string, now: Date) => {
+  const memory = new Memory(root);
+  try {
+    const got = moveIn(memory, root, now);
+    if (got && (got.files.length || got.left.length)) console.log(sayMoved(got));
+  } catch (e) {
+    console.error((e as Error).message);
+  }
+  return memory;
+};
+const FRESH = 30_000; // how long the assistant's state is taken as it was: asking it starts a program
+export const appServer = (root: string, clock = () => new Date(), given: AppOptions = {}): Server & { finish(): Promise<void> } => {
+  const memory = given.memory ?? remembering(root, clock()), runner = given.runner ?? makeRunner(memory, root, clock);
+  const parts: Parts = { modules: given.modules ?? MODULES, settings: given.settings ?? settings }, secret = randomBytes(32).toString("base64url");
+  let known: { at: number; state: Promise<Connected> } | undefined;
+  const assistant = (anew = false) => {
+    if (anew || !known || Date.now() - known.at > FRESH) known = { at: Date.now(), state: (given.connected ?? connected)().catch((e) => (console.error(e), "missing" as const)) };
+    return known.state;
+  };
+  const context = async (anew = false): Promise<Ctx> => ({ root, now: clock(), memory, runner, assistant: await assistant(anew) });
+  const lines = new Map<string, Promise<unknown>>(); // by post: one action after the other
+  const inLine = <T>(who: string, what: () => Promise<T>): Promise<T> => {
+    const mine = (lines.get(who) ?? Promise.resolve()).then(what, what), over = mine.catch(() => undefined).then(() => void (lines.get(who) === over && lines.delete(who)));
+    lines.set(who, over);
+    return mine;
+  };
+  const act = async (req: IncomingMessage, res: ServerResponse) => {
     try {
-      const found = URL.canParse(req.url ?? "", "http://localhost") ? await find(root, new URL(req.url!, "http://localhost"), clock()) : undefined;
-      if (!found) return sendPage(res, 404, sorryPage("Nothing here", "This post or page isn’t there, or it was filed away."));
-      if ("html" in found) return sendPage(res, 200, found.html);
+      mayAsk(req, secret);
+      const { step, run } = actionFor(new URL(req.url!, "http://localhost").pathname, parts), body = await bodyOf(req), ctx = await context(step === "settings");
+      const who = await checkStep(ctx, step, body.slug);
+      const reply = await (step === "job" ? answer(ctx, step, run, body) : inLine(who, async () => answer({ ...ctx, now: clock() }, step, run, body)));
+      if (step === "settings") known = undefined;
+      sendJson(res, 200, reply);
+    } catch (e) {
+      const status = e instanceof No ? e.status : e instanceof Refused ? 400 : 500;
+      if (status === 500) console.error(e);
+      await letBy(req);
+      if (!req.complete) res.setHeader("Connection", "close"); // too slow: the rest of it is not read
+      if (!res.headersSent) sendJson(res, status, { why: (e as Error).message || "That did not work", ...(e instanceof No && e.old ? { old: true } : {}) });
+    }
+  };
+  const server = createServer(async (req, res) => {
+    if (!MINE.test(req.headers.host ?? "")) return void res.writeHead(403, PLAIN).end("only for this Mac");
+    const looks = req.method === "GET" || req.method === "HEAD", does = /^\/do(\/|\?|$)/.test(req.url ?? "");
+    if (does && req.method === "POST") return act(req, res);
+    if (does || !looks) return void res.writeHead(405, { ...PLAIN, Allow: does ? "POST" : "GET, HEAD" }).end(does ? "for the buttons only" : "for looking only");
+    const show = (status: number, html: string) => sendPage(res, status, withNow(html, memory.jobs({ states: ["waiting", "going", "paused"] })), secret);
+    try {
+      const url = URL.canParse(req.url ?? "", "http://localhost") ? new URL(req.url!, "http://localhost") : undefined;
+      const part = url?.pathname.split("/")[1] ?? "";
+      const found = url && (["create", "settings", "job"].includes(part) ? await findInWizard(part === "job" ? { root, now: clock(), memory, runner, assistant: "missing" } : await context(part === "settings"), url, parts) : await find(root, url, clock(), memory));
+      if (!found) return show(404, sorryPage("Nothing here", "This post or page isn’t there, or it was filed away."));
+      if ("html" in found) return show(200, found.html);
+      if ("to" in found) return void res.writeHead(302, { ...PLAIN, Location: found.to }).end();
+      if ("json" in found) return void sendJson(res, 200, found.json);
+      if ("data" in found) return sendPart(req, res, found.data.length, found.type, (start, end) => found.data.subarray(start, end + 1));
       if ("file" in found) return sendFile(req, res, found.file, found.type);
-      // Made by `npm run pack`, with its pictures and its copy buttons inside it.
-      res.writeHead(200, { ...PLAIN, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'" });
+      // Made by `npm run pack`, with its pictures and its copy buttons inside it. In a sandbox it is a site of its
+      // own: its script can't read this screen's pages, or the secret in them.
+      res.writeHead(200, { ...PLAIN, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox allow-scripts" });
       res.end(readFileSync(found.steps));
     } catch (e) {
-      console.error(e);
+      if (!(e instanceof Refused)) console.error(e);
       if (res.headersSent) return void res.destroy();
-      sendPage(res, 500, sorryPage("This page can’t be shown", (e as Error).message));
+      show(e instanceof Refused ? 404 : 500, sorryPage("This page can’t be shown", (e as Error).message));
     }
   });
+  // The jobs are stopped first, so that each is listed as stopped and none goes on alone.
+  let finished: Promise<void> | undefined;
+  const finish = () => (finished ??= (async () => {
+    await given.runner?.close?.();
+    if (!given.runner) await (runner as Runner & { close(): Promise<void> }).close();
+    if (!given.memory) memory.close();
+  })().catch((e) => console.error(e)));
+  server.on("close", finish);
+  return Object.assign(server, { finish });
+};
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [given, ...more] = process.argv.slice(2), port = given === undefined ? PORT : Number(given);
@@ -87,13 +308,22 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     process.exit(1);
   }
   const at = `http://127.0.0.1:${port}`; // not localhost, which can be another program with the same number
-  appServer(".")
+  const server = appServer(".");
+  let leaving = false;
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => {
+    if (leaving) process.exit(1); // pressed twice: without waiting
+    leaving = true;
+    server.close();
+    server.closeAllConnections();
+    void server.finish().then(() => process.exit(0));
+  });
+  server
     .on("error", (e: NodeJS.ErrnoException) => {
       console.error(e.code === "EADDRINUSE" ? `${port} is taken, perhaps by this screen in another window: open ${at}, or npm run app ${port + 1}` : e.message);
       process.exit(1);
     })
     .listen(port, "127.0.0.1", () => {
-      console.log(`${at}\nFor looking only. Ctrl+C stops it.`);
+      console.log(`${at}\nCtrl+C stops it.`);
       if (process.stdout.isTTY) spawn("open", [at], { stdio: "ignore" }).on("error", () => undefined);
     });
 }

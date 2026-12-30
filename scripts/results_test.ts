@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
 import { checkShortlist, type Idea } from "./idea-rules";
+import { Memory } from "./memory";
 import { count, learn, type Reading, standings } from "./result-rules";
 import { tell } from "./results";
 
@@ -91,9 +92,9 @@ const folder = (files: Record<string, string>) => {
     const p = spawnSync(resolve("node_modules/.bin/tsx"), [resolve("scripts/results.ts"), ...args], { cwd: root, encoding: "utf8" });
     return { exit: p.status, said: p.stdout + p.stderr };
   };
-  return { run, kept: () => (existsSync(join(root, "results.json")) ? JSON.parse(readFileSync(join(root, "results.json"), "utf8")) : []) };
+  return { run, kept: () => { const m = new Memory(root); try { return m.results(); } finally { m.close(); } } };
 };
-const IDEAS = { "ideas/2026-09-01/shortlist.json": JSON.stringify([{ title: "The wave", topic: "tide" }, { title: "Fares", kind: "tip", topic: "fares" }]) };
+const IDEAS = { "ideas/2026-09-01/shortlist.json": JSON.stringify([{ title: "The wave", topic: "tide" }, { title: "Fares", kind: "tip", topic: "fares" }].map((i) => ({ ...i, hook: "h", questions: [], now: { why: "w" }, sources: [], scores: {} }))) };
 
 test("a result is kept with its kind from the idea, its format from its files, and the day it was read", () => {
   const f = folder({ "topics/tide/story.ts": "", "posted/fares/topic/carousel.ts": "", ...IDEAS });
@@ -112,11 +113,11 @@ test("a second reading is added, one of the same day takes its place and says so
   assert.match(note(160, "2026-10-12").said, /instead of 150 views/);
   assert.deepEqual(f.kept().map((k: Reading) => k.views), [100, 160]);
 });
-test("the day a post went out is taken from what the tool sent", () => {
-  const f = folder({ "topics/tide/story.ts": "", ...IDEAS, "posts/tide.json": JSON.stringify({ insta: { at: "2026-10-01T18:30:00+05:30", done: true }, tube: { at: "2026-10-03T18:30:00+05:30", done: true, cancelled: true } }) });
-  assert.equal(f.run("tide", "insta", "views=5", "read=2026-10-10").exit, 0);
-  assert.equal(f.kept()[0].posted, "2026-10-01");
-  assert.match(f.run("tide", "tube", "views=5", "read=2026-10-10").said, /posted=/);
+test("the day a post went out has to be given the first time", () => {
+  const f = folder({ "topics/tide/story.ts": "", ...IDEAS, "posts/tide.json": JSON.stringify({ insta: { at: "2026-10-01T18:30:00+05:30", done: true } }) }); // from when posts were sent from here
+  const r = f.run("tide", "insta", "views=5", "read=2026-10-10");
+  assert.equal(r.exit, 1, r.said);
+  assert.match(r.said, /posted=/);
 });
 test("what is missing or can't be right is refused, and nothing is kept", () => {
   const f = folder({ "topics/tide/story.ts": "", "topics/both/story.ts": "", "topics/both/carousel.ts": "", "topics/loose/reel.ts": "", ...IDEAS });

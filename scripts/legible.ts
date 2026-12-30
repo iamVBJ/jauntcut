@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import type { DrawnText } from "../src/carousel/words";
 import { FPS } from "../src/lib";
-import { lostPart, readable, type RGB } from "./photo-rules";
+import { contrast, lostPart, readable, type RGB } from "./photo-rules";
 
 type Box = DrawnText["boxes"][number];
 type Picture = { pixels: Buffer; width: number; height: number };
@@ -61,7 +61,119 @@ export const hardIn = (texts: Timed[], parts: Parts): Hard[] =>
       return letters.some((l) => covered(parts, l, colour, size)) ? [{ key, said, why: "is covered, at least in part, by something drawn over it" }] : [];
     }),
   );
-export const hardToRead = (texts: DrawnText[], parts: Parts): string[] => hardIn(texts, parts).map((h) => `${h.said} ${h.why}`);
+// Words that can't be read as it is are told once: a panel of nearly their colour is no line through them.
+const crossedOnly = (texts: Timed[], parts: Parts, hard: Hard[]) => crossedIn(texts, parts).filter((c) => !hard.some((h) => h.key === c.key && h.said === c.said));
+export const allHardIn = (texts: Timed[], parts: Parts): Hard[] => {
+  const hard = hardIn(texts, parts);
+  return [...hard, ...crossedOnly(texts, parts, hard).filter((c) => c.sure)];
+};
+export const hardToRead = (texts: DrawnText[], parts: Parts): string[] => allHardIn(texts, parts).map((h) => `${h.said} ${h.why}`);
+
+// ---- a line through the letters ----
+// A thin line in the colour of the words takes up little of what is behind them, so hardIn lets it through: on the slide
+// this was made for, 5 px through the last of four rows was 5% of it, and of the place of a letter less than half. So it is looked
+// for by its shape: what hangs together in the ground, has nearly the ink's colour, and runs on through the letters.
+// Between the feet of the letters and their tops only, so that an underline is not meant. One that CSS draws, under or
+// through the words, is part of the letters and never in the ground at all.
+// `sure`: it is as heavy as the strokes of the letters, and runs on past the words. Anything else may well be meant, such as
+// a fine rail behind a large title or a stroke that crosses out just these words. That can't be told apart, so it is a note.
+export type Crossed = Hard & { sure: boolean };
+const NEAR_INK = 2, HEAVY = 0.35, HIGH = 0.72; // to 1, less is not told apart. A share of a stroke. Of the size: feet to tops
+export const crossedIn = (texts: Timed[], { ground, letters }: Pick<Parts, "ground" | "letters">): Crossed[] =>
+  texts.filter((t) => !t.hidden && !t.loose).flatMap((t) =>
+    (t.inks ?? []).filter((ink) => !ink.gone && !ink.changing && ink.colour[3]).flatMap(({ colour: [r, g, b, solid], size, boxes, key = "" }) => {
+      const found = boxes.flatMap((box) => throughRow([r, g, b], solid, size, box, ground, letters)).sort((a, z) => Number(z.sure) - Number(a.sure) || z.thick - a.thick)[0];
+      return found ? [{ key, said: `"${t.text.trim()}"`, sure: found.sure, why: `has a line in nearly its own colour running through its letters, about ${Math.max(1, Math.round(found.thick))} px thick` }] : [];
+    }),
+  );
+const throughRow = (ink: RGB, solid: number, size: number, box: Box, ground: Picture, letters: Picture) => {
+  const [left, top, right, bottom] = [Math.max(0, Math.round(box.left)), Math.max(0, Math.round(box.top)), Math.min(ground.width, Math.round(box.right)), Math.min(ground.height, Math.round(box.bottom))], wide = right - left;
+  const isLetter = (x: number, y: number) => letters.pixels[y * letters.width + x] >= 255 * solid * 0.6, isNear = (x: number, y: number) => contrast(at(ground, x, y), ink) < NEAR_INK;
+  if (wide < 1 || bottom - top < 3) return [];
+  // The feet of the letters: where, going down from the middle, most of them end. The boxes of two rows overlap, so they don't say it.
+  const count = Array.from({ length: bottom - top }, (_, i) => {
+    let n = 0;
+    for (let x = left; x < right; x++) if (isLetter(x, top + i)) n++;
+    return n;
+  });
+  let feet = count.length >> 1, drop = 0;
+  for (let i = count.length >> 1; i < count.length - 2; i++) if (count[i] - count[i + 2] > drop) [drop, feet] = [count[i] - count[i + 2], i + 1];
+  const head = Math.max(0, Math.round(feet - HIGH * size)), high = feet - head, from = top + head, strokes: number[] = [];
+  if (!drop || high < 3) return [];
+  for (let y = from; y < from + high; y++) for (let x = left, n = 0; x <= right; x++) {
+    if (x < right && isLetter(x, y)) n++;
+    else if (n) (strokes.push(n), (n = 0));
+  }
+  const stroke = strokes.sort((a, z) => a - z)[strokes.length >> 1], near = new Uint8Array(wide * high), out: { sure: boolean; thick: number }[] = [];
+  for (let y = 0; y < high; y++) for (let x = 0; x < wide; x++) if (isNear(left + x, from + y)) near[y * wide + x] = 1;
+  for (let s = 0; s < near.length; s++) {
+    if (!near[s]) continue;
+    const todo = [s], first: number[] = [], last: number[] = []; // first, last: the rows where it touches the two ends of the words
+    let [x0, x1, y0, y1, all, on] = [wide, 0, high, 0, 0, 0];
+    near[s] = 0;
+    while (todo.length) {
+      const c = todo.pop()!, x = c % wide, y = (c - x) / wide;
+      all++;
+      if (isLetter(left + x, from + y)) on++;
+      [x0, x1, y0, y1] = [Math.min(x0, x), Math.max(x1, x), Math.min(y0, y), Math.max(y1, y)];
+      if (x < 3) first.push(y);
+      if (x >= wide - 3) last.push(y);
+      for (const [u, v] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) if (u >= 0 && v >= 0 && u < wide && v < high && near[v * wide + u]) (near[v * wide + u] = 0), todo.push(v * wide + u);
+    }
+    const long = x1 - x0 + 1, tall = y1 - y0 + 1, across = long >= Math.min(1.5 * size, Math.max(0.9 * wide, 0.5 * size)), down = !across && tall >= 0.95 * high;
+    if (!(across || down) || !on || y0 >= 0.88 * high || y1 <= 0.08 * high) continue;
+    const thick = all / Math.max(long, tall), past = Math.round(size / 2);
+    const goesOn = (rows: number[], x: number) => x >= 0 && x < ground.width && rows.some((y) => isNear(x, from + y));
+    // Down through a word nothing is crossed out, and a line that ends inside the words doesn't cross out all of them.
+    const isMeant = across && long >= 0.95 * wide && !goesOn(first, left - past) && !goesOn(last, right + past);
+    out.push({ thick, sure: thick >= HEAVY * stroke && !isMeant });
+  }
+  return out;
+};
+// Told to whoever designs and to whoever looks, and nothing fails by it.
+export const crossedNotes = (texts: DrawnText[], parts: Parts): string[] =>
+  crossedOnly(texts, parts, hardIn(texts, parts)).filter((c) => !c.sure).map((c) => `${c.said} ${c.why}. If it is meant, such as to cross the words out or as a fine line behind a title, leave it`);
+
+// ---- words that lie across something drawn ----
+// How far the picture behind one piece of text changes from one part of it to another, in steps of 255: the mean
+// colour of each square as high as a line, against the middle one of them all. An even pattern has one mean colour
+// everywhere, so rings and stripes stay low, and a figure or an edge that only some of the words lie on does not.
+// It is no check. A halo stays in the ground, so what is within EDGE px of a letter is left out, and what shows
+// between the letters counts. Something no larger than a letter or two can hide there, and is missed.
+const EDGE = 14, CELL = 2;
+export const acrossIn = (texts: Pick<DrawnText, "boxes" | "hidden" | "loose">[], { ground, letters }: Pick<Parts, "ground" | "letters">): number | undefined => {
+  const wide = Math.floor(ground.width / CELL), high = Math.floor(ground.height / CELL), reach = EDGE / CELL;
+  // The letters, made wider by EDGE on every side: first along the rows, then down.
+  const near = new Uint8Array(wide * high), row = new Uint8Array(wide * high);
+  for (let y = 0; y < high; y++) for (let x = 0; x < wide; x++) if (letters.pixels[y * CELL * letters.width + x * CELL] > 25) row.fill(1, y * wide + Math.max(0, x - reach), y * wide + Math.min(wide, x + reach + 1));
+  for (let y = 0; y < high; y++) for (let up = Math.max(0, y - reach); up < Math.min(high, y + reach + 1); up++) for (let x = 0; x < wide; x++) if (row[up * wide + x]) near[y * wide + x] = 1;
+  let far: number | undefined;
+  for (const t of texts) {
+    if (t.hidden || t.loose) continue;
+    let all = 0;
+    const means: RGB[] = [];
+    for (const b of t.boxes) {
+      const [left, top, right, bottom] = [b.left, b.top, b.right, b.bottom].map((n) => Math.round(n / CELL)), side = bottom - top, half = Math.max(1, side >> 1);
+      for (let x = left; x < Math.max(left + 1, right - half); x += half) {
+        const sum = [0, 0, 0];
+        let seen = 0, size = 0;
+        for (let v = Math.max(0, top); v < Math.min(high, bottom); v++) for (let u = Math.max(0, x); u < Math.min(wide, x + side, right); u++) {
+          size++;
+          if (near[v * wide + u]) continue;
+          seen++;
+          at(ground, u * CELL, v * CELL).forEach((c, i) => (sum[i] += c));
+        }
+        all++;
+        if (seen && seen >= size * 0.05) means.push(sum.map((c) => c / seen) as RGB);
+      }
+    }
+    if (!all) continue;
+    if (means.length * 2 < all) return undefined; // too little is seen between its letters to say anything
+    const middle = [0, 1, 2].map((i) => means.map((m) => m[i]).sort((a, b) => a - b)[means.length >> 1]);
+    far = Math.max(far ?? 0, ...means.map((m) => Math.max(...m.map((c, i) => Math.abs(c - middle[i])))));
+  }
+  return far === undefined ? undefined : Math.round(far);
+};
 
 // What is on the picture and was not measured, and why.
 export const notMeasured = (texts: DrawnText[]): string[] =>

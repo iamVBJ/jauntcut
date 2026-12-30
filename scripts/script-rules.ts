@@ -1,17 +1,32 @@
 // What a story's script needs before its voice is recorded: it answers what a viewer will ask,
 // stands on sources, and is long enough to explain. Whether an answer is a good one is for a
 // person to judge; see script.ts, which prints each question beside its answer.
-import { spans } from "../src/carousel/words";
-import type { Question, Story } from "../src/story/schema";
+import { day, spans } from "../src/carousel/words";
+import type { Question, Source, Story } from "../src/story/schema";
 import { languageProblems, SPEED } from "../src/language";
 import { spokenText, wordCount } from "../src/story/timing";
+import { ageProblem, dayHere, freshUntilOf, lastingProblem } from "./fresh-rules";
 import { HOOK_WORDS } from "./idea-rules";
 import { amountsIn, numbersIn } from "./number-rules";
 
 export const QUESTIONS = 5;
 export const SECONDS = [75, 120];
 
-export const checkScript = (story: Story) => {
+// Which sources were read too long ago, by the rule a carousel has. Scripts written before the day was noted
+// have none: those are not wrong and not passed either, so they are listed. One without a page has no day.
+export const readingOf = (story: Story, today: string): { problems: string[]; undated: Source[]; freshUntil?: string } => {
+  const now = day(today), problems: string[] = [];
+  if (now === undefined) throw new Error(`${today} is not a day`);
+  const sources = story.sources ?? []; // a file written by hand may leave them out
+  for (const s of sources) {
+    const all = [s.checked === undefined ? undefined : ageProblem(s, now), ...(s.lasting ? [...(s.backs ?? []), ...(s.shows ?? [])].map(lastingProblem) : [])];
+    problems.push(...all.filter((p) => p !== undefined));
+  }
+  return { problems, undated: sources.filter((s) => s.checked === undefined && /^https?:/.test(s.url)), freshUntil: freshUntilOf(sources) };
+};
+export const undatedSays = (n: number) => `${n} ${n === 1 ? "source has" : "sources have"} no day on which ${n === 1 ? "it was" : "they were"} read, so nobody checked whether ${n === 1 ? "it still holds" : "they still hold"}`;
+
+export const checkScript = (story: Story, today = dayHere()) => {
   const captions = story.lines.map((l) => l.caption);
   const problems = languageProblems([...captions, ...story.lines.flatMap((l) => l.say ?? [])], story.language);
   const counts = (s: string) => amountsIn(s, story.language).length > 0;
@@ -57,7 +72,8 @@ export const checkScript = (story: Story) => {
   for (const i of without) if (counts(captions[i])) problems.push(`line ${i + 1} gives a number without a source: "${captions[i]}"`);
   const unsourced = without.filter((i) => !counts(captions[i])).map((i) => i + 1);
 
-  return { problems, words, seconds, answered, open, unsourced };
+  const { problems: old, undated } = readingOf(story, today);
+  return { problems: [...problems, ...old], words, seconds, answered, open, unsourced, undated };
 };
 
 // ---- numbers that are drawn and not said ----

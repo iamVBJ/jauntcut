@@ -29,8 +29,9 @@ MODEL_FILES=(
   "Data/com.apple.CoreML/model.mlmodel 44ac97a3efcfd52113183fb2862ff59cd0368e9ec2e30a90a54980dd11407042"
   "Data/com.apple.CoreML/weights/weight.bin fa60d9b6a155734f59029ebb882fd54e549bfaee3539c1a9cbd2cbbab64a0fed"
 )
-# The voice, photos, post and accounts commands do not start on an older one.
-NODE_MIN=22.9
+# What Jauntcut remembers is in a database that comes with Node. An older one, or a 23, does not have all it uses.
+NODE_MIN=22.16
+NODE_SAY="$NODE_MIN or newer, but not 23"
 
 if [ -t 1 ]; then B=$'\033[1m'; G=$'\033[32m'; Y=$'\033[33m'; R=$'\033[31m'; D=$'\033[2m'; N=$'\033[0m'
 else B=""; G=""; Y=""; R=""; D=""; N=""; fi
@@ -39,10 +40,11 @@ ok()   { printf '  %s✓%s %s\n' "$G" "$N" "$1"; }
 miss() { printf '  %s•%s %s\n' "$Y" "$N" "$1"; }
 fail() { printf '\n%sError:%s %s\n' "$R" "$N" "$1" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
-node_ok() { # is `node` there, and NODE_MIN or newer?
+node_ok() { # is `node` there, NODE_MIN or newer, and not 23?
   local v major minor
   v=$(node -v 2>/dev/null) || return 1
   v=${v#v}; major=${v%%.*}; minor=${v#*.}; minor=${minor%%.*}
+  [ "$major" != 23 ] || return 1
   [ "$major" -gt "${NODE_MIN%.*}" ] 2>/dev/null || { [ "$major" = "${NODE_MIN%.*}" ] && [ "$minor" -ge "${NODE_MIN#*.}" ] 2>/dev/null; }
 }
 
@@ -97,8 +99,8 @@ main() {
   local node_fine=0
   if node_ok; then node_fine=1; ok "Node $(node -v)"
   elif have node && ! node -v >/dev/null 2>&1; then missing=1; miss "Node does not start ($(command -v node))"
-  elif have node; then missing=1; miss "Node $(node -v) is too old: Jauntcut needs $NODE_MIN or newer"
-  else missing=1; miss "Node $NODE_MIN or newer not found"; fi
+  elif have node; then missing=1; miss "Node $(node -v) does not fit: Jauntcut needs $NODE_SAY"
+  else missing=1; miss "Node not found: Jauntcut needs $NODE_SAY"; fi
   local ff_ok=0
   if have ffmpeg && have ffprobe; then ff_ok=1; ok "ffmpeg $(ffmpeg -version | head -1 | awk '{print $3}')"
   else missing=1; miss "ffmpeg not found"; fi
@@ -106,7 +108,7 @@ main() {
     # A version manager's Node goes before Homebrew's, so installing that one would change nothing.
     if [ $node_fine = 0 ]; then case "$(command -v node)" in
       */.nvm/*) fail "Your Node comes from nvm. Run these, then this installer again: nvm install --lts && nvm alias default 'lts/*'";;
-      */.volta/*|*/.asdf/*|*/.nodenv/*|*/mise/*|*/.fnm/*|*fnm_multishells*) fail "Your Node comes from a version manager ($(command -v node)). Install $NODE_MIN or newer with it and make that the default, then run this installer again.";;
+      */.volta/*|*/.asdf/*|*/.nodenv/*|*/mise/*|*/.fnm/*|*fnm_multishells*) fail "Your Node comes from a version manager ($(command -v node)). Install $NODE_SAY, with it and make that the default, then run this installer again.";;
     esac; fi
     if [ $brew_ok = 0 ]; then
       fail "Node and ffmpeg are installed with Homebrew. Install Homebrew first (see https://brew.sh), then run this installer again."
@@ -115,7 +117,7 @@ main() {
     ask "Install ${pkgs[*]} with Homebrew?" || fail "Jauntcut needs ${pkgs[*]}. Install with: brew install ${pkgs[*]}"
     brew install "${pkgs[@]}"
     hash -r
-    node_ok || fail "Homebrew is done, but \`node\` is still $(node -v 2>/dev/null || echo "not working") ($(command -v node || echo "nowhere on the PATH")), and Jauntcut needs $NODE_MIN or newer. If that is Homebrew's: brew reinstall node. If another Node comes first, remove it or update it. Then run this installer again."
+    node_ok || fail "Homebrew is done, but \`node\` is still $(node -v 2>/dev/null || echo "not working") ($(command -v node || echo "nowhere on the PATH")), and Jauntcut needs $NODE_SAY. If that is Homebrew's: brew reinstall node. If another Node comes first, remove it or update it. Then run this installer again."
     ok "installed ${pkgs[*]}"
   fi
 

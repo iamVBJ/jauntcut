@@ -323,7 +323,7 @@ def post_rest(master, ig, cl):
     sheet.save(f"out/qa/{slug}-cuts.jpg", quality=85)
     out("ok", f"cut sheet out/qa/{slug}-cuts.jpg ({len(cuts)} cuts): review continuity by eye")
 
-# The fingerprint of the upload copy that passed; `npm run post` asks for it (post-files.ts).
+# The fingerprint of the upload copy that passed; `npm run pack` asks for it (post-files.ts).
 passed = f"out/instagram/{slug}-checked.txt"
 if mode in ("--post", "--both") and os.path.exists(passed):
     os.remove(passed)

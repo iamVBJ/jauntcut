@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Carousel, Slide, Stop } from "../src/carousel/schema";
-import { checkedLine, type Drawn, type DrawnText } from "../src/carousel/words";
+import { goesStale, checkedLine, type Drawn, type DrawnText } from "../src/carousel/words";
 import { checkCarousel, slideProblems } from "./carousel-rules";
 import { jpegProblems } from "./jpeg";
 
@@ -99,6 +99,10 @@ test("a price or visa rule cannot be passed off as our own, or as lasting", () =
 test("a fact checked over 30 days ago is stale, one checked 30 days ago is not", () => {
   assert.deepEqual(problems((c) => (c.facts[0].checked = "2026-11-25")), []);
   only(problems((c) => (c.facts[0].checked = "2026-11-24")), /31 days ago/);
+});
+test("an amount is a price in any currency it knows, with a space before the number or without", () => {
+  for (const said of ["RM 105", "RM105", "Rs500", "500 INR", "50 ringgit"]) assert.equal(goesStale(said), true, said);
+  for (const said of ["a farm of 40 rooms", "warm, 30 degrees", "Room 12", "24 hours 5 minutes"]) assert.equal(goesStale(said), false, said);
 });
 test("a lasting fact does not go stale", () => {
   assert.deepEqual(problems((c) => { c.slides[1].words.sub = "built in 1663"; c.facts.push({ backs: ["built in 1663"], url: "https://b.example", checked: "2020-01-01", lasting: true }); }), []);

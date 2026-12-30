@@ -1,11 +1,16 @@
 // How the screen looks. Everything from a file goes through safe(), and no page has a form: the buttons
-// copy words, or change what is shown.
+// copy words, change what is shown, or send what the wizard's pages ask, which app-client.ts does.
 import type { Idea } from "./idea-rules";
+import { CLIENT, WIZARD_CSS } from "./app-client";
 import type { Card, Detail, IdeaList, Picture } from "./app-data";
 import { inLanguage } from "./idea-languages";
 import { type IdeaKind, KINDS, nameOfKind } from "./kinds";
 import { safe } from "./post-page";
 import { type Learned, postCount, type standings } from "./result-rules";
+import { undatedSays } from "./script-rules";
+import type { State } from "./wizard/state";
+import { type JobRecord, STEPS, type StepName } from "./wizard/types";
+import { jobBox } from "./wizard/ui";
 
 const KIND = { story: "Narrated video", carousel: "Carousel", reel: "Reel from your clips" } as const;
 const COUNT = "No One Two Three Four Five Six Seven Eight Nine Ten".split(" ");
@@ -24,7 +29,7 @@ const CSS = `
 body{background:var(--table);color:var(--ink);font:500 16px/1.45 "Avenir Next",system-ui,sans-serif;font-variant-numeric:lining-nums;overflow-wrap:anywhere}
 header{display:flex;align-items:center;gap:52px;min-height:68px;padding:0 48px;background:var(--lit)}
 header b{font-size:20px;font-weight:700;letter-spacing:-.01em}
-nav{display:flex;gap:28px}nav a{color:var(--soft);line-height:68px;text-decoration:none}nav a:hover{color:var(--ink)}nav [aria-current]{color:var(--ink);font-weight:600;box-shadow:inset 0 -3px var(--ink)}
+header nav{display:flex;gap:28px}header nav a{color:var(--soft);line-height:68px;text-decoration:none}header nav a:hover{color:var(--ink)}header nav [aria-current]{color:var(--ink);font-weight:600;box-shadow:inset 0 -3px var(--ink)}
 main{max-width:1440px;margin:0 auto;padding:32px 48px 64px}
 h1{font-size:34px;line-height:1.15;font-weight:700;letter-spacing:-.02em;text-wrap:balance}h2{font-size:19px;line-height:1.3;font-weight:700}h3{font-size:15px;font-weight:700;margin-bottom:6px}
 section+section{margin-top:44px}section>h1+*{margin-top:20px}.s{font-size:24px}
@@ -58,10 +63,10 @@ summary{cursor:pointer}.tabs{display:flex;flex-wrap:wrap;gap:8px 26px;margin:18p
 table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:12px 24px 12px 0;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:14px;color:var(--soft);font-weight:600}
 code{font:500 14px ui-monospace,monospace}
 @media(max-width:1080px){.home,.post,.hand{grid-template-columns:minmax(0,1fr)}.big{order:-1}}
-@media(max-width:640px){header{padding:0 20px;gap:24px}nav{gap:18px}main{padding:24px 20px 48px}h1{font-size:28px}.in{grid-template-columns:1fr}.ready{grid-template-columns:1fr 1fr;gap:24px 16px}.idea,.idea[open]{padding-inline:12px}}
+@media(max-width:640px){header{padding:0 20px;gap:0 24px}header nav{gap:18px}main{padding:24px 20px 48px}h1{font-size:28px}.in{grid-template-columns:1fr}.ready{grid-template-columns:1fr 1fr;gap:24px 16px}.idea,.idea[open]{padding-inline:12px}}
 `;
 
-// Copies words, shows another picture, and loads the page again when a file changed while it was away.
+// Copies words and shows another picture.
 const SCRIPT = `
 for (const b of document.querySelectorAll("[data-copy]")) b.onclick = async () => {
   const was = b.textContent;
@@ -78,16 +83,39 @@ for (const s of document.querySelectorAll(".swipe")) {
   const go = (by) => track.scrollTo({ left: (at() + by) * track.clientWidth, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   back.onclick = () => go(-1); on.onclick = () => go(1); track.onscroll = mark; mark();
 }
-addEventListener("focus", async () => {
-  const r = await fetch(location.href, { method: "HEAD" }).catch(() => undefined);
-  if (r?.ok && r.headers.get("etag") !== document.documentElement.dataset.tag) location.reload();
-});
 `;
 
-export const page = (title: string, on: "Posts" | "Ideas" | "Results" | "", body: string) => `<!doctype html><html lang="en" data-tag="@TAG@"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safe(title)} – Jauntcut</title><link rel="icon" href="data:,"><style>${CSS}</style></head><body>
-<header><b>Jauntcut</b><nav>${([["Posts", "/"], ["Ideas", "/ideas"], ["Results", "/results"]] as const).map(([name, to]) => `<a href="${to}"${name === on ? ' aria-current="page"' : ""}>${name}</a>`).join("")}</nav></header>
-<main>${body}</main><script nonce="@NONCE@">${SCRIPT}</script></body></html>
+type Tab = "Posts" | "Ideas" | "Results" | "Settings" | "";
+const TABS = [["Posts", "/"], ["Ideas", "/ideas"], ["Results", "/results"], ["Settings", "/settings"]] as const;
+// What the server puts in stands before anything from a file, so that a title can't take its place.
+export const page = (title: string, on: Tab, body: string, slug?: string) => `<!doctype html><html lang="en" data-tag="@TAG@"><head><meta charset="utf-8"><meta name="jauntcut" content="@SECRET@"><script type="module" nonce="@NONCE@">{${SCRIPT}}{${CLIENT}}</script><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safe(title)} – Jauntcut</title><link rel="icon" href="data:,"><style>${CSS}${WIZARD_CSS}</style></head><body${slug ? ` data-slug="${safe(slug)}"` : ""}>
+<header><b>Jauntcut</b><nav aria-label="Pages">${TABS.map(([name, to]) => `<a href="${to}"${name === on ? ' aria-current="page"' : ""}>${name}</a>`).join("")}</nav></header>
+<main>${body}</main></body></html>
 `;
+
+// What is being done now, on every page. A job that stands on the page itself is left out.
+export const withNow = (html: string, jobs: JobRecord[]) => {
+  const away = jobs.filter((j) => !html.includes(`data-job="${j.id}"`));
+  return away.length ? html.replace("</header>", () => `</header><aside class="now" aria-label="Being done now">${away.map((j) => `<div>${jobBox(j)}${j.slug ? `<a href="/create/${safe(j.slug)}">See the post</a>` : ""}</div>`).join("")}</aside>`) : html;
+};
+
+// ---- the wizard ----
+const STEP: Record<StepName, string> = { idea: "Idea", format: "Format", words: "Words", look: "Look", voice: "Voice", finish: "Finish" };
+type Post = { title: string; state: State; idea?: number }; // idea: the one it was started from, if that is known
+const wayTo = (at: StepName, post?: Post) => {
+  const names = STEPS.filter((s) => !post || s === "idea" || s === "format" || post.state.steps.includes(s)), here = names.indexOf(at);
+  const one = (s: StepName, i: number) => {
+    const past = post ? s === "idea" || s === "format" || post.state.open.slice(0, -1).includes(s) : i < here;
+    const first = post?.idea === undefined ? undefined : s === "idea" ? `/create?post=${post.state.slug}` : s === "format" ? `/create/format/${post.idea}?post=${post.state.slug}` : undefined;
+    const to = post ? first ?? (post.state.open.includes(s) ? `/create/${post.state.slug}/${s}` : undefined) : s === "idea" ? "/create" : undefined;
+    const said = s === at ? "" : past ? ", done" : post?.state.open.includes(s) ? "" : ", not open yet";
+    return `<li class="${past ? "done" : ""}"${s === at ? ' aria-current="step"' : ""}>${to && s !== at ? `<a href="${to}">${STEP[s]}</a>` : `<span>${STEP[s]}</span>`}<span class="hid">${said}</span></li>`;
+  };
+  return `<nav aria-label="Steps"><ol class="way">${names.map(one).join("")}</ol></nav>`;
+};
+export const wizardPage = (at: StepName, { title, body }: { title: string; body: string }, post?: Post) =>
+  page(post ? `${STEP[at]}: ${post.title}` : title, "Posts", `<div class="step-top"><p class="of soft">${post ? `<a href="/post/${post.state.slug}">${title === post.title ? "See where it stands" : safe(post.title)}</a>` : "A new post"}</p>${wayTo(at, post)}</div><div class="step">${/<h1[\s>]/.test(body) ? "" : `<h1>${safe(title)}</h1>`}${body}</div>`, post?.state.slug);
+export const settingsPage = ({ title, body }: { title: string; body: string }) => page(title, "Settings", `<h1>${safe(title)}</h1><div style="height:28px"></div>${body}`);
 
 // With the time it was made: a browser then asks again for one that was made again, and the page counts as changed.
 const pictureAt = (c: Card, p: Picture) => `/picture/${c.slug}/${p.n}?${Math.round(p.made)}`;
@@ -106,7 +134,7 @@ export const postsPage = (all: Card[], given: IdeaList | { why: string } | undef
   const small = (c: Card) => `<a class="m card" href="/post/${c.slug}">${face(c)}<div>${what(c)}<p class="st${c.phase === "unread" ? " fix" : ""}">${safe(plainly(c.stage))}</p></div></a>`;
   const row = (title: string, cards: Card[]) => (cards.length ? `<section><h1 class="s">${title}</h1><div class="making">${cards.map(small).join("")}</div></section>` : "");
   const dates = why !== undefined ? `<aside class="dates"><h2>Dates coming up</h2><p class="fix">${safe(why)}</p></aside>` : soon.length ? `<aside class="dates"><h2>Dates coming up</h2><ul>${soon.slice(0, 5).map((i) => `<li><b>${date(i.now.date!, { day: "numeric", month: "short" })}</b><span>${safe(i.title)}</span></li>`).join("")}</ul><p><a href="/ideas">See all ${ideas!.ideas.length} ideas</a></p></aside>` : "";
-  const first = `<section><h1>${all.length ? `${many(ready.length, "post is", "posts are")} ready to go out` : "No posts yet"}</h1>${ready.length ? `<div class="ready">${ready.map((c) => `<a class="card" href="/post/${c.slug}">${face(c, true)}${what(c)}</a>`).join("")}</div>` : `<p class="soft">${all.length ? "What is being made is below." : 'Pick something from <a href="/ideas">your ideas</a>, and ask your assistant to start it.'}</p>`}</section>`;
+  const first = `<section><div class="top"><h1>${all.length ? `${many(ready.length, "post is", "posts are")} ready to go out` : "No posts yet"}</h1><a class="b" href="/create">Create post</a></div>${ready.length ? `<div class="ready">${ready.map((c) => `<a class="card" href="/post/${c.slug}">${face(c, true)}${what(c)}</a>`).join("")}</div>` : `<p class="soft">${all.length ? "What is being made is below." : "Create post takes you from an idea to a folder ready to post."}</p>`}</section>`;
   return page("Posts", "Posts", `${dates ? `<div class="home">${first}${dates}</div>` : first}${dates ? '<div style="height:44px"></div>' : ""}
 ${row(`${COUNT[unread.length] ?? unread.length} can’t be read`, unread)}${row(many(making.length, "is being made", "are being made"), making)}${row(many(out.length, "is out or on its way", "are out or on their way"), out)}
 ${filed.length ? `<section><h1 class="s">Filed away</h1><p class="soft">${filed.map(safe).join(", ")}</p></section>` : ""}`);
@@ -120,6 +148,8 @@ export const requestFor = ({ card, fixes }: Detail) => [
   "Ask me before you record a voice, render a video or post anything.",
 ].join("\n");
 
+// The wizard makes narrated videos and carousels. A reel is made from your own clips, with the commands.
+const wizard = (c: Card, quiet = false) => (c.kind === "story" || c.kind === "carousel" ? `<p><a class="b${quiet ? " q" : ""}" href="/create/${c.slug}">Open in the wizard</a></p>` : "");
 const stepList = (d: Detail) => `<ol class="steps">${d.steps.map((s) => `<li class="${s.state === "fix" ? "fix-it" : s.state}"><b>${s.name}</b><span>${safe(s.says)}</span></li>`).join("")}</ol>`;
 
 const handPage = (d: Detail) => {
@@ -136,8 +166,8 @@ const handPage = (d: Detail) => {
   const film = n
     ? `<div class="swipe"><div class="track" tabindex="0" aria-label="The slides, in order">${c.pictures.map((p) => `<img src="${pictureAt(c, p)}" alt="${safe(h.alts[p.n - 1] ?? `Picture ${p.n}`)}">`).join("")}</div><button type="button" class="go back" aria-label="The one before">‹</button><button type="button" class="go on" aria-label="The next one">›</button><div class="dots">${c.pictures.map(() => "<i></i>").join("")}</div></div>`
     : "";
-  return page(c.title, "Posts", `<div class="hand"><div><p class="soft">${sort(c)}${h.freshUntil ? `. Its facts count as fresh until ${date(h.freshUntil)}` : ""}</p><h1>${safe(c.title)}</h1>${d.video && !slides ? `<div class="big" style="margin-top:22px"><video src="${videoAt(c)}" controls playsinline preload="metadata"></video></div>` : film}</div>
-<div><ol class="do">${steps.map(([title, body], i) => `<li><b>${i + 1}</b><div><h2>${title}</h2>${body}</div></li>`).join("")}</ol>${h.packed ? `<p><a href="/steps/${c.slug}" target="_blank">Every step in full, app by app</a></p>` : ""}${notes(c)}</div></div>`);
+  return page(c.title, "Posts", `<div class="hand"><div><p class="soft">${sort(c)}${h.freshUntil ? `. Its facts count as fresh until ${date(h.freshUntil)}` : ""}${h.undated ? `. ${undatedSays(h.undated)}` : ""}</p><h1>${safe(c.title)}</h1>${d.video && !slides ? `<div class="big" style="margin-top:22px"><video src="${videoAt(c)}" controls playsinline preload="metadata"></video></div>` : film}</div>
+<div><ol class="do">${steps.map(([title, body], i) => `<li><b>${i + 1}</b><div><h2>${title}</h2>${body}</div></li>`).join("")}</ol>${h.packed ? `<p><a href="/steps/${c.slug}" target="_blank">Every step in full, app by app</a></p>` : ""}${notes(c)}${wizard(c, true)}</div></div>`);
 };
 // `inSteps`: the steps beside them say some already.
 const notes = (c: Card, inSteps = false) => c.notes.filter((n) => !inSteps || !/^(no caption yet|\d+ problems? in the script)/.test(n)).map((n) => `<p class="soft">${safe(big(n))}</p>`).join("");
@@ -155,7 +185,7 @@ export const detailPage = (d: Detail) => {
   };
   return page(c.title, "Posts", `<div class="post"><aside><p class="soft">${sort(c)}</p><h1 class="s">${safe(c.title)}</h1>${stepList(d)}</aside><section>${shown}</section>
 <div class="side"><h2>${fixes.length ? `${fixes.length} thing${fixes.length === 1 ? "" : "s"} to fix` : "Where it stands"}</h2><p${c.phase === "unread" ? ' class="fix"' : ""}>${safe(plainly(c.stage))}.</p>${list("Pictures")}${list("Slides")}${list("Words")}${notes(c, true)}
-${c.phase === "out" ? "" : `<p>${copy("Copy as a request", requestFor(d))}</p><p class="soft">Paste it to your assistant. It fixes the files, and this page follows.</p>`}</div></div>`);
+${wizard(c)}${c.phase === "out" ? "" : `<p>${copy("Copy as a request", requestFor(d), c.kind === "story" || c.kind === "carousel")}</p><p class="soft">Paste it to your assistant. It fixes the files, and this page follows.</p>`}</div></div>`);
 };
 
 // ---- ideas ----

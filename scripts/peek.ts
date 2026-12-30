@@ -8,8 +8,8 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { openBrowser, renderStill, selectComposition } from "@remotion/renderer";
-import { makeBundle } from "./bundle";
+import { renderStill, selectComposition } from "@remotion/renderer";
+import { startDrawing } from "./drawing";
 import { reelSchema } from "../src/schema";
 import { topics } from "../src/topics.generated";
 import { FPS, clipStarts, totalFrames } from "../src/lib";
@@ -35,8 +35,7 @@ import { FPS, clipStarts, totalFrames } from "../src/lib";
     } else frames.push(Math.round(Number(a) * FPS));
   }
   if (!frames.length) throw new Error("usage: npm run peek <slug> <seconds | a-b | clip:N> ... [text]");
-  const serveUrl = await makeBundle();
-  const browser = await openBrowser("chrome");
+  const drawing = await startDrawing(), { serveUrl } = drawing.on, browser = await drawing.open();
   const comp = await selectComposition({ serveUrl, id: slug, inputProps: reel, puppeteerInstance: browser });
   const dir = join(".cache/peek", slug);
   rmSync(dir, { recursive: true, force: true });

@@ -1,25 +1,8 @@
-// The choice of countries, kept in ideas/choice.json, and what Wikidata says of a page's country.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+// What Wikidata says of a page's country.
 import { get } from "./ask";
-import { byPage, type Choice, isChoice, type OnPage, USUAL } from "./country-rules";
+import { byPage, type OnPage } from "./country-rules";
 
-const FILE = join("ideas", "choice.json");
 const AT_ONCE = 60; // page addresses in one question, so that it is not too long
-
-export const readChoice = (): Choice => {
-  if (!existsSync(FILE)) return USUAL;
-  let kept: unknown;
-  try {
-    kept = JSON.parse(readFileSync(FILE, "utf8"));
-  } catch {}
-  if (!isChoice(kept)) throw new Error(`${FILE} is not a choice of countries: delete it, then choose again with npm run ideas -- for <countries>`);
-  return kept;
-};
-export const keepChoice = (c: Choice) => {
-  mkdirSync("ideas", { recursive: true });
-  writeFileSync(FILE, `${JSON.stringify(c, null, 1)}\n`);
-};
 
 // A battle or an earthquake often names only the place it was at, and that place its country.
 export const onPages = async (what: string, urls: string[]): Promise<Map<string, OnPage>> => {
