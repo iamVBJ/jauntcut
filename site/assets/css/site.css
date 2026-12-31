@@ -16,7 +16,10 @@ img, video, svg { display: block; max-width: 100%; }
 img, video { height: auto; }
 button { font: inherit; color: inherit; }
 ul, ol { list-style: none; }
-a { color: var(--go); text-underline-offset: 3px; }
+/* Links are never underlined: colour and weight set them apart from the words around them */
+a { color: var(--go); text-decoration: none; }
+p a, li a, dd a, td a { font-weight: 600; }
+a:where(:hover) { color: var(--go-dark); }
 code { font: 500 .88em var(--code); }
 :focus-visible { outline: 3px solid var(--go); outline-offset: 3px; border-radius: 4px; }
 .wrap { max-width: 1440px; margin: 0 auto; padding: 0 var(--gutter); }
@@ -31,14 +34,15 @@ code { font: 500 .88em var(--code); }
 .brand:hover svg path, .brand:focus-visible svg path { transform: translateX(-6px); }
 @media (prefers-reduced-motion: reduce) { .brand svg path { transition: none; } .brand:hover svg path, .brand:focus-visible svg path { transform: none; } }
 .nav ul { display: flex; align-items: center; gap: 28px; flex: 1; }
-.nav li:nth-last-child(2) { margin-left: auto; }
-.nav li a { color: var(--text-2); font-size: 16px; text-decoration: none; padding: 10px 0; }
-.nav li a:hover { color: var(--text); text-decoration: underline; }
+.nav li:last-child { margin-left: auto; }
+.nav li a { color: var(--text-2); font-size: 16px; font-weight: inherit; padding: 10px 0; }
+.nav li a:hover { color: var(--text); }
 .btn, .nav li a.btn { display: inline-block; padding: 13px 22px; border-radius: 8px; border: 0; background: var(--go); color: #fff; font-size: 16px; font-weight: 600; line-height: 1.4; text-decoration: none; cursor: pointer; }
 .btn:hover, .nav li a.btn:hover { background: var(--go-dark); color: #fff; text-decoration: none; }
 .btn.quiet { background: none; color: var(--go); box-shadow: inset 0 0 0 1.5px var(--go); }
 .btn.quiet:hover { background: var(--go); color: #fff; }
 .nav li a.btn { padding: 9px 17px; }
+.soon { align-self: center; padding: 7px 14px; border-radius: 999px; background: var(--mark); color: #14232b; font-size: 15px; font-weight: 600; line-height: 1.4; white-space: nowrap; }
 
 /* Type */
 h1, h2 { font-weight: 700; letter-spacing: -.03em; text-wrap: balance; }
@@ -130,11 +134,11 @@ h3 { font-size: 23px; line-height: 1.25; font-weight: 700; letter-spacing: -.01e
 .install code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font-size: 16px; }
 .copy { flex: none; padding: 9px 16px; border: 0; border-radius: 7px; background: var(--mark); color: #14232b; font-size: 15px; font-weight: 700; cursor: pointer; }
 .copy:hover { background: #ffe08a; }
-.get .term + p { margin-top: 18px; color: var(--text-2); max-width: 40em; }
+.get .lead { margin-top: 0; }
 
 .footer { margin-top: 136px; padding: 30px 0 36px; background: var(--lit); }
 .footer .wrap { display: flex; flex-wrap: wrap; gap: 14px 32px; align-items: center; }
-.footer .brand { margin-right: auto; } .footer a:not(.brand) { color: var(--text-2); font-size: 16px; }
+.footer .brand { margin-right: auto; } .footer a:not(.brand) { color: var(--text-2); font-size: 16px; } .footer a:not(.brand):hover { color: var(--text); }
 .skip { position: absolute; left: -9999px; } .skip:focus { left: 12px; top: 12px; z-index: 60; padding: 10px 16px; background: var(--lit); }
 
 /* ---------- The visuals inside the dark room ---------- */
@@ -371,7 +375,7 @@ h3 { font-size: 23px; line-height: 1.25; font-weight: 700; letter-spacing: -.01e
 .swipe-credits summary { width: fit-content; margin: 0 auto; padding: 6px 10px; cursor: pointer; }
 .swipe-credits summary:focus-visible { outline: 2px solid var(--accent); border-radius: 6px; }
 .swipe-credits p, .swipe-credits ul { margin: 8px 0 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.6; }
-.swipe-credits a { text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.swipe-credits a { overflow-wrap: anywhere; }
 /* Pinned layer scenes (desktop): the stage reserves room above and below the stack for the
    separated layers, so they never reach the heading or the controls. --sh is the stack height,
    sized so heading + stage fit one screen below the fixed nav. */
@@ -413,7 +417,7 @@ h3 { font-size: 23px; line-height: 1.25; font-weight: 700; letter-spacing: -.01e
 .reel-btn .dur { font-size: 13px; font-weight: 600; color: #fff; background: rgba(0,0,0,.66); } .reel-btn .play { background: rgba(20,35,43,.72); }
 .reel-btn:hover .play { background: var(--mark); border-color: var(--mark); } .reel-btn:hover .play svg { fill: #14232b; }
 .reels { grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: none; gap: 32px; margin-top: 24px; } .reels > div h3 { margin: 0; }
-.reels .ig { font-size: 15px; border: 0; color: var(--go); text-decoration: underline; } .reels .ig:hover { color: var(--go-dark); }
+.reels .ig { font-size: 15px; font-weight: 600; border: 0; color: var(--go); } .reels .ig:hover { color: var(--go-dark); }
 
 @media (max-width: 900px) { .walk small { display: block; } .walk ol { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 14px; } .walk button { grid-template-columns: 26px 1fr; height: 100%; padding: 12px 0; align-content: start; } .walk li:first-child button { padding-top: 12px; } .walk b { font-size: 18px; } .walk .n { width: 14px; height: 28px; } .walk small { display: none !important; } }
 .says { display: none; } .credit { padding: 12px 18px; font-size: 14px; color: var(--text-2); }
