@@ -1,54 +1,13 @@
 // Jauntcut site. No dependencies.
-// - nav turns solid after the hero starts scrolling
-// - headings split into words that rise in; [data-reveal] blocks fade up
-// - the reel in "Inside a reel" drives the timeline: playhead, active shot, timecode, beat counter,
-//   pulse and audio meters, all at the song's 128 BPM
-// - pinned layer scenes separate in 3D as you scroll through them
-// - vision readings cycle; reels play on tap; render log, terminal
+// - the reel in the editor drives its timeline: playhead, shot, time and beat, at the song's 128 BPM
+// - the layer scenes separate in 3D as you scroll through them
+// - the four readings follow each other; the steps of Create post and the reels answer a press
 (function () {
   var calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var play = function (v) { var p = v.play(); if (p && p.catch) p.catch(function () {}); };
   var BPM = 128, BEAT = 60 / BPM;
-
-  // ---------- Nav ----------
-  var nav = $('.nav');
-  var navTick = function () { nav.classList.toggle('solid', window.scrollY > 40); };
-  window.addEventListener('scroll', navTick, { passive: true }); navTick();
-
-  // ---------- Split headings into words ----------
-  $$('[data-split]').forEach(function (h) {
-    var i = 0, out = document.createDocumentFragment();
-    var addWords = function (text, cls) {
-      text.split(/(\s+)/).forEach(function (part) {
-        if (!part) return;
-        if (/^\s+$/.test(part)) { out.appendChild(document.createTextNode(' ')); return; }
-        var w = document.createElement('span'); w.className = 'w';
-        var s = document.createElement('span'); s.textContent = part; s.style.setProperty('--i', i++);
-        if (cls) s.className = cls;
-        w.appendChild(s); out.appendChild(w);
-      });
-    };
-    Array.prototype.slice.call(h.childNodes).forEach(function (n) {
-      if (n.nodeType === 3) addWords(n.textContent);
-      else if (n.nodeName === 'BR') out.appendChild(n.cloneNode());
-      else addWords(n.textContent, n.className);
-    });
-    h.setAttribute('aria-label', h.textContent.replace(/\s+/g, ' ').trim());
-    h.textContent = ''; h.appendChild(out);
-    h.classList.add('split');
-    $$('.w', h).forEach(function (w) { w.setAttribute('aria-hidden', 'true'); });
-  });
-
-  // ---------- Reveal on scroll ----------
-  var revealables = $$('[data-reveal], .split, [data-log], [data-term]');
-  if ('IntersectionObserver' in window && !calm) {
-    var rio = new IntersectionObserver(function (es) {
-      es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); rio.unobserve(e.target); } });
-    }, { threshold: 0.18, rootMargin: '0px 0px -6% 0px' });
-    revealables.forEach(function (el) { rio.observe(el); });
-  } else revealables.forEach(function (el) { el.classList.add('in'); });
 
   // ---------- Copy buttons ----------
   $$('.copy').forEach(function (btn) {
@@ -291,7 +250,7 @@
 
   // ---------- Carousel: one slide at a time; swipe, arrows, dots and arrow keys ----------
   $$('[data-swipe]').forEach(function (box) {
-    var track = $('.swipe-track', box), n = track.children.length, at = -1;
+    var track = $('.swipe-track', box), n = track.children.length, at = -1, goal = -1, rest; // goal: where an arrow is taking it, until it comes to rest
     var count = $('.swipe-count', box), prev = $('.prev', box), next = $('.next', box), dots = $('.swipe-dots', box);
     for (var k = 0; k < n; k++) dots.appendChild(document.createElement('i'));
     var show = function () {
@@ -302,33 +261,40 @@
       prev.hidden = i === 0; next.hidden = i === n - 1;
       $$('i', dots).forEach(function (d, j) { d.classList.toggle('on', j === i); });
     };
-    var go = function (i) { track.scrollTo({ left: Math.max(0, Math.min(n - 1, i)) * track.clientWidth, behavior: calm ? 'auto' : 'smooth' }); };
-    prev.addEventListener('click', function () { go(at - 1); });
-    next.addEventListener('click', function () { go(at + 1); });
+    var go = function (by) {
+      goal = Math.max(0, Math.min(n - 1, (goal < 0 ? at : goal) + by)); settle();
+      track.scrollTo({ left: goal * track.clientWidth, behavior: calm ? 'auto' : 'smooth' });
+    };
+    var settle = function () { clearTimeout(rest); rest = setTimeout(function () { goal = -1; }, 160); };
+    prev.addEventListener('click', function () { go(-1); });
+    next.addEventListener('click', function () { go(1); });
     track.addEventListener('keydown', function (e) {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-      e.preventDefault(); go(at + (e.key === 'ArrowRight' ? 1 : -1));
+      e.preventDefault(); go(e.key === 'ArrowRight' ? 1 : -1);
     });
-    track.addEventListener('scroll', show, { passive: true });
+    track.addEventListener('scroll', function () { settle(); show(); }, { passive: true });
     window.addEventListener('resize', function () { track.scrollLeft = at * track.clientWidth; });
     show();
   });
 
-  // ---------- Footer wordmark: the neon fill follows the cursor; touch screens fill it once in view ----------
-  var mark = $('.footer .big');
-  if (mark) {
-    var canHover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-    if (canHover) {
-      mark.addEventListener('pointermove', function (e) {
-        var r = mark.getBoundingClientRect();
-        mark.style.setProperty('--fill', Math.max(0, Math.min(100, (e.clientX - r.left) / r.width * 100)).toFixed(1) + '%');
+  // ---------- Create post: one step at a time, by press or arrow key ----------
+  var walk = $('[data-walk]');
+  if (walk) {
+    var tabs = $$('[role=tab]', walk), shots = $$('.screen > *', walk);
+    var pick = function (i, focus) {
+      tabs.forEach(function (t, j) { t.setAttribute('aria-selected', String(j === i)); t.tabIndex = j === i ? 0 : -1; });
+      shots.forEach(function (s, j) { s.hidden = j !== i; });
+      if (focus) tabs[i].focus();
+    };
+    // On a phone the list has no room for the explanations, so each stands above its picture there.
+    tabs.forEach(function (t, i) {
+      var p = document.createElement('p'); p.className = 'says'; p.textContent = $('small', t).textContent; shots[i].insertBefore(p, shots[i].firstChild);
+      t.addEventListener('click', function () { pick(i); });
+      t.addEventListener('keydown', function (e) {
+        var to = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+        if (to === undefined) return;
+        e.preventDefault(); pick((to + tabs.length) % tabs.length, true);
       });
-      mark.addEventListener('pointerleave', function () { mark.style.removeProperty('--fill'); });
-    } else if ('IntersectionObserver' in window) {
-      var fio = new IntersectionObserver(function (es) {
-        es.forEach(function (e) { if (e.isIntersecting) { mark.classList.add('filled'); fio.disconnect(); } });
-      }, { threshold: 0.6 });
-      fio.observe(mark);
-    } else mark.classList.add('filled');
+    });
   }
 })();

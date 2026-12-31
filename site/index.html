@@ -3,33 +3,32 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Jauntcut · Explain anything on Instagram and YouTube</title>
-  <meta name="description" content="Jauntcut is a free Mac tool. Describe a narrated video, a carousel or a reel in small code files; it prepares the parts, checks for mistakes and saves files ready to upload." />
+  <title>Jauntcut: from an idea or your clips to a finished post</title>
+  <meta name="description" content="A free Mac tool that makes narrated videos, carousels and reels. You choose and approve each step, and post the finished files yourself." />
   <link rel="canonical" href="https://jauntcut.com/" />
-  <meta name="theme-color" content="#0b080a" />
-  <meta property="og:title" content="Jauntcut · Explain anything on Instagram and YouTube" />
-  <meta property="og:description" content="A free Mac tool, run from Terminal. It makes narrated videos and carousels about any subject, with a source behind every number, and reels from your own clips." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://jauntcut.com/" />
-  <meta property="og:image" content="https://jauntcut.com/assets/media/og.jpg?v=5" />
-  <meta property="og:image:width" content="1200" />
-  <meta property="og:image:height" content="630" />
+  <meta property="og:title" content="Jauntcut: from an idea or your clips to a finished post" />
+  <meta property="og:description" content="A free Mac tool that makes narrated videos, carousels and reels. You choose and approve each step." />
+  <meta property="og:image" content="https://jauntcut.com/assets/media/og.jpg?v=12" />
   <meta name="twitter:card" content="summary_large_image" />
-  <link rel="icon" href="favicon.svg?v=8" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=8" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="icon" href="favicon.svg?v=10" type="image/svg+xml" />
+  <link rel="alternate icon" href="favicon.ico?v=10" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=10" />
+  <meta name="theme-color" content="#f8fbfa" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=JetBrains+Mono:wght@400;500&display=swap" />
-  <script>(function(d){d.className+=" js";var on=function(){d.className+=" fonts-on"};if(document.fonts&&document.fonts.ready){Promise.race([document.fonts.ready,new Promise(function(r){setTimeout(r,1200)})]).then(on)}else on()})(document.documentElement)</script>
-  <link rel="stylesheet" href="assets/css/site.css?v=50" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@500;600;700&display=swap" />
+  <link rel="stylesheet" href="assets/css/site.css?v=61" />
+  <link rel="stylesheet" href="assets/css/home.css?v=3" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     "name": "Jauntcut",
+    "url": "https://jauntcut.com/",
     "operatingSystem": "macOS 14 or newer",
     "applicationCategory": "MultimediaApplication",
-    "description": "A free command-line tool that makes narrated videos and carousels about any subject, and reels from your own clips, each checked for mistakes.",
+    "description": "A free Mac tool that makes narrated videos and carousels about any subject, and reels from your own clips, each checked for mistakes.",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
     "license": "https://opensource.org/licenses/MIT",
     "codeRepository": "https://github.com/iamVBJ/jauntcut",
@@ -38,346 +37,358 @@
   </script>
 </head>
 <body>
-
+  <a class="skip" href="#main">Skip to the page</a>
   <header class="nav">
     <div class="wrap">
-      <a class="brand" href="./" aria-label="Jauntcut home">
-        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#1a1a20"/><rect x=".5" y=".5" width="31" height="31" rx="7.5" fill="none" stroke="#fff" stroke-opacity=".1"/><rect x="5" y="8" width="13" height="4" rx="2" fill="#fff"/><rect x="11" y="14" width="16" height="4" rx="2" fill="#fff" fill-opacity=".72"/><rect x="7" y="20" width="11" height="4" rx="2" fill="#fff" fill-opacity=".42"/><g class="bm-ph"><path d="M19.5 5v22" stroke="#39ff88" stroke-width="2" stroke-linecap="round"/><path d="M17 4.5h5v2.6l-2.5 2-2.5-2z" fill="#39ff88"/></g></svg>
-        <span class="brand-word">Jauntcut</span>
-        <span class="brand-tag">v0.1</span>
-      </a>
-      <ul class="nav-links">
-        <li><a href="#what">What it makes</a></li>
-        <li><a href="#how">How it works</a></li>
-        <li><a href="#makes">Examples</a></li>
-        <li><a href="effects">Reel effects</a></li>
-        <li class="keep"><a class="gh" href="https://github.com/iamVBJ/jauntcut" aria-label="Jauntcut on GitHub"><svg class="gh-ico" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a></li>
-        <li class="keep nav-install"><a class="btn btn-rec" href="start">Install</a></li>
+      <a class="brand" href="" aria-label="Jauntcut home"><img src="favicon.svg?v=10" width="30" height="30" alt="" />Jauntcut</a>
+      <ul>
+        <li><a href="#how">Videos</a></li>
+        <li><a href="#carousel">Carousels</a></li>
+        <li><a href="#reel">Reels</a></li>
+        <li class="keep"><a href="https://github.com/iamVBJ/jauntcut">GitHub</a></li>
+        <li class="keep"><a class="btn" href="start">Install</a></li>
       </ul>
     </div>
   </header>
 
-  <main>
-    <!-- HERO -->
-    <section class="hero" aria-labelledby="hero-title">
-      <div class="hero-bg" aria-hidden="true">
-        <div class="glow"></div>
-        <div class="grid"></div>
-        <div class="strip strip-a">
-          <img src="assets/media/raw/raw1.jpg" alt="" /><img src="assets/media/raw/raw2.jpg" alt="" /><img src="assets/media/raw/raw3.jpg" alt="" /><img src="assets/media/raw/raw4.jpg" alt="" /><img src="assets/media/raw/raw5.jpg" alt="" /><img src="assets/media/raw/raw6.jpg" alt="" /><img src="assets/media/raw/raw7.jpg" alt="" /><img src="assets/media/raw/raw8.jpg" alt="" /><img src="assets/media/raw/raw1.jpg" alt="" /><img src="assets/media/raw/raw2.jpg" alt="" /><img src="assets/media/raw/raw3.jpg" alt="" /><img src="assets/media/raw/raw4.jpg" alt="" /><img src="assets/media/raw/raw5.jpg" alt="" /><img src="assets/media/raw/raw6.jpg" alt="" /><img src="assets/media/raw/raw7.jpg" alt="" /><img src="assets/media/raw/raw8.jpg" alt="" />
-        </div>
-        <div class="strip strip-b">
-          <img src="assets/media/raw/raw5.jpg" alt="" /><img src="assets/media/raw/raw8.jpg" alt="" /><img src="assets/media/raw/raw2.jpg" alt="" /><img src="assets/media/raw/raw7.jpg" alt="" /><img src="assets/media/raw/raw1.jpg" alt="" /><img src="assets/media/raw/raw4.jpg" alt="" /><img src="assets/media/raw/raw6.jpg" alt="" /><img src="assets/media/raw/raw3.jpg" alt="" /><img src="assets/media/raw/raw5.jpg" alt="" /><img src="assets/media/raw/raw8.jpg" alt="" /><img src="assets/media/raw/raw2.jpg" alt="" /><img src="assets/media/raw/raw7.jpg" alt="" /><img src="assets/media/raw/raw1.jpg" alt="" /><img src="assets/media/raw/raw4.jpg" alt="" /><img src="assets/media/raw/raw6.jpg" alt="" /><img src="assets/media/raw/raw3.jpg" alt="" />
-        </div>
-        <div class="fade"></div>
-      </div>
+  <main id="main">
+    <section class="what" aria-labelledby="hero-title"><div class="wrap">
+      <div class="top"><h1 id="hero-title">Make a post from an idea, or from your own clips</h1>
+        <div><p class="lead">Jauntcut is a free tool for your Mac. It does the research, writing, drawing and editing. You approve each step, then post the finished files on Instagram or YouTube yourself.</p>
+        <div class="ctas"><a class="btn" href="start">Install on a Mac</a><a class="btn quiet" href="#how">See how it works</a></div></div></div>
+      <ul class="makes">
+        <li><div><h2>A narrated video</h2><p>75 to 120 seconds, told by a voice</p></div>
+          <div class="flow"><div><h3>You type an idea</h3><p class="typed">The wave with no earthquake</p></div><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M3 15h23M18 7l8 8-8 8"/></svg><div><h3>You get a video</h3><div class="got"><video src="assets/media/wave/clip.mp4" poster="assets/media/wave/clip.webp" muted loop playsinline preload="metadata" width="720" height="1280" data-autoplay aria-label="Part of a narrated video about a wave in Japan, playing without its voice"></video></div></div></div></li>
+        <li><div><h2>A carousel</h2><p>Up to 20 slides, drawn or with photos</p></div>
+          <div class="flow"><div><h3>You type an idea</h3><p class="typed">Guess the country, from nine photos</p></div><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M3 15h23M18 7l8 8-8 8"/></svg><div><h3>You get slides</h3><div class="got"><div class="post"><div class="turn"><div><img src="assets/media/guess/1.webp" alt="First slide of a carousel called Guess the country" width="900" height="1125" /><img src="assets/media/guess/2.webp" alt="" width="900" height="1125" /><img src="assets/media/guess/3.webp" alt="" width="900" height="1125" /></div></div><div class="dots" aria-hidden="true"><i></i><i></i><i></i></div></div></div></div></div></li>
+        <li><div><h2>A reel</h2><p>20 to 45 seconds, cut to the beat</p></div>
+          <div class="flow"><div><h3>You add clips and a song</h3><div class="files"><img src="assets/media/raw/raw4.jpg" alt="" width="135" height="240" /><img src="assets/media/raw/raw3.jpg" alt="" width="135" height="240" /><img src="assets/media/raw/raw2.jpg" alt="" width="135" height="240" /><img src="assets/media/raw/raw7.jpg" alt="" width="135" height="240" /><img src="assets/media/raw/raw6.jpg" alt="" width="135" height="240" /><img src="assets/media/raw/raw1.jpg" alt="" width="135" height="240" /></div><div class="song" aria-hidden="true"><i style="height:38%"></i><i style="height:72%"></i><i style="height:50%"></i><i style="height:90%"></i><i style="height:44%"></i><i style="height:64%"></i><i style="height:96%"></i><i style="height:52%"></i><i style="height:78%"></i><i style="height:40%"></i><i style="height:86%"></i><i style="height:58%"></i><i style="height:70%"></i><i style="height:46%"></i><i style="height:92%"></i><i style="height:54%"></i><i style="height:34%"></i><i style="height:66%"></i></div></div><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M3 15h23M18 7l8 8-8 8"/></svg><div><h3>You get a reel</h3><div class="got"><video src="assets/media/hero-reel.mp4" poster="assets/media/chiang-mai-circuit.jpg" muted loop playsinline preload="metadata" width="720" height="1280" data-autoplay aria-label="A finished reel from a kart track, playing without sound"></video></div></div></div></li>
+      </ul>
+      <p class="eg">These three are examples, made with Jauntcut.</p>
+    </div></section>
 
+    <section class="film" data-at="0" id="how" aria-label="How a narrated video is made, with one example">
+      <div class="film-in"><div class="wrap">
+        <div class="tell">
+          <div><h2>How a narrated video is made</h2><p>Here is one example, about a wave that hit Japan in 1700. It starts as a single sentence. Scroll to watch it become a video.</p></div>
+          <div><h2>It writes the script</h2><p>Jauntcut looks the story up and writes it line by line. You read the words, open the sources, and change what you like.</p></div>
+          <div><h2>It draws every line</h2><p>The pictures are designed for this story alone: its tree rings turn into waves. If one is wrong, say what should be different.</p></div>
+          <div><h2>A voice reads it</h2><p>You pick a narrator and press Record. Each picture then stays for exactly as long as its line takes to say.</p></div>
+          <div><h2>You get the video</h2><p>It comes with a caption, as files on your Mac. Jauntcut never connects to your accounts, so you post it yourself.</p><p class="small">This is an 8-second part of it, without the voice.</p></div>
+        </div>
+        <div class="stage7" aria-hidden="true">
+          <div class="card" style="--i:0"><img src="assets/media/wave/1.webp" alt="" width="540" height="960" /><p><span>Japan solved an American earthquake nearly three hundred years later.</span><small>eurekalert.org</small></p></div>
+          <div class="card" style="--i:1"><img src="assets/media/wave/2.webp" alt="" width="540" height="960" /><p><span>One midnight in January 1700, the sea flooded villages on Japan’s coast.</span><small>washington.edu</small></p></div>
+          <div class="card" style="--i:2"><img src="assets/media/wave/3.webp" alt="" width="540" height="960" /><p><span>But nobody there had felt the ground shake.</span><small>discovermagazine.com</small></p></div>
+          <div class="card" style="--i:3"><img src="assets/media/wave/4.webp" alt="" width="540" height="960" /><p><span>Across the Pacific, the shore had dropped, and salt water drowned whole forests.</span><small>noaa.gov</small></p></div>
+          <div class="card" style="--i:4"><img src="assets/media/wave/5.webp" alt="" width="540" height="960" /><p><span>The dead trees said around 1700, but not which day.</span><small>washington.edu</small></p></div>
+          <div class="card" style="--i:5"><img src="assets/media/wave/6.webp" alt="" width="540" height="960" /><p><span>In 1996, Japanese researchers matched the two. The wave took about ten hours to cross.</span><small>eurekalert.org</small></p></div>
+          <div class="card" style="--i:6"><img src="assets/media/wave/7.webp" alt="" width="540" height="960" /><p><span>So the earthquake struck on 26 January, around nine at night.</span><small>en.wikipedia.org</small></p></div>
+          <div class="card" style="--i:7"><img src="assets/media/wave/8.webp" alt="" width="540" height="960" /><p><span>America had the drowned trees. Japan had the date.</span></p></div>
+          <div class="voice"></div><div class="head"></div><div class="said"></div>
+          <div class="done"><video src="assets/media/wave/clip.mp4" poster="assets/media/wave/clip.webp" muted loop playsinline preload="none"></video></div>
+        </div>
+        <div class="rail" role="group" aria-label="Steps of this example"><button type="button">Idea</button><button type="button">Words</button><button type="button">Look</button><button type="button">Voice</button><button type="button">Finish</button></div>
+      </div></div>
+    </section>
+
+    <div class="band"><section class="sec" id="create" aria-labelledby="create-title">
       <div class="wrap">
-        <div class="hero-top">
-          <div>
-            <h1 id="hero-title">
-              <span class="ln"><span style="--i:0"><span class="it">Explain</span></span></span>
-              <span class="ln"><span style="--i:1"><span class="it">anything</span> on</span></span>
-              <span class="ln"><span style="--i:2">Instagram</span></span>
-              <span class="ln"><span style="--i:3">and YouTube</span></span>
-            </h1>
-            <p class="hero-lead">
-              Jauntcut is a <strong>free Mac tool</strong> for narrated videos, carousels and reels. You describe a post in small
-              code files. It prepares the voice, map, photos or clips, checks for mistakes, and saves <strong>files ready to upload</strong>. It runs in
-              Terminal; there is no app yet.
-            </p>
-            <div class="hero-ctas">
-              <a class="btn btn-rec" href="start">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v13M6 11l6 6 6-6M4 21h16"/></svg>
-                Install on Mac
-              </a>
-              <a class="btn" href="#what">See what it makes ↓</a>
+        <h2 id="create-title">You do it all on one screen</h2>
+        <p class="lead">Videos and carousels are made step by step in your browser, and each step waits for your yes. A carousel skips the voice. You need your own <a href="start#more">assistant plan</a>, and an ElevenLabs account for a voice.</p>
+        <div class="walk" data-walk>
+          <ol role="tablist" aria-label="The steps of Create post" aria-orientation="vertical">
+            <li role="presentation"><button type="button" role="tab" id="t1" aria-controls="s1" aria-selected="true"><b class="n">1</b><b>Idea</b><small>Pick a topic from public sources, or type your own. Then choose one of three rough ways to tell it.</small></button></li>
+            <li role="presentation"><button type="button" role="tab" id="t2" aria-controls="s2" aria-selected="false" tabindex="-1"><b class="n">2</b><b>Words</b><small>Written from pages it has opened, with the source kept for each fact. Edit any line.</small></button></li>
+            <li role="presentation"><button type="button" role="tab" id="t3" aria-controls="s3" aria-selected="false" tabindex="-1"><b class="n">3</b><b>Look</b><small>Designed for this post alone. You see every picture, and say what to change.</small></button></li>
+            <li role="presentation"><button type="button" role="tab" id="t4" aria-controls="s4" aria-selected="false" tabindex="-1"><b class="n">4</b><b>Voice</b><small>One press records the narrator. The pictures then follow the voice.</small></button></li>
+            <li role="presentation"><button type="button" role="tab" id="t5" aria-controls="s5" aria-selected="false" tabindex="-1"><b class="n">5</b><b>Preview</b><small>It plays before anything is made. Stop anywhere, and change the words or the picture there.</small></button></li>
+            <li role="presentation"><button type="button" role="tab" id="t6" aria-controls="s6" aria-selected="false" tabindex="-1"><b class="n">6</b><b>Finish</b><small>The files, the caption and the steps in one folder. You post them yourself.</small></button></li>
+          </ol>
+          <div class="screen">
+            <div role="tabpanel" id="s1" aria-labelledby="t1"><picture><source media="(max-width: 600px)" srcset="assets/media/steps/idea-phone.webp" width="800" height="1376" /><img src="assets/media/steps/idea.webp" alt="Pick an idea: a search box over a list of topics, each with its date, why now, and the buttons Make this, Later and Not for me" width="1770" height="1260" loading="lazy" /></picture></div>
+            <div role="tabpanel" id="s2" aria-labelledby="t2" hidden><picture><source media="(max-width: 600px)" srcset="assets/media/steps/words-phone.webp" width="800" height="1376" /><img src="assets/media/steps/words.webp" alt="Words: the places where the sources disagree, each with its links, above the words of nine slides" width="1770" height="1260" loading="lazy" /></picture></div>
+            <div role="tabpanel" id="s3" aria-labelledby="t3" hidden><picture><source media="(max-width: 600px)" srcset="assets/media/steps/look-phone.webp" width="800" height="1376" /><img src="assets/media/steps/look.webp" alt="Look: a slide with a yellow Kolkata tram, beside a box that asks what should be different" width="1770" height="1260" loading="lazy" /></picture><p class="credit">Tram photo: <a href="https://commons.wikimedia.org/wiki/File:Kolkata_tramcar_494_in_2009.jpg" target="_blank" rel="noopener">shankar s.</a>, <a href="https://creativecommons.org/licenses/by/2.0" target="_blank" rel="noopener">CC BY 2.0</a>, cropped, with words added</p></div>
+            <div role="tabpanel" id="s4" aria-labelledby="t4" hidden><picture><source media="(max-width: 600px)" srcset="assets/media/steps/voice-phone.webp" width="800" height="1376" /><img src="assets/media/steps/voice.webp" alt="Voice: the seventeen lines to be said, beside the narrator's name, the credits it takes and a Record button" width="1770" height="1260" loading="lazy" /></picture></div>
+            <div role="tabpanel" id="s5" aria-labelledby="t5" hidden><picture><source media="(max-width: 600px)" srcset="assets/media/steps/preview-phone.webp" width="800" height="1376" /><img src="assets/media/steps/preview.webp" alt="Preview: the video stopped at line 6, beside a box to change its words" width="1770" height="1260" loading="lazy" /></picture></div>
+            <div role="tabpanel" id="s6" aria-labelledby="t6" hidden><picture><source media="(max-width: 600px)" srcset="assets/media/steps/finish-phone.webp" width="800" height="1376" /><img src="assets/media/steps/finish.webp" alt="Finish: the caption, and the files ready to post" width="1770" height="1260" loading="lazy" /></picture></div>
+          </div>
+        </div>
+      </div>
+    </section></div>
+
+    <section class="car" id="carousel" aria-labelledby="car-title"><div class="wrap">
+      <div><h2 id="car-title">What a carousel looks like</h2>
+        <p class="lead">This example is a guessing game. Each photo comes with a wrong guess, crossed out by one pen line that runs through all 11 slides. The answer waits on the last one.</p>
+        <div class="whole" aria-hidden="true"><img src="assets/media/guess/whole.webp" alt="" width="2376" height="270" loading="lazy" /><i></i></div>
+        <dl><div><dt>The idea</dt><dd>Guess the country, from nine photos</dd></div><div><dt>The look</dt><dd>Designed for this game, and used for no other</dd></div><div><dt>The facts</dt><dd>Every place on the last slide has a source behind it</dd></div></dl>
+      </div>
+      <article class="ig-post" data-swipe role="group" aria-roledescription="carousel" aria-label="Example carousel called Guess the country, 11 slides">
+        <div class="who"><span aria-hidden="true"></span>your_account</div>
+        <div class="swipe-frame"><ul class="swipe-track" tabindex="0" aria-label="Slides"><li><img src="assets/media/guess/1.webp" alt="Guess the country. A man stands in a long wooden boat on clear blue water, with stones showing underneath." width="900" height="1125" loading="lazy" draggable="false" /></li><li><img src="assets/media/guess/2.webp" alt="The Maldives? Nope. A long boat of people in yellow life jackets from straight above, on clear green water over stones." width="900" height="1125" loading="lazy" draggable="false" /></li><li><img src="assets/media/guess/3.webp" alt="Namibia? Wrong continent. A white pickup truck alone on a cracked, dry plain under a wide blue sky." width="900" height="1125" loading="lazy" draggable="false" /></li><li><img src="assets/media/guess/4.webp" alt="Switzerland? Still wrong. A green meadow between dark cliffs, with cloud caught on the mountains behind." width="900" height="1125" loading="lazy" draggable="false" /></li><li><img src="assets/media/guess/5.webp" alt="Vietnam? Right continent. A thatched wooden hut on stilts among leaning palms, mirrored in a still green canal." width="900" height="1125" loading="lazy" draggable="false" /></li><li><img src="assets/media/guess/6.webp" alt="Chile? Now you’re just guessing. Clear shallow water turning deep blue, with bare brown mountains behind." width="900" height="1125" loading="lazy" draggable="false" /></li><li><img src="assets/media/guess/7.webp" alt="Canada? Sorry, no. A tall white waterfall dropping over a rock edge into spray." width="900" height="1125" loading="lazy" draggable="false" /></li><li><img src="assets/media/guess/8.webp" alt="Sri Lanka? So close. Rows of tea bushes over soft green hills, under low mist." width="900" height="1125" loading="lazy" draggable="false" /></li><li><img src="assets/media/guess/9.webp" alt="Bhutan? Even closer. White monastery buildings stacked up a steep brown hill, with snowy mountains behind." width="900" height="1125" loading="lazy" draggable="false" /></li><li><img src="assets/media/guess/10.webp" alt="Norway? And you were doing so well. A snowy mountain at sunset, its pink light mirrored in a partly frozen lake." width="900" height="1125" loading="lazy" draggable="false" /></li><li><img src="assets/media/guess/11.webp" alt="It was India every time. The nine photos again, small, each with the name of the place in India where it was taken." width="900" height="1125" loading="lazy" draggable="false" /></li></ul>
+          <span class="swipe-count" aria-live="polite" hidden></span>
+          <button class="swipe-btn prev" type="button" aria-label="Previous slide" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button>
+          <button class="swipe-btn next" type="button" aria-label="Next slide" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button></div>
+        <div class="under-post"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.500 15.4 12 20 12 20Z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.500a8 8 0 0 1-11.700 7.100L4 20l1.400-4.200A8 8 0 1 1 20 11.500Z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.500 4 3.500 9.500l7 3.500 3.500 7Z"/></svg><div class="swipe-dots" aria-hidden="true"></div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16l-6-4.500L6 20Z"/></svg></div>
+        <p class="cap">How many did you get right? Be honest. Guess each one before you swipe… <span>more</span></p>
+      </article>
+      <details class="swipe-credits"><summary>Photo credits (they give the answer away)</summary><p>All ten photos are from Wikimedia Commons. They are cropped, some are darkened, and words and a line are drawn on them. Some are also shown at the top of this page.</p><ul><li><a href="https://commons.wikimedia.org/wiki/File:The_clear_water_of_Dawki_(Unsplash).jpg" target="_blank" rel="noopener">The clear water of Dawki (Unsplash)</a> by Sayan Nath sayannath, <a href="https://creativecommons.org/publicdomain/zero/1.0/deed.en" target="_blank" rel="noopener">CC0</a></li><li><a href="https://commons.wikimedia.org/wiki/File:The_Clear_water_of_Dawki_(Unsplash).jpg" target="_blank" rel="noopener">The Clear water of Dawki (Unsplash)</a> by Sayan Nath sayannath, <a href="https://creativecommons.org/publicdomain/zero/1.0/deed.en" target="_blank" rel="noopener">CC0</a></li><li><a href="https://commons.wikimedia.org/wiki/File:Vanscape_at_the_Rann_(52554483533).jpg" target="_blank" rel="noopener">Vanscape at the Rann (52554483533)</a> by Kandukuru Nagarjun, <a href="https://creativecommons.org/licenses/by/2.0" target="_blank" rel="noopener">CC BY 2.0</a></li><li><a href="https://commons.wikimedia.org/wiki/File:Traveller_(4929159599).jpg" target="_blank" rel="noopener">Traveller (4929159599)</a> by Alosh Bennett, <a href="https://creativecommons.org/licenses/by/2.0" target="_blank" rel="noopener">CC BY 2.0</a></li><li><a href="https://commons.wikimedia.org/wiki/File:Kerala_backwater_scene.jpg" target="_blank" rel="noopener">Kerala backwater scene</a> by thursdaynext, <a href="https://creativecommons.org/licenses/by/2.0" target="_blank" rel="noopener">CC BY 2.0</a></li><li><a href="https://commons.wikimedia.org/wiki/File:Clairvoyant_(4109608716).jpg" target="_blank" rel="noopener">Clairvoyant (4109608716)</a> by Alosh Bennett, <a href="https://creativecommons.org/licenses/by/2.0" target="_blank" rel="noopener">CC BY 2.0</a></li><li><a href="https://commons.wikimedia.org/wiki/File:A_waterfall_so_wild,_so_free%E2%80%94Chitrakote%E2%80%99s_raw_serenity.jpg" target="_blank" rel="noopener">A waterfall so wild, so free—Chitrakote’s raw serenity</a> by Khushi2503, <a href="https://creativecommons.org/publicdomain/zero/1.0/deed.en" target="_blank" rel="noopener">CC0</a></li><li><a href="https://commons.wikimedia.org/wiki/File:Farm_Fields_of_Munnar_(Unsplash).jpg" target="_blank" rel="noopener">Farm Fields of Munnar (Unsplash)</a> by Ravi Pinisetti ravipinisetti, <a href="https://creativecommons.org/publicdomain/zero/1.0/deed.en" target="_blank" rel="noopener">CC0</a></li><li><a href="https://commons.wikimedia.org/wiki/File:Key_Monastery_3.jpg" target="_blank" rel="noopener">Key Monastery 3</a> by Notsuperman333, <a href="https://creativecommons.org/licenses/by/4.0" target="_blank" rel="noopener">CC BY 4.0</a></li><li><a href="https://commons.wikimedia.org/wiki/File:Winter_postcard_from_Kashmir!_(45869758282).jpg" target="_blank" rel="noopener">Winter postcard from Kashmir! (45869758282)</a> by Rajarshi MITRA, <a href="https://creativecommons.org/licenses/by/2.0" target="_blank" rel="noopener">CC BY 2.0</a></li></ul></details>
+    </div></section>
+
+    <section class="clips" id="reel" aria-labelledby="clips-title"><div class="wrap">
+      <h2 id="clips-title">How a reel is made from your clips</h2>
+      <p class="lead">This example came from one day at a kart track. Eight files went in; Jauntcut chose the moments, cut them to the song and set the titles. You list your shots in a short file and run it from Terminal, as this part has no screens yet.</p>
+        <div class="editor suite" id="edit" role="group" aria-label="The edit behind a finished reel">
+          <div class="program">
+            <video id="hero-reel" src="assets/media/hero-reel.mp4" poster="assets/media/chiang-mai-circuit.jpg" muted loop playsinline preload="auto" width="720" height="1280" data-autoplay aria-label="The finished reel, playing without sound"></video>
+            <p>The finished reel <span class="tc" id="hero-tc">00:00:00</span></p>
+          </div>
+          <div class="desk">
+            <div class="desk-head"><strong>What went in</strong><span>Eight files from one day out</span></div>
+            <div class="bin-grid">
+                  <div data-file="0" class="file"><img src="assets/media/raw/raw4.jpg" alt="" width="135" height="240" loading="lazy" /><span>IMG_2595.MOV</span></div>
+                  <div data-file="1" class="file"><img src="assets/media/raw/raw3.jpg" alt="" width="135" height="240" loading="lazy" /><span>FF2905C1.jpg</span></div>
+                  <div data-file="2" class="file"><img src="assets/media/raw/raw2.jpg" alt="" width="135" height="240" loading="lazy" /><span>FA7B11C8.jpg</span></div>
+                  <div data-file="3" class="file"><img src="assets/media/raw/raw7.jpg" alt="" width="135" height="240" loading="lazy" /><span>IMG_2618.MOV</span></div>
+                  <div data-file="4" class="file"><img src="assets/media/raw/raw6.jpg" alt="" width="135" height="240" loading="lazy" /><span>IMG_2616.MOV</span></div>
+                  <div data-file="5" class="file"><img src="assets/media/raw/raw1.jpg" alt="" width="135" height="240" loading="lazy" /><span>GoPro.MP4</span></div>
+                  <div data-file="6" class="file"><img src="assets/media/raw/raw5.jpg" alt="" width="135" height="240" loading="lazy" /><span>IMG_2601.HEIC</span></div>
+                  <div data-file="7" class="file unused"><img src="assets/media/raw/raw8.jpg" alt="" width="135" height="240" loading="lazy" /><span>IMG_2620.MOV</span></div>
+                </div>
+              
+            <div class="desk-head"><strong>What came out</strong><span class="bpm"><span class="pulse" id="pulse"></span>Beat <span id="beat">01</span> of 4</span></div>
+            <div class="timeline">
+              <div class="tl-grid">
+                  <span class="hd">Time</span>
+                  <div class="ruler" aria-hidden="true">
+                    <span style="left:0%">00:00</span><span style="left:23.7%">00:05</span><span style="left:47.4%">00:10</span><span style="left:71.1%">00:15</span><span style="left:94.8%">00:20</span>
+                  </div>
+                  <span class="hd">Effect</span>
+                  <div class="fxlane" aria-hidden="true">
+                    <b style="left:22.18%;width:calc(13.37% - 2px);background:var(--c-violet)">photo in 3D</b>
+                    <b style="left:35.55%;width:calc(13.36% - 2px);background:var(--c-amber)">title in the road</b>
+                    <b style="left:48.91%;width:calc(8.82% - 2px);background:var(--c-pink)">kart wipes it</b>
+                    <b style="left:68.87%;width:calc(13.36% - 2px);background:var(--accent)">whip pan</b>
+                    <b style="left:82.23%;width:calc(17.77% - 2px);background:var(--c-amber)">title behind</b>
+                  </div>
+                  <span class="hd">Video</span>
+                  <div class="track" id="track">
+                    <button type="button" class="seg" aria-label="Jump to shot 1" data-file="0" data-from="0" data-to="4.68" style="width:calc(22.18% - 2px)"><img src="assets/media/raw/raw4.jpg" alt="" /><i>1</i></button>
+                    <button type="button" class="seg" aria-label="Jump to shot 2" data-file="1" data-from="4.68" data-to="6.10" style="width:calc(6.73% - 2px);--clip:var(--c-violet)"><img src="assets/media/raw/raw3.jpg" alt="" /><i>2</i></button>
+                    <button type="button" class="seg" aria-label="Jump to shot 3" data-file="2" data-from="6.10" data-to="7.50" style="width:calc(6.64% - 2px);--clip:var(--c-violet)"><img src="assets/media/raw/raw2.jpg" alt="" /><i>3</i></button>
+                    <button type="button" class="seg" aria-label="Jump to shot 4" data-file="3" data-from="7.50" data-to="10.32" style="width:calc(13.36% - 2px);--clip:var(--c-amber)"><img src="assets/media/raw/raw7.jpg" alt="" /><i>4</i></button>
+                    <button type="button" class="seg" aria-label="Jump to shot 5" data-file="4" data-from="10.32" data-to="12.18" style="width:calc(8.82% - 2px);--clip:var(--c-pink)"><img src="assets/media/raw/raw6.jpg" alt="" /><i>5</i></button>
+                    <button type="button" class="seg" aria-label="Jump to shot 6" data-file="5" data-from="12.18" data-to="14.53" style="width:calc(11.14% - 2px)"><img src="assets/media/raw/raw1.jpg" alt="" /><i>6</i></button>
+                    <button type="button" class="seg" aria-label="Jump to shot 7" data-file="5" data-from="14.53" data-to="17.35" style="width:calc(13.36% - 2px);--clip:var(--accent)"><img src="assets/media/raw/raw1.jpg" alt="" /><i>7</i></button>
+                    <button type="button" class="seg" aria-label="Jump to shot 8" data-file="6" data-from="17.35" data-to="21.10" style="width:calc(17.77% - 2px);--clip:var(--c-amber)"><img src="assets/media/raw/raw5.jpg" alt="" /><i>8</i></button>
+                    <div class="beats" id="beats" aria-hidden="true"></div>
+                  </div>
+                  <span class="hd">Song</span>
+                  <div class="wave" id="wave" aria-hidden="true"></div>
+                  <div class="playhead" id="playhead" aria-hidden="true"></div>
+                </div>
             </div>
           </div>
-          <ul class="hero-posts" aria-label="Three posts made with Jauntcut">
-            <li><img src="assets/media/chiang-mai-circuit.jpg" alt="A kart track under the title Chiang Mai" width="720" height="1280" /><span>Reel</span></li>
-            <li><img src="assets/media/made/story-2.jpg" alt="A route drawn on a map from Muscat to Zanzibar" width="540" height="960" /><span>Narrated video</span></li>
-            <li><img src="assets/media/made/south-coast-1.jpg" alt="A beach from the air with the words Sri Lanka's south coast along its curve" width="864" height="1080" /><span>Carousel</span></li>
-          </ul>
         </div>
-      </div>
+        <p class="under">This is a real edit. The shot on screen lights up the file it came from, and every cut lands on a beat of the song. Press a shot to jump to it.</p>
+      
+    </div></section>
 
-    </section>
-
-    <!-- 01 WHAT IT MAKES -->
-    <section class="sec" id="what" aria-labelledby="what-title">
-      <div class="wrap">
-        <div class="sec-head">
-          <div class="sec-num"><b>01</b> What it makes</div>
-          <div>
-            <h2 id="what-title" data-split>Three kinds <span class="it">of post.</span></h2>
-            <p class="sec-lead" data-reveal>Pick one and read across: what you bring, what you write, what Jauntcut does, and what you get.</p>
-          </div>
-        </div>
-        <table class="kinds" role="table" aria-labelledby="what-title" data-reveal>
-          <thead role="rowgroup">
-            <tr role="row"><th role="columnheader" scope="col">Kind of post</th><th role="columnheader" scope="col">You bring</th><th role="columnheader" scope="col">You write</th><th role="columnheader" scope="col">Jauntcut does</th><th role="columnheader" scope="col">You get</th></tr>
-          </thead>
-          <tbody role="rowgroup">
-            <tr role="row" style="--k:var(--accent)">
-              <th role="rowheader" scope="row"><span class="k-name">Reel</span><span class="k-line">Your clips, cut to a song</span>
-                <a class="k-more" href="effects">See the reel effects →</a></th>
-              <td role="cell"><span class="k-lab" aria-hidden="true">You bring</span>Your own clips or photos, and a song.</td>
-              <td role="cell"><span class="k-lab" aria-hidden="true">You write</span>One file: which shots, in what order, and for how many beats.</td>
-              <td role="cell"><span class="k-lab" aria-hidden="true">Jauntcut does</span>Finds the beat, rates each clip for blur and shake, and makes every cut land in time.</td>
-              <td role="cell"><span class="k-lab" aria-hidden="true">You get</span>A vertical video, 20 to 45 seconds.</td>
-            </tr>
-            <tr role="row" style="--k:var(--c-violet-text)">
-              <th role="rowheader" scope="row"><span class="k-name">Narrated video</span><span class="k-line">One idea, told by a voice</span></th>
-              <td role="cell"><span class="k-lab" aria-hidden="true">You bring</span>An idea: a place, a what if, how something works. No footage needed.</td>
-              <td role="cell"><span class="k-lab" aria-hidden="true">You write</span>The script with its sources, and the scenes that go with it.</td>
-              <td role="cell"><span class="k-lab" aria-hidden="true">Jauntcut does</span>Records the narrator through your own ElevenLabs account, prepares the map, finds photos you may use, and adds sounds such as waves.</td>
-              <td role="cell"><span class="k-lab" aria-hidden="true">You get</span>A vertical video, 75 to 120 seconds.</td>
-            </tr>
-            <tr role="row" style="--k:var(--c-amber)">
-              <th role="rowheader" scope="row"><span class="k-name">Carousel</span><span class="k-line">Slides to swipe through</span></th>
-              <td role="cell"><span class="k-lab" aria-hidden="true">You bring</span>A subject, a trip or a set of tips. No photos needed.</td>
-              <td role="cell"><span class="k-lab" aria-hidden="true">You write</span>The words with their sources, and the design of each slide.</td>
-              <td role="cell"><span class="k-lab" aria-hidden="true">Jauntcut does</span>Finds photos you may use, and checks that each price and visa rule has a source and that the days are possible.</td>
-              <td role="cell"><span class="k-lab" aria-hidden="true">You get</span>2 to 10 slides, with a caption and photo credits.</td>
-            </tr>
-          </tbody>
-        </table>
-        <dl class="made-more" data-reveal>
-          <div><dt>Stuck for an idea?</dt><dd>It gathers topics from public sources: history, travel, what if, space, how things work, facts, farming, defence and the news explained. You pick.</dd></div>
-          <div><dt>Posting</dt><dd>Jauntcut puts the files, the words and the steps in one folder. You post it yourself, and no account is connected.</dd></div>
-        </dl>
-      </div>
-    </section>
-
-    <!-- 02 HOW IT WORKS -->
-    <section class="sec" id="how" aria-labelledby="how-title" style="padding-top:40px">
-      <div class="wrap">
-        <div class="sec-head">
-          <div class="sec-num"><b>02</b> How it works</div>
-          <div>
-            <h2 id="how-title" data-split>You write it. <span class="it">Jauntcut checks and makes it.</span></h2>
-            <p class="sec-lead" data-reveal>Here is one slide of a real carousel about Sri Lanka's south coast, from the file to the finished picture. Reels and narrated videos work the same way, with a different file.</p>
-          </div>
-        </div>
-        <div class="pipeline flow" id="pipeline">
-          <div class="step" data-reveal style="--d:0;--k:var(--accent)">
-            <span class="step-n">01</span>
-            <h3>You write a file</h3>
-            <p>The words, and where each fact comes from. A second file holds the slide's design.</p>
-            <pre class="step-vis mini-code" tabindex="0" aria-label="Part of the carousel file"><code><span class="c">// the words on the slide</span>
-title: <span class="s">"Start with the train"</span>,
-how: <span class="s">"Colombo Fort to Galle takes 2 to 3 hours."</span>,
-thirdFare: <span class="s">"Rs 240"</span>,
-secondFare: <span class="s">"Rs 500"</span>,
-
-<span class="c">// where the facts come from</span>
-backs: [<span class="s">"takes 2 to 3 hours"</span>, <span class="s">"Rs 240"</span>, <span class="s">"Rs 500"</span>],
-url: <span class="s">"slrailwayforum.com/timetables/…"</span>,
-checked: <span class="s">"2026-12-25"</span></code></pre>
-          </div>
-          <div class="step" data-reveal style="--d:1;--k:var(--accent)">
-            <span class="step-n">02</span>
-            <h3>You run the check</h3>
-            <p>One command in Terminal. A price without a source stops here, and it tells you which one.</p>
-            <pre class="step-vis mini-code" tabindex="0" aria-label="Part of what the check prints"><code><span class="c">$ npm run carousel south-coast check</span>
-
-Backed by a source: 13
-  "takes 2 to 3 hours"
-     2026-12-25  slrailwayforum.com
-  "Rs 240"
-     2026-12-25  slrailwayforum.com
-  "Rs 500"
-     2026-12-25  slrailwayforum.com
-
-<span class="g">carousel check: 0 problems</span></code></pre>
-          </div>
-          <div class="step" data-reveal style="--d:2;--k:var(--accent)">
-            <span class="step-n">03</span>
-            <h3>You get the post</h3>
-            <p>The same command without <code>check</code> saves the slides, caption and photo credits, ready to upload.</p>
-            <img class="step-post" src="assets/media/made/south-coast-3.jpg" alt="The finished slide: Start with the train. Colombo Fort to Galle takes 2 to 3 hours. Third class Rs 240, second class Rs 500. Checked 25 Dec 2026. A blue and white train on the tracks." width="864" height="1080" loading="lazy" />
-          </div>
-        </div>
-        <p class="flow-note">The file and the output are shortened. Photo: <a href="https://commons.wikimedia.org/wiki/File:Colombo_Fort_Railway_station_-_panoramio.jpg" target="_blank" rel="noopener">Alexey Komarov</a>, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>, cropped, with words added.</p>
-      </div>
-    </section>
-
-    <!-- 03 CHECKS -->
-    <section class="sec" id="checks" aria-labelledby="checks-title" style="padding-top:40px">
-      <div class="wrap">
-        <div class="sec-head">
-          <div class="sec-num"><b>03</b> The checks</div>
-          <div>
-            <h2 id="checks-title" data-split>It stops you <span class="it">before a mistake goes out.</span></h2>
-            <p class="sec-lead" data-reveal>If a check fails, it says what to fix. It can tell that a source is missing, not whether a source is right, so you still read those yourself.</p>
-          </div>
-        </div>
-        <div class="plain thirds" data-reveal>
-          <div><h3>A reel stops for</h3><ul><li>The same scene shown twice</li><li>Text over a face</li><li>Footage too small to fill the screen</li><li>A shot that holds too long</li><li>Black or frozen frames</li></ul></div>
-          <div><h3>A narrated video stops for</h3><ul><li>A script under 75 or over 120 seconds</li><li>Fewer than five viewer questions answered</li><li>A number without a source</li><li>Words hidden behind the app's own buttons</li><li>A picture with no licence on file</li></ul></div>
-          <div><h3>A carousel stops for</h3><ul><li>A price or visa rule without a source and a date</li><li>Words too small, too faint or too near the edge</li><li>A day plan nobody could travel</li><li>A photo with no licence on file</li></ul></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 04 EXAMPLES -->
-    <section class="sec" id="makes" aria-labelledby="makes-title" style="padding-top:40px">
-      <div class="wrap">
-        <div class="sec-head">
-          <div class="sec-num"><b>04</b> Examples</div>
-          <div>
-            <h2 id="makes-title" data-split>Finished posts, <span class="it">each its own look.</span></h2>
-            <p class="sec-lead" data-reveal>One narrated video, one carousel and three reels, all made with Jauntcut.</p>
-          </div>
-        </div>
-        <div class="made-story">
-          <div data-reveal>
-            <h3>Narrated video</h3>
-            <p>A sultan moved his capital from Oman to an island in Africa. A narrator tells the story, over maps and drawings that move with the words.</p>
-            <p>These are three frames from it.</p>
-          </div>
-          <div class="made-frames" data-reveal>
-            <img src="assets/media/made/story-1.jpg" alt="A map of Arabia with Muscat circled: This sultan moved his capital from Arabia to an island in Africa" width="540" height="960" loading="lazy" />
-            <img src="assets/media/made/story-2.jpg" alt="A red route drawn down the African coast from Muscat to Zanzibar" width="540" height="960" loading="lazy" />
-            <img src="assets/media/made/story-3.jpg" alt="The royal seal over the sea: Said died in 1856, his sons quarrelled, and in 1861" width="540" height="960" loading="lazy" />
-          </div>
-        </div>
-        <div class="made-slides">
-          <div class="swipe" data-swipe role="group" aria-roledescription="carousel" aria-label="Three days on Sri Lanka's south coast, 8 slides" data-reveal>
-            <div class="swipe-frame">
-              <ul class="swipe-track" tabindex="0" aria-label="Slides">
-              <li><img src="assets/media/made/south-coast-1.jpg" alt="Sri Lanka's south coast, three days by train and tuk-tuk. The curved beach at Mirissa from the air." width="864" height="1080" loading="lazy" draggable="false" /></li>
-              <li><img src="assets/media/made/south-coast-2.jpg" alt="Five stops, one shore: Galle Fort, Koggala, Weligama, Mirissa and Dondra Head." width="864" height="1080" loading="lazy" draggable="false" /></li>
-              <li><img src="assets/media/made/south-coast-3.jpg" alt="Start with the train. Colombo Fort to Galle takes 2 to 3 hours: Rs 240 in third class, Rs 500 in second. Checked 25 Dec 2026. A blue and white train at Colombo Fort." width="864" height="1080" loading="lazy" draggable="false" /></li>
-              <li><img src="assets/media/made/south-coast-4.jpg" alt="Day 1, down to the fort: leave Colombo Fort at 08:30, Galle Fort from 12:00 to 18:30. A red tuk-tuk beside a white colonnade." width="864" height="1080" loading="lazy" draggable="false" /></li>
-              <li><img src="assets/media/made/south-coast-5.jpg" alt="Day 2, three stops by tuk-tuk: Koggala, Weligama and Mirissa. A stilt fisherman above the surf." width="864" height="1080" loading="lazy" draggable="false" /></li>
-              <li><img src="assets/media/made/south-coast-6.jpg" alt="Day 3, to the end of the island: whale boats at Mirissa, then Dondra Head and its white lighthouse among palms." width="864" height="1080" loading="lazy" draggable="false" /></li>
-              <li><img src="assets/media/made/south-coast-7.jpg" alt="Before you fly, for Indian passports: the tourist visa is free for a stay of 30 days, and you still have to apply for an ETA. Checked 25 Dec 2026. Two people in a boat on a pink sea." width="864" height="1080" loading="lazy" draggable="false" /></li>
-              <li><img src="assets/media/made/south-coast-8.jpg" alt="Save this for the trip: the three days in short, over fishing stilts in a pink sea." width="864" height="1080" loading="lazy" draggable="false" /></li>
-              </ul>
-              <span class="swipe-count" aria-live="polite" hidden></span>
-              <button class="swipe-btn prev" type="button" aria-label="Previous slide" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button>
-              <button class="swipe-btn next" type="button" aria-label="Next slide" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button>
+    <div class="room suite" id="room">
+      <section class="sec-inner" aria-labelledby="room-title">
+        <div class="wrap">
+          <h2 id="room-title">It looks at every frame before it cuts</h2>
+          <p class="lead">When you bring your own clips, Jauntcut finds the subject, the distance and the face in each shot, all on your Mac. Then it uses them.</p>
+          <div class="vision">
+          <!-- Each reading shows what the model measured, then what the editor does with it. -->
+          <div class="viewer" id="viewer">
+            <div class="rd on" data-an="input" data-say="frame › 960×540 · loaded" data-fx="">
+              <img class="an" src="assets/media/vision-input.jpg?v=4" alt="Raw GoPro frame: a paramotor pilot in a red suit above a green valley" width="960" height="540" loading="lazy" />
             </div>
-            <div class="swipe-dots" aria-hidden="true"></div>
-            <details class="swipe-credits">
-              <summary>Photo credits</summary>
-              <p>From Wikimedia Commons, cropped, with words added.</p>
-              <ul>
-                <li>Slides 1 and 2: <a href="https://commons.wikimedia.org/wiki/File:Mirissa_aerial_(29781042340).jpg" target="_blank" rel="noopener">Mirissa aerial (29781042340)</a> by dronepicr, <a href="https://creativecommons.org/licenses/by/2.0/" target="_blank" rel="noopener">CC BY 2.0</a></li>
-                <li>Slide 3: <a href="https://commons.wikimedia.org/wiki/File:Colombo_Fort_Railway_station_-_panoramio.jpg" target="_blank" rel="noopener">Colombo Fort Railway station - panoramio</a> by Alexey Komarov, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a></li>
-                <li>Slide 4: <a href="https://commons.wikimedia.org/wiki/File:Galle_red_tuk-tuk_(8412665414).jpg" target="_blank" rel="noopener">Galle red tuk-tuk (8412665414)</a> by Jérôme Decq from Boulogne-Billancourt, France, <a href="https://creativecommons.org/licenses/by/2.0/" target="_blank" rel="noopener">CC BY 2.0</a></li>
-                <li>Slide 5: <a href="https://commons.wikimedia.org/wiki/File:Stockfischer_Sri_lanka_(29445688134).jpg" target="_blank" rel="noopener">Stockfischer Sri lanka (29445688134)</a> by dronepicr, <a href="https://creativecommons.org/licenses/by/2.0/" target="_blank" rel="noopener">CC BY 2.0</a></li>
-                <li>Slide 6: <a href="https://commons.wikimedia.org/wiki/File:%D0%9C%D0%B0%D1%82%D0%B0%D1%80%D0%B0._%D0%9C%D0%B0%D1%8F%D0%BA._-_panoramio.jpg" target="_blank" rel="noopener">Матара. Маяк. - panoramio</a> by vivali, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a></li>
-                <li>Slides 7 and 8: <a href="https://commons.wikimedia.org/wiki/File:Mirissa_(6927919511).jpg" target="_blank" rel="noopener">Mirissa (6927919511)</a> by Arian Zwegers, <a href="https://creativecommons.org/licenses/by/2.0/" target="_blank" rel="noopener">CC BY 2.0</a></li>
-              </ul>
-            </details>
+            <div class="rd" data-an="subject" data-say="vision › subject mask · 1 found" data-fx="title behind the subject">
+              <div class="an an-subject">
+                <img class="bg" src="assets/media/vision-input.jpg?v=4" alt="" width="960" height="540" loading="lazy" />
+                <img class="cut" src="assets/media/vision-cutout.webp?v=4" alt="The pilot cut out of the frame, outlined" width="960" height="540" loading="lazy" />
+              </div>
+              <div class="fx fx-title" aria-label="The title PARAMOTORING set behind the pilot">
+                <img class="bg" src="assets/media/vision-input.jpg?v=4" alt="" width="960" height="540" loading="lazy" />
+                <span class="shade" aria-hidden="true"></span>
+                <span class="ttl" aria-hidden="true"><span>Paramotoring</span></span>
+                <img class="cut" src="assets/media/vision-cutout.webp?v=4" alt="" width="960" height="540" loading="lazy" />
+              </div>
+            </div>
+            <div class="rd" data-an="depth" data-say="depth anything v2 › near to far map" data-fx="3D push-in">
+              <img class="an" src="assets/media/vision-depth.jpg" alt="Depth map: the pilot bright and warm, the valley dark" width="960" height="540" loading="lazy" />
+              <div class="fx fx-depth" aria-label="The pilot lifted off the valley: the camera pushes in and the pilot comes forward faster than the land behind">
+                <div class="rig">
+                  <img class="bg" src="assets/media/vision-input.jpg?v=4" alt="" width="960" height="540" loading="lazy" />
+                  <img class="cut" src="assets/media/vision-cutout.webp?v=4" alt="" width="960" height="540" loading="lazy" />
+                </div>
+              </div>
+            </div>
+            <div class="rd" data-an="attention" data-say="saliency › attention + face box" data-fx="caption placed in the quiet sky">
+              <img class="an" src="assets/media/vision-attention.jpg" alt="Attention heat map centred on the pilot, with the face boxed" width="960" height="540" loading="lazy" />
+              <div class="fx fx-place" aria-label="The caption Above the valley placed in the open sky, away from the pilot's face">
+                <img class="bg" src="assets/media/vision-input.jpg?v=4" alt="" width="960" height="540" loading="lazy" />
+                <span class="face" aria-hidden="true"><i>face</i></span>
+                <span class="cap" aria-hidden="true"><b>Above the valley</b><small>Placed clear of the face</small></span>
+              </div>
+            </div>
+            <span class="scan" aria-hidden="true"></span>
+            <div class="sci" aria-hidden="true">
+              <span class="grid"></span>
+              <i class="br tl"></i><i class="br tr"></i><i class="br bl"></i><i class="br bri"></i>
+              <div class="mk mk-input"><span class="xh"></span><b>Raw frame · 960 × 540</b></div>
+              <div class="mk mk-subject"><span class="box"><i></i><i></i><i></i><i></i></span><b>Subject · locked</b></div>
+              <div class="mk mk-depth"><span class="gauge"><em>Near</em><em>Far</em><span class="tick"></span></span><span class="pin p1"><b>Near</b></span><span class="pin p2"><b>Far</b></span></div>
+              <div class="mk mk-attention"><span class="ret"></span><b>Fixation · face</b></div>
+              <div class="log"><span id="sci-log"></span></div>
+            </div>
           </div>
-          <div data-reveal>
-            <h3>Carousel</h3>
-            <p>Three days on Sri Lanka's south coast, by train and tuk-tuk. Swipe through all eight slides.</p>
-            <p>The photos are by people who share their work freely, and each one is credited.</p>
+          <div class="readings" role="tablist" aria-label="Readings of the frame">
+            <button class="reading on" type="button" role="tab" aria-selected="true" style="--k:var(--text)"><span><strong>Input</strong><small>The raw frame, before any edit.</small></span><span class="bar"></span></button>
+            <button class="reading" type="button" role="tab" aria-selected="false" style="--k:var(--c-teal)"><span><strong>Subject</strong><small>Cut out, so a title can sit behind the subject.</small></span><span class="bar"></span></button>
+            <button class="reading" type="button" role="tab" aria-selected="false" style="--k:var(--c-amber)"><span><strong>Depth</strong><small>How far away everything is, for a 3D push-in.</small></span><span class="bar"></span></button>
+            <button class="reading" type="button" role="tab" aria-selected="false" style="--k:var(--accent)"><span><strong>Attention</strong><small>Where the eye goes, so text lands clear of the face.</small></span><span class="bar"></span></button>
           </div>
         </div>
-        <div class="made-reels" id="reels">
-          <h3 data-reveal>Reels</h3>
-          <p data-reveal>Tap one to play it here without sound, or watch it with its music on Instagram. <a href="effects">How the effects work →</a></p>
-          <div class="reels">
-            <figure data-reveal style="--d:0">
-              <button class="reel-btn" type="button" aria-pressed="false" aria-label="Play the Chiang Mai Circuit reel"><video src="assets/media/chiang-mai-circuit.mp4" data-poster="assets/media/chiang-mai-circuit.jpg" muted loop playsinline preload="none" width="720" height="1280"></video><span class="glare"></span><span class="dur">0:21</span><span class="num">01</span><span class="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l14 8-14 8z"/></svg></span></button>
+        </div>
+      </section>
+      <section class="pin" id="scene" aria-labelledby="scene-title" data-pin><div class="pin-inner"><div class="wrap">
+        <h2 id="scene-title">The title sits in the road, and the kart drives over it</h2>
+        <div class="showcase">
+            <div class="stage" id="stage-circuit">
+              <div class="stack" data-stack>
+                <div class="layer base" style="--z:0"><img src="assets/media/circuit-plate.jpg" alt="Raw footage: the kart track with a kart passing" width="720" height="1280" loading="lazy" /><span class="edge"></span><span class="tag">footage</span></div>
+                <div class="layer" style="--z:160"><img src="assets/media/circuit-title.png" alt="The title CHIANG MAI on its own, tracked to the road" width="720" height="1280" loading="lazy" /><span class="edge"></span><span class="tag">title, tracked to the road</span></div>
+                <div class="layer" style="--z:320"><img src="assets/media/circuit-kart.png" alt="The kart cut out of the frame" width="720" height="1280" loading="lazy" /><span class="edge"></span><span class="tag">kart, cut out per frame</span></div>
+              </div>
+              <div class="stage-ctl"><button class="toggle" type="button" aria-pressed="false" data-toggle="stage-circuit">Separate layers</button></div>
+            </div>
+            <div class="side">
+              <div class="clip">
+                <div class="clip-frame"><video src="assets/media/circuit-scene.mp4" data-poster="assets/media/circuit-final.jpg" muted loop playsinline preload="none" width="720" height="1280" data-autoplay></video></div>
+                <div class="clip-cap"><span class="label">Result</span></div>
+              </div>
+              <ol class="notes" data-notes>
+                <li class="on"><div><strong>Tracked to the ground.</strong> The letters are pinned to the ground in the shot and move with the camera, rising into place on the beat.</div></li>
+                <li><div><strong>Cut out every frame.</strong> Apple Vision separates the moving subject from the background, frame by frame, so it passes in front of the words.</div></li>
+                <li><div><strong>Then it erases them.</strong> When the subject crosses the title, it wipes the letters away as it passes.</div></li>
+              </ol>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+      <section class="pin" id="depth" aria-labelledby="depth-title" data-pin><div class="pin-inner"><div class="wrap">
+        <h2 id="depth-title">One flat photo, sliced by distance</h2>
+        <div class="showcase">
+            <div class="stage" id="stage-depth">
+              <div class="stack" data-stack>
+                <div class="layer base" style="--z:0"><img src="assets/media/depth-base.jpg" alt="The full photo: red-leaved plants in front of a white wall and a window" width="540" height="960" loading="lazy" /><span class="edge"></span><span class="tag">far, the whole photo</span></div>
+                <div class="layer" style="--z:100"><img src="assets/media/depth-slice-2.webp" alt="" width="540" height="960" loading="lazy" /><span class="edge"></span><span class="tag">plane 2</span></div>
+                <div class="layer" style="--z:200"><img src="assets/media/depth-slice-4.webp" alt="" width="540" height="960" loading="lazy" /><span class="edge"></span><span class="tag">plane 4</span></div>
+                <div class="layer" style="--z:300"><img src="assets/media/depth-slice-6.webp" alt="" width="540" height="960" loading="lazy" /><span class="edge"></span><span class="tag">plane 6</span></div>
+                <div class="layer" style="--z:400"><img src="assets/media/depth-slice-8.webp" alt="" width="540" height="960" loading="lazy" /><span class="edge"></span><span class="tag">near</span></div>
+              </div>
+              <div class="stage-ctl"><button class="toggle" type="button" aria-pressed="false" data-toggle="stage-depth">Separate layers</button></div>
+            </div>
+            <div class="side">
+              <div class="clip">
+                <div class="clip-frame"><video src="assets/media/versailles-depth.mp4" muted loop playsinline preload="none" width="720" height="1280" data-autoplay></video></div>
+                <div class="clip-cap"><span class="label">Result</span></div>
+              </div>
+              <ol class="notes" data-notes>
+                <li class="on"><div><strong>Depth, measured locally.</strong> Apple's Core ML build of Depth Anything V2 runs on the laptop. No cloud call.</div></li>
+                <li><div><strong>Near moves faster.</strong> Nearer planes push in faster than far ones, which is what reads as real depth.</div></li>
+                <li><div><strong>The far plane stays whole.</strong> Slicing distant depth streaked skies, so everything far away moves as one.</div></li>
+              </ol>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+      <section class="sec-inner" aria-label="More that one photo can do">
+        <div class="wrap">
+          <div class="trio">
+          <figure>
+            <div class="clip"><div class="clip-frame"><video src="assets/media/versailles-portal.mp4" muted loop playsinline preload="none" width="720" height="1280" data-autoplay></video></div></div>
+            <figcaption><strong>Through a real doorway</strong>The camera pushes into a doorway or arch in the photo, and the next shot opens inside it.</figcaption>
+          </figure>
+          <figure>
+            <div class="clip"><div class="clip-frame liftoff" role="img" aria-label="A paraglider wing cut out of the sky and lifted towards the camera while the mountains behind it drift slowly">
+              <img class="lo-bg" src="assets/media/liftoff-plate.jpg" alt="" width="720" height="1280" loading="lazy" />
+              <img class="lo-fg" src="assets/media/liftoff-wing.webp" alt="" width="720" height="1280" loading="lazy" />
+            </div></div>
+            <figcaption><strong>Lift-off parallax</strong>The subject is cut out of a still and drifts towards the camera faster than the background, so one photo moves like a shot.</figcaption>
+          </figure>
+          <figure>
+            <div class="clip"><div class="clip-frame"><img src="assets/media/depth-map.jpg" alt="Depth map of the photo: the plants warm and bright, the wall behind them darker" width="540" height="960" loading="lazy" /></div></div>
+            <figcaption><strong>The depth map</strong>Warm is near, dark is far. Every plane above is cut from this one image.</figcaption>
+          </figure>
+        </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="sec" id="posts" aria-label="Finished reels"><div class="wrap"><div class="made"><div class="reels"><div><h3>Three finished reels</h3><p class="about">Each place gets its own lettering and its own way of moving from shot to shot. They play here without sound.</p></div><figure>
+              <button class="reel-btn" type="button" aria-pressed="false" aria-label="Play the Chiang Mai Circuit reel"><video src="assets/media/chiang-mai-circuit.mp4" data-poster="assets/media/chiang-mai-circuit.jpg" muted loop playsinline preload="none" width="720" height="1280"></video><span class="dur">0:21</span><span class="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l14 8-14 8z"/></svg></span></button>
               <figcaption><strong>Chiang Mai Circuit</strong>Race lettering, titles set into the track, a whip pan on the beat.<a class="ig" href="https://www.instagram.com/p/DebBSQ_PpcA/" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="17.4" cy="6.6" r="1.2" fill="currentColor"/></svg>Watch with sound on Instagram</a></figcaption>
-            </figure>
-            <figure data-reveal style="--d:1">
-              <button class="reel-btn" type="button" aria-pressed="false" aria-label="Play the Artistic Village reel"><video src="assets/media/artistic-village.mp4" data-poster="assets/media/artistic-village.jpg" muted loop playsinline preload="none" width="720" height="1280"></video><span class="glare"></span><span class="dur">0:24</span><span class="num">02</span><span class="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l14 8-14 8z"/></svg></span></button>
+            </figure><figure>
+              <button class="reel-btn" type="button" aria-pressed="false" aria-label="Play the Artistic Village reel"><video src="assets/media/artistic-village.mp4" data-poster="assets/media/artistic-village.jpg" muted loop playsinline preload="none" width="720" height="1280"></video><span class="dur">0:24</span><span class="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l14 8-14 8z"/></svg></span></button>
               <figcaption><strong>Artistic Village</strong>A handwritten title and a sketch that paints itself into the next shot.<a class="ig" href="https://www.instagram.com/p/DedtKM8PO8W/" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="17.4" cy="6.6" r="1.2" fill="currentColor"/></svg>Watch with sound on Instagram</a></figcaption>
-            </figure>
-            <figure data-reveal style="--d:2">
-              <button class="reel-btn" type="button" aria-pressed="false" aria-label="Play the Paramotoring reel"><video src="assets/media/paramotoring.mp4" data-poster="assets/media/paramotoring.jpg" muted loop playsinline preload="none" width="720" height="1280"></video><span class="glare"></span><span class="dur">0:31</span><span class="num">03</span><span class="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l14 8-14 8z"/></svg></span></button>
+            </figure><figure>
+              <button class="reel-btn" type="button" aria-pressed="false" aria-label="Play the Paramotoring reel"><video src="assets/media/paramotoring.mp4" data-poster="assets/media/paramotoring.jpg" muted loop playsinline preload="none" width="720" height="1280"></video><span class="dur">0:31</span><span class="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l14 8-14 8z"/></svg></span></button>
               <figcaption><strong>Paramotoring</strong>Wide GoPro footage reframed into distinct angles; lift-off lands on the drop.<a class="ig" href="https://www.instagram.com/p/DelD2fCvDuh/" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="17.4" cy="6.6" r="1.2" fill="currentColor"/></svg>Watch with sound on Instagram</a></figcaption>
-            </figure>
-          </div>
+            </figure></div>
+        </div></div></section>
+
+    <section class="sec" id="checks" aria-labelledby="checks-title">
+      <div class="wrap">
+        <h2 id="checks-title">It stops a mistake before it goes out</h2>
+        <p class="lead">When a check fails, it says what to fix. It can tell that a source is missing, not that a source is wrong, so read those yourself.</p>
+        <div class="stops">
+          <div><h3>A narrated video stops for</h3><ul><li>A script under 75 or over 120 seconds</li><li>Fewer than five viewer questions answered</li><li>A number without a source</li><li>Words hidden behind the app’s own buttons</li></ul></div>
+          <div><h3>A carousel stops for</h3><ul><li>A price or visa rule without a source and a date</li><li>Words too small, too faint or too near the edge</li><li>A day plan nobody could travel</li><li>A photo with no licence on file</li></ul></div>
+          <div><h3>A reel stops for</h3><ul><li>The same scene shown twice</li><li>Text over a face</li><li>A shot that holds too long</li><li>Black or frozen frames</li></ul></div>
         </div>
       </div>
     </section>
 
-    <!-- 05 WHO IT IS FOR -->
-    <section class="sec" id="fit" aria-labelledby="fit-title" style="padding-top:40px">
+    <section class="sec" id="private" aria-labelledby="private-title">
       <div class="wrap">
-        <div class="sec-head">
-          <div class="sec-num"><b>05</b> Who it's for</div>
+        <h2 id="private-title">What leaves your Mac, and what doesn’t</h2>
+        <div class="leaves">
+          <div><h3>Stays</h3><p>Your clips and photos, the posts you make, your ideas and your results. Your Instagram and YouTube accounts are never connected.</p></div>
+          <div><h3>Leaves, for a post from an idea</h3><p>The topic, words and pictures go to the assistant you signed in to, and searches go to public sources. The script goes to ElevenLabs when you press Record.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="install" aria-labelledby="install-title">
+      <div class="wrap">
+        <h2 id="install-title">Install it with one line</h2>
+        <div class="get">
           <div>
-            <h2 id="fit-title" data-split>Is it for you <span class="it">today?</span></h2>
+            <div class="term suite"><div class="install"><code>curl -fsSL https://jauntcut.com/install.sh | bash</code><button class="copy" type="button">Copy</button></div></div>
+            <p>Paste it into Terminal. It checks your Mac, asks before it installs what is missing, and tests itself. Run it again to update. <a href="start">Read the full guide</a></p>
           </div>
-        </div>
-        <div class="plain" data-reveal>
-          <div><h3>Yes, if you</h3><ul><li>Have a Mac with macOS 14 or newer</li><li>Are comfortable with Terminal and editing small code files</li><li>Want to decide the words, the shots and the look yourself</li></ul></div>
-          <div><h3>Not yet, if you</h3><ul><li>Want an app with buttons</li><li>Want a finished post from one sentence</li><li>Only use a phone or a Windows PC</li></ul></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 06 INSTALL -->
-    <section class="sec install-sec" id="install" aria-labelledby="install-title" style="padding-top:40px">
-      <div class="wrap">
-        <div class="sec-head">
-          <div class="sec-num"><b>06</b> Install</div>
-          <h2 id="install-title" data-split>One line in Terminal. <span class="it">That's the setup.</span></h2>
-          <p class="sec-lead" data-reveal>The installer checks your Mac, installs what's missing, downloads the model behind the 3D photo moves and tests itself. It never uses sudo, and running it again updates Jauntcut.</p>
-        </div>
-        <div class="term" data-term data-reveal>
-          <div class="term-bar"><span><i></i><i></i><i></i></span><span class="label">Terminal · zsh</span></div>
-          <div class="install">
-            <code>curl -fsSL https://jauntcut.com/install.sh | bash</code>
-            <button class="copy" type="button">Copy</button>
-          </div>
-          <div class="term-out" aria-hidden="true">
-            <div style="--d:0"><span class="ok">✓</span>macOS · Apple silicon · Xcode command-line tools</div>
-            <div style="--d:1"><span class="ok">✓</span>Node · ffmpeg · NumPy and Pillow</div>
-            <div style="--d:2"><span class="ok">✓</span>depth model downloaded and verified</div>
-            <div style="--d:3"><span class="ok">✓</span>self-check passed · Jauntcut is ready in ~/jauntcut</div>
-          </div>
-        </div>
-        <div class="install-meta">
-          <span class="label">macOS 14 (Sonoma) or newer</span>
-          <span class="label">Apple silicon recommended</span>
-          <span class="label">About 2 GB</span>
-          <a class="label" href="start">Read the full guide →</a>
-        </div>
-      </div>
-    </section>
-
-    <!-- 07 NEXT -->
-    <section class="sec" aria-labelledby="road-title" style="padding-top:40px">
-      <div class="wrap">
-        <div class="sec-head">
-          <div class="sec-num"><b>07</b> Next</div>
-          <div>
-            <h2 id="road-title" data-split>Today it runs from Terminal. <span class="it">Next, an app.</span></h2>
-          </div>
-        </div>
-        <div class="road">
-          <div data-reveal style="--d:0"><span class="chip"><span class="dot"></span>Available now</span><h3>One-line install</h3><p>Sets up everything on a Mac and makes your first reel in seven steps.</p></div>
-          <div data-reveal style="--d:1"><span class="chip">Next</span><h3>A Mac app</h3><p>Drop in your footage, pick a look, render. No Terminal and no code.</p></div>
-          <div data-reveal style="--d:2"><span class="chip">Later</span><h3>Directed by a sentence</h3><p>"Moody old village, slow" turned into a checked edit, with a look suggested from the music and footage.</p></div>
+          <ul><li>macOS 14 or newer</li><li>Apple silicon recommended</li><li>About 2 GB of space</li><li>Free, and the code is open</li></ul>
         </div>
       </div>
     </section>
   </main>
-
   <footer class="footer">
     <div class="wrap">
-      <span class="big" aria-hidden="true">Jauntcut</span>
-      <nav aria-label="Footer">
-        <a href="start">Install guide</a>
-        <a href="effects">Reel effects</a>
-        <a href="https://github.com/iamVBJ/jauntcut">Source on GitHub</a>
-        <a href="https://github.com/iamVBJ/jauntcut/issues">Report an issue</a>
-        <a href="https://vaibhav.cc/">Built by Vaibhav Jadhav</a>
-      </nav>
+      <a class="brand" href="" aria-label="Jauntcut home"><img src="favicon.svg?v=10" width="30" height="30" alt="" />Jauntcut</a>
+      <a href="start">Install guide</a>
+      <a href="https://github.com/iamVBJ/jauntcut">Source on GitHub</a>
+      <a href="https://github.com/iamVBJ/jauntcut/issues">Report a problem</a>
+      <a href="https://vaibhav.cc/">Built by Vaibhav Jadhav</a>
     </div>
   </footer>
 
-  <script src="assets/js/site.js?v=22" defer></script>
+  <script src="assets/js/site.js?v=61" defer></script>
+  <script src="assets/js/home.js?v=1" defer></script>
 </body>
 </html>

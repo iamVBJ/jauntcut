@@ -6,50 +6,44 @@
   <title>Get started · Jauntcut</title>
   <meta name="description" content="Install Jauntcut on your Mac with one command and make your first reel: requirements, install options, the rules a reel must pass, every command, and troubleshooting." />
   <link rel="canonical" href="https://jauntcut.com/start" />
-  <meta name="theme-color" content="#0b080a" />
+  <meta name="theme-color" content="#f8fbfa" />
   <meta property="og:title" content="Get started with Jauntcut" />
   <meta property="og:description" content="One command installs Jauntcut on a Mac. Then make your first reel in seven steps." />
   <meta property="og:type" content="article" />
   <meta property="og:url" content="https://jauntcut.com/start" />
-  <meta property="og:image" content="https://jauntcut.com/assets/media/og.jpg?v=4" />
+  <meta property="og:image" content="https://jauntcut.com/assets/media/og.jpg?v=12" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <link rel="icon" href="/favicon.svg?v=8" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
+  <link rel="icon" href="/favicon.svg?v=10" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=10" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=JetBrains+Mono:wght@400;500&display=swap" />
-  <link rel="stylesheet" href="assets/css/site.css?v=50" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@500;600;700&display=swap" />
+  <link rel="stylesheet" href="assets/css/site.css?v=61" />
 </head>
 <body>
 
+  <a class="skip" href="#main">Skip to the page</a>
   <header class="nav">
     <div class="wrap">
-      <a class="brand" href="/" aria-label="Jauntcut home">
-        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#1a1a20"/><rect x=".5" y=".5" width="31" height="31" rx="7.5" fill="none" stroke="#fff" stroke-opacity=".1"/><rect x="5" y="8" width="13" height="4" rx="2" fill="#fff"/><rect x="11" y="14" width="16" height="4" rx="2" fill="#fff" fill-opacity=".72"/><rect x="7" y="20" width="11" height="4" rx="2" fill="#fff" fill-opacity=".42"/><g class="bm-ph"><path d="M19.5 5v22" stroke="#39ff88" stroke-width="2" stroke-linecap="round"/><path d="M17 4.5h5v2.6l-2.5 2-2.5-2z" fill="#39ff88"/></g></svg>
-        <span class="brand-word">Jauntcut</span>
-        <span class="brand-tag">v0.1</span>
-      </a>
-      <ul class="nav-links">
-        <li><a href="/#what">What it makes</a></li>
-        <li><a href="/#how">How it works</a></li>
-        <li><a href="/#makes">Examples</a></li>
-        <li><a href="/effects">Reel effects</a></li>
-        <li class="keep"><a class="gh" href="https://github.com/iamVBJ/jauntcut" aria-label="Jauntcut on GitHub"><svg class="gh-ico" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a></li>
-        <li class="keep nav-install"><a class="btn btn-rec" href="/start">Install</a></li>
+      <a class="brand" href="/" aria-label="Jauntcut home"><img src="/favicon.svg?v=10" width="30" height="30" alt="" />Jauntcut</a>
+      <ul>
+        <li><a href="/#how">Videos</a></li>
+        <li><a href="/#carousel">Carousels</a></li>
+        <li><a href="/#reel">Reels</a></li>
+        <li class="keep"><a href="https://github.com/iamVBJ/jauntcut">GitHub</a></li>
+        <li class="keep"><a class="btn" href="/start">Install</a></li>
       </ul>
     </div>
   </header>
 
-  <main class="docs">
+
+  <main class="docs" id="main">
     <div class="wrap narrow">
-      <span class="chip"><span class="dot"></span>Install guide</span>
-      <h1>Install Jauntcut, <span class="it">make your first reel.</span></h1>
-      <p>Jauntcut runs from Terminal: you describe a post in small code files and run commands. This guide
-      installs it and makes a reel, which needs only one file.
-      <a href="#more">Narrated videos and carousels</a> have their own guides. Installing takes a few minutes, longer on a
-      Mac that doesn't have Apple's developer tools yet. A Mac app that needs no Terminal is next on the
-      <a href="./#road-title">roadmap</a>.</p>
+      <h1>Install Jauntcut, make your first reel.</h1>
+      <p>This guide installs Jauntcut and makes a first reel from your own clips, which runs from Terminal.
+      <a href="#more">Narrated videos and carousels</a> are made on screen instead, in your browser. Installing takes a few
+      minutes, longer on a Mac that doesn't have Apple's developer tools yet.</p>
 
       <ul class="toc">
         <li><a href="#requirements">Requirements</a></li>
@@ -73,7 +67,7 @@
 
       <h2 id="install">Install</h2>
       <p>Open Terminal (in Applications → Utilities), paste this and press Return:</p>
-      <div class="term"><div class="install">
+      <div class="term suite"><div class="install">
         <code>curl -fsSL https://jauntcut.com/install.sh | bash</code>
         <button class="copy" type="button">Copy</button>
       </div></div>
@@ -216,17 +210,15 @@ npm run new night-market</code></pre>
 
   <footer class="footer">
     <div class="wrap">
-      <span class="big">Jauntcut</span>
-      <nav aria-label="Footer">
-        <a href="/">Home</a>
-        <a href="/effects">Reel effects</a>
-        <a href="https://github.com/iamVBJ/jauntcut">Source on GitHub</a>
-        <a href="https://github.com/iamVBJ/jauntcut/issues">Report an issue</a>
-        <a href="https://vaibhav.cc/">Built by Vaibhav Jadhav</a>
-      </nav>
+      <a class="brand" href="/" aria-label="Jauntcut home"><img src="/favicon.svg?v=10" width="30" height="30" alt="" />Jauntcut</a>
+      <a href="/start">Install guide</a>
+      <a href="https://github.com/iamVBJ/jauntcut">Source on GitHub</a>
+      <a href="https://github.com/iamVBJ/jauntcut/issues">Report a problem</a>
+      <a href="https://vaibhav.cc/">Built by Vaibhav Jadhav</a>
     </div>
   </footer>
 
-  <script src="assets/js/site.js?v=22" defer></script>
+
+  <script src="assets/js/site.js?v=61" defer></script>
 </body>
 </html>
