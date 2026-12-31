@@ -4,6 +4,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Series } from "../../src/story/series";
+import { ASSISTANT } from "../assistant";
 import { type AnyStyle, isDeck, sayStyle } from "../styles";
 import { EXTRA, type Extra } from "./design-check";
 import type { Post } from "./look-keep";
@@ -19,7 +20,7 @@ const PLAIN: Manner = { short: false, more: [] };
 export const mannerOf = (root: string, slug: string, p: Post): Manner => {
   const style = styleOf(root, slug)?.style;
   if (p.kind !== "story") return style ? { ...PLAIN, style } : PLAIN;
-  if (style && isDeck(style)) throw new Refused("The style of this post is for a carousel, and this is a video. Take topics/…/style.json away, and the post goes on without a style");
+  if (style && isDeck(style)) throw new Refused(`The style of this post is for a carousel, and this is a video. Ask ${ASSISTANT.name} to remove it. The post then continues without it`);
   const { series } = p.it, short = style?.words.size === "short", has = textOfDesign(root, slug, "scenes.tsx") ?? "";
   const wants: Record<Extra, boolean> = { "story/steady": short || !!series, "story/paper": style?.tone === "playful", "story/borders": !!style && style.pictures !== "photos" && BORDERS.every((f) => existsSync(join(root, f))) };
   return { style, series, short, more: (Object.keys(EXTRA) as Extra[]).filter((m) => wants[m] || new RegExp(`from\\s*["']\\.\\./\\.\\./src/${m}["']`).test(has)) };

@@ -12,7 +12,10 @@ export type Reading = {
   views: number; likes?: number; comments?: number; saves?: number; shares?: number;
 };
 
-const [SOONEST, LATEST, NEAREST] = [7, 30, 7]; // days after posting: views gather for about a week
+export const [SOONEST, LATEST, NEAREST] = [7, 30, 7]; // days after posting: views gather for about a week
+// An account may have been noted as "instagram", by a command. The app and its name are written as they write it.
+export const PLACES = ["Instagram", "YouTube"];
+export const shownPlace = (where: string) => PLACES.find((p) => p.toLowerCase() === where.toLowerCase()) ?? where;
 const FEWEST = 4; // posts on an account, before one of them can be called usual
 const LUCK = 10; // points only for what chance does at most once in this many times
 
@@ -54,12 +57,12 @@ export const standings = (readings: Reading[]): { posts: Standing[]; left: strin
   const left: string[] = [], counted: { r: Reading; times: number }[] = [];
   const usable = [...groupBy(readings, (r) => `${r.post} on ${r.where}`)].flatMap(([name, all]) => {
     const inTime = all.filter((r) => age(r) >= SOONEST && age(r) <= LATEST).sort((a, b) => off(a) - off(b));
-    if (!inTime.length) left.push(`${name}: read ${all.map(age).join(" and ")} days after posting, needs ${SOONEST} to ${LATEST}`);
+    if (!inTime.length) left.push(`${name}: views added ${all.map(age).join(" and ")} days after posting. Add them ${SOONEST} to ${LATEST} days after`);
     return inTime.slice(0, 1);
   });
   for (const [where, all] of groupBy(usable, (r) => r.where)) {
     const usual = middle(all.map((r) => r.views));
-    const why = all.length < FEWEST ? `${postCount(all.length)} on ${where}, needs ${FEWEST} to know a usual one` : usual ? "" : `the usual post on ${where} has no views`;
+    const why = all.length < FEWEST ? `${postCount(all.length)} on ${where} so far. ${FEWEST} are needed` : usual ? "" : `the usual post on ${where} has no views`;
     for (const r of all) if (why) left.push(`${r.post} on ${where}: ${why}`); else counted.push({ r, times: r.views / usual });
   }
   const posts = [...groupBy(counted, ({ r }) => r.post)].map(([post, all]) => ({
@@ -89,11 +92,11 @@ export type Learned = { name: string; posts: number; points: -1 | 0 | 1; why: st
 export const learn = (posts: Standing[], by: "kind" | "format"): Learned[] =>
   [...groupBy(posts, (p) => p[by])].map(([name, mine]) => {
     const others = posts.filter((p) => p[by] !== name), say = (points: -1 | 0 | 1, why: string) => ({ name, posts: mine.length, points, why });
-    if (!others.length) return say(0, "nothing to compare them with");
+    if (!others.length) return say(0, "nothing to compare with yet");
     const a = middle(mine.map((p) => p.times)), b = middle(others.map((p) => p.times));
     const { total, asFar } = waysAsFar(mine.map((p) => p.times), others.map((p) => p.times));
     const best = b ? `${(a / b).toFixed(1)} times the views of your other posts` : "against others with no views";
-    if (total < 2 * LUCK) return say(0, `${best}, but too few posts to tell`);
-    if (asFar * LUCK > total) return say(0, `${best}, which could be chance`);
+    if (total < 2 * LUCK) return say(0, `${best}. Too few posts to be sure`);
+    if (asFar * LUCK > total) return say(0, `${best}. This could be chance`);
     return say(a > b ? 1 : a < b ? -1 : 0, best);
   });

@@ -1,10 +1,10 @@
-// The second step: three rough versions of the post to pick from. The one that is picked says whether it is a video or a
-// carousel, drawn or with photos, and picking it makes the post's folder. It can all be chosen by hand as well.
+// The second step: three short outlines of the post to choose from. The one that is chosen says whether it is a video or a
+// carousel, drawn or with photos, and choosing it makes the post's folder. It can all be chosen by hand as well.
 import { existsSync } from "node:fs";
 import { MOST_SLIDES } from "../../src/carousel/schema";
 import { NAMES } from "../../src/language";
 import { slugsIn } from "../app-data";
-import { ASSISTANT } from "../assistant";
+import { ASSISTANT, DETAILS } from "../assistant";
 import type { Idea } from "../idea-rules";
 import { type AnyStyle, isDeck, SERIES, type Style } from "../styles";
 import { SLUG } from "../mcp-files";
@@ -13,25 +13,26 @@ import type { Series } from "../../src/story/series";
 import { loadStory } from "./files";
 import { ideaStep } from "./idea";
 import { isWhole, likeNotes } from "./idea-check";
-import { asked, coveredBy, coveredNote, details, head, notReady, oldNotes, toPost, whyNow } from "./idea-view";
-import { type Directions, type Picked, pickedOf, PHOTO_ID, directionsIn, directionsJobsFor, directionsFor, notedOf, smallFile, unfitIn } from "./directions-plan";
+import { aboutIdea, big, coveredBy, coveredNote, inTongue, lastDay, marks, notReady, oldNotes, toPost } from "./idea-view";
+import { type Directions, type Picked, pickedOf, PHOTO_ID, directionsIn, directionsJobsFor, directionsFor, notedOf, offered, seriousOnes, smallFile, styleIn, unfitIn } from "./directions-plan";
 import { studiedFor } from "./directions-notes";
-import { builtOn, KIND, strips } from "./directions-view";
+import { besides, builtOn, factsOf, inLanguage, KIND, strips, track } from "./directions-view";
+import { whole } from "./stands";
 import { type Format, refuseIfUsed, restartPost, settled, startPost } from "./start-post";
 import { lookOf } from "./state";
 import { styleOf } from "./style-keep";
-import { type Body, type Ctx, type JobRecord, type KeptIdea, number, Refused, type StepModule, text } from "./types";
-import { act, choose, field, group, jobBox, more, note, safe } from "./ui";
+import { type Body, type Ctx, type JobRecord, type KeptIdea, number, Refused, STEP, type StepModule, text } from "./types";
+import { act, choose, field, group, head, jobBox, more, note, pull, safe, segments, toLink, workNote } from "./ui";
 
-const LOOK = { drawn: "Drawn", photos: "Real photos" } as const;
+const LOOK = { drawn: "Drawings", photos: "Real photos" } as const;
 const LOOKED = { ...LOOK, both: "Real photos and drawings" } as const;
 const LANGUAGES = ["en", "hi", "mr"] as const;
-const SETTINGS = `<a href="/settings">Settings</a>`;
+const SHOWN = 3; // of what a style is not for, as on the Styles page, which has all of them under its details
 
 const theIdea = (ctx: Ctx, id: number): KeptIdea => {
   const k = ctx.memory.idea(id);
-  if (!k) throw new Refused("This idea isn’t there any more");
-  if (!isWhole(k)) throw new Refused("This idea can’t be read, so nothing can be made from it");
+  if (!k) throw new Refused("This idea was removed. Reload the page");
+  if (!isWhole(k)) throw new Refused("This idea could not be opened. Choose another one");
   return k;
 };
 const oneOf = <T extends string>(b: Body, name: string, all: Record<T, unknown>, ask: string): T => {
@@ -39,101 +40,96 @@ const oneOf = <T extends string>(b: Body, name: string, all: Record<T, unknown>,
   if (typeof v !== "string" || !Object.hasOwn(all, v)) throw new Refused(ask);
   return v as T;
 };
-const formatIn = (b: Body): Format => ({ kind: oneOf(b, "kind", KIND, "Choose a video or a carousel"), look: oneOf(b, "look", LOOK, "Choose drawn or real photos"), language: oneOf(b, "language", NAMES, "Choose a language") });
+const formatIn = (b: Body): Format => ({ kind: oneOf(b, "kind", KIND, "Choose a video or a carousel"), look: oneOf(b, "look", LOOK, "Choose drawings or real photos"), language: oneOf(b, "language", NAMES, "Choose a language") });
 const theSlug = (ctx: Ctx, slug: string) => {
-  if (!SLUG.test(slug) || !slugsIn(ctx.root).includes(slug)) throw new Refused("This post isn’t there, or it was filed away");
+  if (!SLUG.test(slug) || !slugsIn(ctx.root).includes(slug)) throw new Refused("This post does not exist or was archived");
   return slug;
 };
 const onItsWay = (j: JobRecord) => ["waiting", "going", "paused"].includes(j.state);
 
 const kindOptions = (idea: Idea) => [
-  { value: "story", label: KIND.story, note: "A voice tells it over maps, drawings or photos, in 75 to 120 seconds." },
-  { value: "carousel", label: KIND.carousel, note: idea.kind === "trip" ? `A trip, day by day, on up to ${MOST_SLIDES} slides.` : `As a set of tips, on up to ${MOST_SLIDES} slides. It needs at least three points that each stand alone.` },
+  { value: "story", label: KIND.story, icon: "video" as const, note: "A voice tells the story over maps, drawings or photos. 75 to 120 seconds." },
+  { value: "carousel", label: KIND.carousel, icon: "carousel" as const, note: idea.kind === "trip" ? `A trip, day by day, on up to ${MOST_SLIDES} slides.` : `A set of tips on up to ${MOST_SLIDES} slides. It needs at least three separate tips.` },
 ];
 const LOOKS = [
-  { value: "drawn", label: LOOK.drawn, note: "Maps, drawings and movement made for this post." },
-  { value: "photos", label: LOOK.photos, note: "Free photos and old pictures, with their credits." },
+  { value: "drawn", label: LOOK.drawn, icon: "drawings" as const, note: "Maps and drawings made for this post." },
+  { value: "photos", label: LOOK.photos, icon: "photos" as const, note: "Free photos and old pictures. The credits are added for you." },
 ];
-const languageOptions = (ctx: Ctx, idea: Idea) => LANGUAGES.map((l) => ({
-  value: l, label: NAMES[l],
-  note: [...(idea.language === l ? ["The idea is in it."] : []), ...(ctx.memory.choices().narrators[l] ? [] : ["No narrator is chosen for it yet. A video can be started, and its voice step waits until you choose one in Settings."])].join(" ") || undefined,
-}));
+// The language, with what is good to know about it said once below.
+const languages = (ctx: Ctx, idea: Idea, name: string, on: string) => {
+  return `<div class="lang"><span class="lab" aria-hidden="true">Language</span>${segments("Language", LANGUAGES.map((l) => ({ value: l, label: NAMES[l], on: l === on })), { name })}${idea.language ? `<p class="soft fine">The idea is written in ${NAMES[idea.language]}.</p>` : ""}</div>`;
+};
 
 // ---- how it is told ----
-const offered = (ctx: Ctx) => ctx.memory.styles().filter((s) => !s.hidden);
 // `now`: the series the post is in, whose number it keeps.
-const styleOptions = (ctx: Ctx, now?: Series) => {
+const styleOptions = (ctx: Ctx, now?: Series): { value: string; label: string; note: string; never?: string }[] => {
   const all = ctx.memory.styles(), rows = ctx.memory.series().flatMap((r) => { const s = all.find((x) => x.id === r.style)?.style; return s && !isDeck(s) ? [{ r, s }] : []; });
-  const never = (s: AnyStyle) => (s.never.length ? ` Never for ${s.never.join(", ")}.` : "");
+  const never = (s: AnyStyle) => (s.never.length ? `Not good for: ${s.never.slice(0, SHOWN).join(", ")}.` : undefined), here = ctx.memory.choices().style, asked = (id: string) => (id === here ? " You chose this on the Styles page." : "");
   return [
-    { value: "", label: "Let Jauntcut choose", note: "Each of the three goes its own way, as a video or a carousel." },
-    ...rows.map(({ r, s }) => ({ value: `${SERIES}${r.id}`, label: `${r.name}, number ${now?.name === r.name ? now.number : r.next}`, note: `${now?.name === r.name ? "The series this post is in" : "The next one of your series"}, told as ${s.name}.${never(s)}` })),
-    ...offered(ctx).map(({ id, style: s }) => ({ value: id, label: s.name, note: `${s.says}. ${isDeck(s) ? `A carousel of ${s.slides.join(" to ")} slides` : `A video of ${s.seconds.join(" to ")} seconds`}.${never(s)}` })),
+    { value: "", label: "Let Jauntcut choose", note: "The three can have different styles, and can be videos or carousels." },
+    ...rows.map(({ r, s }) => ({ value: `${SERIES}${r.id}`, label: `${big(r.name)}, number ${now?.name === r.name ? now.number : r.next}`, note: `${now?.name === r.name ? "This post is in this series" : "The next video in your series"}. Style: ${s.name}.`, never: never(s) })),
+    ...offered(ctx).map(({ id, style: s }) => ({ value: id, label: big(s.name), note: `${big(s.says)}. ${isDeck(s) ? `A carousel of ${s.slides.join(" to ")} slides` : `A video of ${s.seconds.join(" to ")} seconds`}.${asked(id)}`, never: never(s) })),
   ];
 };
-// What the job gets: the chosen one, or all there are to choose from, whole. So what happens to a style meanwhile changes nothing.
-const styleIn = (ctx: Ctx, given: unknown) => {
-  const chosen = typeof given === "string" ? given : "", all = ctx.memory.styles(), row = chosen.startsWith(SERIES) ? ctx.memory.series().find((r) => `${SERIES}${r.id}` === chosen) : undefined, one = all.find((s) => s.id === (row?.style ?? chosen) && (row || !s.hidden));
-  if (chosen && !one) throw new Refused("This style isn’t there any more. Choose another");
-  const some = one ? [one] : offered(ctx);
-  return {
-    ...(one ? { style: one.id } : {}), ...(row ? { series: row.id } : {}), styles: Object.fromEntries(some.map((s) => [s.id, s.style])),
-    ...(one?.style.tone === "playful" ? seriousOnes(ctx) : {}),
-  };
-};
-// What may tell a subject that a playful one is wrong for.
-const seriousOnes = (ctx: Ctx) => ({ serious: Object.fromEntries(offered(ctx).filter((s) => s.style.tone === "serious").map((s) => [s.id, s.style.says])) });
+// In a list, as there can be many. What there is to know about the chosen one stands below it.
+const styleField = (options: ReturnType<typeof styleOptions>, on: string) =>
+  `<div>${pull("told", "Style", options, on)}<div class="says-of" data-says="told">${options.map((o) => `<p class="soft fine" data-is="${safe(o.value)}"${o.value === on ? "" : " hidden"}>${safe(o.note)}${o.never ? ` <span class="never">${safe(o.never)}</span>` : ""}</p>`).join("")}</div></div>`;
 // Another one chosen here takes the place of what was asked for on the Styles page. The same one waits until a post is started.
 const chosenHere = (ctx: Ctx, given: unknown) => { if ((typeof given === "string" ? given : "") !== (ctx.memory.choices().style ?? "")) ctx.memory.choose({ style: undefined }); };
 
 // The three a button was pressed on, which may no longer be the newest.
 const theThree = (ctx: Ctx, k: KeptIdea, b: Body) => {
   const job = number(b, "job"), got = directionsIn(ctx.memory.job(job), k.id, k.idea);
-  if (!got) throw new Refused("These directions aren’t there any more. Load the page again");
+  if (!got) throw new Refused("These outlines are out of date. Reload the page");
   return { job, got };
 };
 const theOne = (ctx: Ctx, k: KeptIdea, b: Body) => {
   const { job, got } = theThree(ctx, k, b), n = number(b, "n"), plan = got.directions[n - 1];
-  if (!plan) throw new Refused("There is no such direction");
+  if (!plan) throw new Refused("This outline could not be found. Reload the page");
   return { job, got, n, plan };
 };
 // Pressed twice, or in two windows: the second would be a post nobody asked for.
 const notMeanwhile = (k: KeptIdea, b: Body) => {
-  if (number(b, "made") !== k.posts.length) throw new Refused("A post was started from this idea meanwhile. Load the page again");
+  if (number(b, "made") !== k.posts.length) throw new Refused("Another post was just started from this idea. Reload the page to see it");
 };
 const LONGEST = 600;
-const short = (b: Body, name: string, what: string) => {
+const short = (b: Body, name: string) => {
   const s = typeof b[name] === "string" ? b[name].normalize("NFC").trim() : "";
-  if (!s) throw new Refused(`Say ${what} first`);
-  if (s.length > LONGEST) throw new Refused(`That is ${s.length} letters. Say it in ${LONGEST} at most`);
+  if (s.length > LONGEST) throw new Refused(`Your text has ${s.length} characters. The limit is ${LONGEST}`);
   return s;
 };
 const think = (ctx: Ctx, k: KeptIdea, what: string, input: Record<string, unknown>) => {
   const why = notReady(ctx);
   if (why) throw new Refused(why);
-  if (directionsJobsFor(ctx.memory, k.id).some(onItsWay)) throw new Refused("Directions of this idea are on their way already");
+  if (directionsJobsFor(ctx.memory, k.id).some(onItsWay)) throw new Refused("Outlines for this idea are already being made");
   return { job: ctx.runner.think("directions", { what, input: { idea: k.id, studied: studiedFor(ctx.memory, k.idea), ...input } }) };
 };
 
 // Of one that is changed: the style and series it has. With none chosen it may also move to another one that is there.
 const again = (ctx: Ctx, got: Directions) => ({ ...(got.style === undefined ? {} : { style: got.style }), ...(got.series === undefined ? {} : { series: got.series }), styles: { ...(got.style === undefined ? styleIn(ctx, "").styles : {}), ...got.styles }, ...(got.style !== undefined && got.styles?.[got.style]?.tone === "playful" ? seriousOnes(ctx) : {}) });
+// What the three on their way were asked for with. Changing one alone asks for neither.
+const askedWith = ({ input }: JobRecord) => {
+  const { n, style, styles, language } = input as { n?: unknown; style?: unknown; styles?: Record<string, { name?: unknown } | undefined>; language?: unknown }, name = typeof style === "string" ? (styles?.[style]?.name ?? style) : undefined;
+  return n === undefined ? `<p class="soft">Style: ${name === undefined ? "Jauntcut chooses" : safe(String(name))}. Language: ${NAMES[LANGUAGES.find((l) => l === language) ?? "en"]}. To change them, press Stop and choose again.</p>` : "";
+};
 // The series may be gone since, and then the post starts without one.
 const seriesOf = (ctx: Ctx, got: Directions) => (got.series !== undefined && ctx.memory.series().some((r) => r.id === got.series) ? got.series : undefined);
 
 export const directionsStep: StepModule = {
   async page(ctx, { idea: id, slug: at, query }) {
     const slug = at ?? query.get("post") ?? undefined, post = slug === undefined ? undefined : theSlug(ctx, slug), known = id ?? (post ? ctx.memory.post(post)?.idea : undefined);
-    if (known === undefined) throw new Refused("This post was not started from an idea here, so there are no directions for it");
+    if (known === undefined) throw new Refused("This post was not started from an idea, so it has no outline");
     const k = theIdea(ctx, known), i = k.idea, off = notReady(ctx), now = post ? await settled(ctx.memory, ctx.root, post) : undefined, other = !!post && ctx.memory.post(post)?.idea !== k.id;
-    const top = `${head(i)}${whyNow(i)}${asked(i)}${details(i)}`;
+    // The idea in short, above everything. All there is to know about it opens below it.
+    const ctxOf = (html: string) => `<div class="ctx"><div><p class="say"${inTongue(i.language)}>${safe(i.hook)}</p>${marks(i, lastDay(i, dayOf(ctx.now)))}</div>${html}${aboutIdea(i)}</div>`;
 
     if (post && now!.words) {
       const look = lookOf(ctx.memory, ctx.root, post), made = pickedOf(ctx.root, post), styled = styleOf(ctx.root, post);
-      return { title: "Directions", body: `${other ? note(`${toPost(ctx.root, post)} has words already, so its idea stays as it is.`, "warn") : top}
-${made ? note(`It was made from the direction “${safe(made.plan.name)}”.`) : ""}
-${note(`This post is a ${KIND[now!.kind].toLowerCase()} in ${NAMES[now!.language]}. It has words, so its idea, kind and language stay as they are.`)}
-${styled ? note(`It is told in the style “${safe(styled.style.name)}”, which goes with ${LOOKED[look].toLowerCase()}, so that stays too.`) : now!.design ? note(`Its look is ${LOOKED[look].toLowerCase()}. It has a design, so that stays too.`) : group(`${choose("look", LOOKS, look, "Drawn or photos")}<div class="acts">${act("Change the look", "directions/look", { slug: post })}</div>`)}
-<div class="acts"><a class="b" href="/create/${post}">Go on with it</a><a class="b q" href="/create/directions/${k.id}">Make it another way too</a></div>` };
+      return { title: "Your outline", body: `${head(made ? "Your outline" : `Your ${KIND[now!.kind].toLowerCase()}`, { lead: `This post is a ${KIND[now!.kind].toLowerCase()} in ${NAMES[now!.language]}. Its text is written, so you can no longer change the idea, format or language.`, right: toLink(`/create/${post}`, "Continue with this post") })}
+${other ? note(`The text of ${toPost(ctx.root, post)} is already written, so you can’t change its idea.`, "warn") : ctxOf("")}
+${made && !other ? `<section class="direction"><div class="oh"><div><h2 class="s">${safe(made.plan.name)}</h2>${factsOf(made.plan)}</div></div>${track(made.plan, { id: k.id, root: ctx.root, language: made.language, past: true })}<div class="folds">${more("More about this outline", besides(made.plan))}</div></section>` : made ? note(`It was made from the outline “${safe(made.plan.name)}”.`) : ""}
+<section class="pictures"><h2>Pictures</h2>${styled ? `<p>It uses the style “${safe(styled.style.name)}” with ${LOOKED[look].toLowerCase()}. You can no longer change this.</p>` : now!.design ? `<p>It uses ${LOOKED[look].toLowerCase()}. The design is already made, so you can no longer change this.</p>` : group(`${choose("look", LOOKS, look, "Pictures")}<div class="acts">${act("Save this choice", "directions/look", { slug: post }, { look: "tint" })}</div>`)}</section>${other ? `<section class="pictures"><h2>The idea you chose</h2>${ctxOf("")}</section>` : ""}
+<div class="acts">${toLink(`/create/directions/${k.id}`, "Make another post from this idea", { look: "tint", icon: "plus" })}</div>` };
     }
 
     const jobs = directionsJobsFor(ctx.memory, k.id), going = jobs.find(onItsWay), got = directionsFor(ctx.memory, k.id, i), again = !post && k.posts.length > 0;
@@ -148,28 +144,28 @@ ${styled ? note(`It is told in the style “${safe(styled.style.name)}”, which
     };
     const warned = again || here ? [] : coveredBy(ctx, k, likeNotes(ctx.memory).get(k.id)), language = unfitIn(jobs[0])?.language ?? got?.language ?? chosen.language;
     // Why there is nothing newer than what is shown: the last one broke off, or what it brought can't be read.
-    const last = jobs[0], broke = !last || going || last.id === got?.job || unfitIn(last) ? undefined : last.state === "done" ? "The last directions can’t be read, so they are not shown" : last.state === "failed" ? `No directions this time${last.why ? `: ${last.why}` : ""}` : undefined;
-    const start = post ? { slug: post, idea: k.id } : { idea: k.id, made: k.posts.length }, busy = going ? "New ones are on their way" : undefined;
+    const last = jobs[0], [why, raw] = (last?.why ?? "").split(DETAILS), broke = !last || going || last.id === got?.job || unfitIn(last) ? undefined : last.state === "done" ? "The newest outlines could not be opened. Ask for three new ones." : last.state === "failed" ? whole(`The outlines could not be made${why ? `: ${why}` : ""}`) : undefined;
+    const start = post ? { slug: post, idea: k.id } : { idea: k.id, made: k.posts.length }, busy = going ? "New outlines are being made" : undefined;
     // Not "language", as the form below has that: of buttons with one name, a browser lets only one be chosen on a page.
-    const tongue = choose("tongue", languageOptions(ctx, i), language, "Language");
+    const tongue = languages(ctx, i, "tongue", language);
     // The style: the one that was asked for on the Styles page, then that of what is shown, as long as it is still there.
-    const styles = styleOptions(ctx, here && now!.kind === "story" ? (await loadStory(ctx.root, post)).series : undefined), wanted = ctx.memory.choices().style ?? (got?.series === undefined ? got?.style : `${SERIES}${got.series}`), told = choose("told", styles, styles.some((s) => s.value === wanted) ? wanted : "", "How should it be told?");
+    const styles = styleOptions(ctx, here && now!.kind === "story" ? (await loadStory(ctx.root, post)).series : undefined), wanted = ctx.memory.choices().style ?? (got?.series === undefined ? got?.style : `${SERIES}${got.series}`), told = styleField(styles, wanted !== undefined && styles.some((s) => s.value === wanted) ? wanted : "");
     const unfit = going ? undefined : unfitIn(last), other_ = unfit?.instead ? offered(ctx).find((s) => s.id === unfit.instead) : undefined;
+    const picked = got && was?.job === got.job ? was.n : undefined, title = got ? "Choose an outline" : "Three ways to tell it";
+    const skip = more("Skip the outline", group(`<p>You choose the format here. The next step is ${STEP.words}, where the text is written.</p>${choose("kind", kindOptions(i), chosen.kind, "Format")}${choose("look", LOOKS, chosen.look, "Pictures")}${languages(ctx, i, "language", chosen.language)}
+<div class="acts">${post ? act(here ? "Start again with these choices" : "Use this idea", "directions/change", start, { look: "tint", ...(here ? { ask: "Start again with these choices? Jauntcut keeps a copy of the old version." } : {}) }) : act("Start without an outline", "directions/start", start, { look: "tint" })}</div>`, `format-${k.id}`), !!off && !got);
     return {
-      title: got ? "Pick a direction" : "Directions",
-      body: `${top}
-${again ? note(`Made already as ${k.posts.map((p) => toPost(ctx.root, p)).join(", ")}. This starts another post, and leaves ${k.posts.length === 1 ? "that one" : "those"} as ${k.posts.length === 1 ? "it is" : "they are"}.`) : ""}
-${post ? note(`${here ? "Changing this" : "Taking this idea"} starts ${toPost(ctx.root, post)} over. It has no words yet, so nothing is lost.${was && was.job !== got?.job ? ` It was made from the direction “${safe(was.plan.name)}”.` : ""}`) : ""}
-${coveredNote(ctx, warned)}${warned.length ? `<div class="acts">${act("Find a new angle", "directions/angle", { idea: k.id, post: warned[0].post }, { quiet: true, off })}</div>` : ""}${oldNotes(i, dayOf(ctx.now))}
-${going ? `${jobBox(going)}<p class="soft">It looks for real photos first, so this takes some minutes. You can go on elsewhere meanwhile${got ? ", or pick one of those below" : ""}.</p>` : broke ? note(safe(broke), "warn") : ""}
-${unfit ? `${note(`<b>${safe(unfit.name)} doesn’t suit this subject.</b> ${safe(unfit.why)}`, "warn")}${other_ ? `<div class="acts">${act(`Tell it as ${other_.style.name}`, "directions/make", { idea: k.id, tongue: language, told: other_.id }, { off })}</div>` : ""}` : ""}
-${got ? `${strips({ id: k.id, idea: i, got, pick: start, says: here ? "Take this one instead" : "Pick this one", picked: was?.job === got.job ? was.n : undefined, off, busy })}
-<section><h2>None of these</h2>${group(`${field("wrong", "What is wrong with them?", { rows: 2, hint: "Too loud, too much like an advert, I have seen this before" })}<p class="soft">It goes into the next three, and into what is kept in mind for later posts.</p>${told}${tongue}<div class="acts">${act("Make three others", "directions/others", { idea: k.id, job: got.job }, { quiet: true, off: off ?? busy })}</div>`, `others-${k.id}`)}</section>`
-    : going ? "" : group(`<p>Three rough versions of this idea, slide by slide, before anything is made.</p>${builtOn(studiedFor(ctx.memory, i), i, "They will be built on")}${told}${tongue}<div class="acts">${act("Show me three directions", "directions/make", { idea: k.id }, { off })}</div>`, `make-${k.id}`)}
-${more("Choose without a direction", group(`${choose("kind", kindOptions(i), chosen.kind, "Video or carousel")}${choose("look", LOOKS, chosen.look, "Drawn or photos, never both in one post")}${choose("language", languageOptions(ctx, i), chosen.language, "Language")}
-${LANGUAGES.every((l) => ctx.memory.choices().narrators[l]) ? "" : `<p class="soft">You choose a narrator for each language in ${SETTINGS}.</p>`}
-<div class="acts">${post ? act(here ? "Change it" : "Use this idea", "directions/change", start, { quiet: !!got }) : act("Start the post", "directions/start", start, { quiet: !!got })}</div>`, `format-${k.id}`), !!off && !got)}
-<div class="acts">${here ? `<a class="b q" href="/create?post=${post}">Pick another idea</a><a class="b q" href="/create/${post}">Leave it as it is</a>` : `<a class="b q" href="/create${post ? `?post=${post}` : ""}">Back to the ideas</a>`}</div>`,
+      title,
+      body: `${head(title, { lead: got ? `Three short outlines of your idea${inLanguage(got.language)}. ${here ? "You can still choose another one" : `Choose one to start the post${post ? " again" : ""}`}. Its facts are checked in the next step, ${STEP.words}.` : "Jauntcut writes three short outlines of your idea. You choose one. Nothing else is made before that." })}
+${ctxOf(toLink(`/create${post ? `?post=${post}` : ""}`, "Choose another idea", { look: "text", icon: "back" }))}
+${again ? note(`You already made ${k.posts.map((p) => toPost(ctx.root, p)).join(", ")} from this idea. This starts a new post and does not change ${k.posts.length === 1 ? "that one" : "those"}.`) : ""}
+${post ? `<div class="note"><p>If you ${here ? "change this" : "use this idea"}, ${toPost(ctx.root, post)} starts again from the beginning. Its text is not written yet, so nothing is lost.${was && !picked ? ` It was made from the outline “${safe(was.plan.name)}”.` : ""}</p>${here && !picked ? `<div class="acts">${toLink(`/create/${post}`, "Keep the post as it is", { look: "tint" })}</div>` : ""}</div>` : ""}
+${coveredNote(ctx, warned)}${warned.length ? `<div class="acts">${act("Find a different idea on this topic", "directions/angle", { idea: k.id, post: warned[0].post }, { look: "tint", icon: "ideas", off })}</div>` : ""}${oldNotes(i, dayOf(ctx.now))}
+${going ? `${jobBox(going)}${askedWith(going)}<p class="soft">Jauntcut looks for photos first, so this takes a few minutes. You can leave this page${got ? ", or choose one of the outlines below" : ""}.</p>` : broke ? `${note(safe(broke), "warn")}${last.state === "failed" && raw ? more("Show details", `<p>${safe(raw)}</p>`) : ""}` : ""}
+${unfit ? `${note(`<b>${safe(unfit.name)} doesn’t suit this subject.</b> ${safe(unfit.why)}`, "warn")}${other_ ? `<div class="acts">${act(`Use the style ${other_.style.name} instead`, "directions/make", { idea: k.id, tongue: language, told: other_.id }, { look: got ? "tint" : "main", off })}</div>` : ""}` : ""}
+${got ? `${strips({ id: k.id, root: ctx.root, idea: i, got, pick: start, says: here ? "Use this outline instead" : "Use this outline", picked, go: post && `/create/${post}`, off, busy })}
+<section class="tint fits"><h2>None of these fits?</h2>${group(`<div class="op"><div>${field("wrong", "What is wrong with them? (optional)", { rows: 2, hint: "Example: too loud, too much like an advert, I have seen this before" })}<p class="soft fine">What you write is also remembered for later posts.</p>${builtOn(notedOf(got, i), i, true)}</div><div>${told}${tongue}</div></div><div class="acts">${act("Make three new outlines", "directions/others", { idea: k.id, job: got.job }, { look: "tint", icon: "same", off: off ?? busy })}</div>`, `others-${k.id}`)}${skip}</section>`
+    : going ? skip : `<section class="tint fits">${group(`<div class="op even"><div>${told}</div><div>${tongue}</div></div>${builtOn(studiedFor(ctx.memory, i), i, false)}<div class="acts">${act("Show me three outlines", "directions/make", { idea: k.id }, { look: unfit && other_ ? "tint" : "main", icon: "outline", off })}</div>${off ? "" : workNote()}`, `make-${k.id}`)}${skip}</section>`}`,
     };
   },
   async file(ctx, idea, name) {
@@ -184,21 +180,22 @@ ${LANGUAGES.every((l) => ctx.memory.choices().narrators[l]) ? "" : `<p class="so
       const f: Format = { kind: plan.kind, look: plan.look, language: got.language, ...(plan.style === undefined ? {} : { style: { id: plan.style, style: got.styles![plan.style] } }), ...(seriesOf(ctx, got) === undefined ? {} : { series: got.series }) }, picked: Picked = { job, n, language: got.language, care: got.care, plan };
       if (slug === undefined) notMeanwhile(k, body);
       const go = `/create/${slug === undefined ? await startPost(ctx, k, f, picked) : await restartPost(ctx, slug, k, f, picked)}/words`;
-      return { go, ...(got.series !== undefined && f.series === undefined ? { say: "The series these were made for is gone, so this post is in none" } : {}) };
+      return { go, ...(got.series !== undefined && f.series === undefined ? { say: "The series was removed, so this post is not part of a series" } : {}) };
     },
     async make(ctx, body) {
-      const k = theIdea(ctx, number(body, "idea")), done = think(ctx, k, `Make three directions for “${k.idea.title}”`, { language: oneOf(body, "tongue", NAMES, "Choose a language"), ...styleIn(ctx, body.told) });
+      const k = theIdea(ctx, number(body, "idea")), done = think(ctx, k, `Making three outlines for “${k.idea.title}”`, { language: oneOf(body, "tongue", NAMES, "Choose a language"), ...styleIn(ctx, body.told) });
       chosenHere(ctx, body.told);
       return done;
     },
     async others(ctx, body) {
-      const k = theIdea(ctx, number(body, "idea")), { job } = theThree(ctx, k, body), done = think(ctx, k, `Make three other directions for “${k.idea.title}”`, { language: oneOf(body, "tongue", NAMES, "Choose a language"), ...styleIn(ctx, body.told), from: job, wrong: short(body, "wrong", "what is wrong") });
+      const k = theIdea(ctx, number(body, "idea")), { job } = theThree(ctx, k, body), wrong = short(body, "wrong"), done = think(ctx, k, `Making three new outlines for “${k.idea.title}”`, { language: oneOf(body, "tongue", NAMES, "Choose a language"), ...styleIn(ctx, body.told), from: job, ...(wrong ? { wrong } : {}) });
       chosenHere(ctx, body.told);
       return done;
     },
     async one(ctx, body) {
-      const k = theIdea(ctx, number(body, "idea")), { got, job, n, plan } = theOne(ctx, k, body);
-      return think(ctx, k, `Change the direction “${plan.name}”`, { language: got.language, ...again(ctx, got), studied: notedOf(got, k.idea), from: job, n, wish: short(body, "wish", "what should be different") });
+      const k = theIdea(ctx, number(body, "idea")), { got, job, n, plan } = theOne(ctx, k, body), wish = short(body, "wish");
+      if (!wish) throw new Refused("First write what should change");
+      return think(ctx, k, `Changing the outline “${plan.name}”`, { language: got.language, ...again(ctx, got), studied: notedOf(got, k.idea), from: job, n, wish });
     },
     async start(ctx, body) {
       const k = theIdea(ctx, number(body, "idea")), f = formatIn(body);
@@ -210,10 +207,10 @@ ${LANGUAGES.every((l) => ctx.memory.choices().narrators[l]) ? "" : `<p class="so
       return { go: `/create/${await restartPost(ctx, slug, theIdea(ctx, number(body, "idea")), formatIn(body))}/words` };
     },
     async look(ctx, body) {
-      const slug = theSlug(ctx, text(body, "slug")), look = oneOf(body, "look", LOOK, "Choose drawn or real photos"), was = ctx.memory.post(slug);
+      const slug = theSlug(ctx, text(body, "slug")), look = oneOf(body, "look", LOOK, "Choose drawings or real photos"), was = ctx.memory.post(slug);
       refuseIfUsed(ctx.memory, slug);
-      if (styleOf(ctx.root, slug)) throw new Refused("This post is told in a style, so its look stays as the style has it");
-      if ((await settled(ctx.memory, ctx.root, slug)).design) throw new Refused("This post has a design already, so its look stays as it is");
+      if (styleOf(ctx.root, slug)) throw new Refused("The style decides the pictures of this post, so you can’t change them here");
+      if ((await settled(ctx.memory, ctx.root, slug)).design) throw new Refused("The design is already made, so you can’t switch between drawings and photos");
       ctx.memory.keepPost({ slug, idea: was?.idea, look, started: was?.started ?? ctx.now.toISOString() });
       return { go: `/create/${slug}` };
     },

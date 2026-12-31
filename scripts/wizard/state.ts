@@ -20,6 +20,7 @@ export type State = {
   at: StepName; // the one it is at: of the first approval that is missing, or Finish
   open: StepName[]; // those that can be opened
 };
+const NAMED: Record<Approvable, string> = { words: "text", photos: "photos", look: "design", voice: "voice" }; // as they are shown
 const STEP_OF: Record<Approvable, StepName> = { words: "words", photos: "look", look: "look", voice: "voice" };
 export const lookOf = (memory: Memory, root: string, slug: string): Look => memory.post(slug)?.look ?? (existsSync(join(root, "topics", slug, "photos.json")) ? (styleOf(root, slug)?.style.pictures === "both" ? "both" : "photos") : "drawn");
 
@@ -64,7 +65,7 @@ export const approve = async (memory: Memory, root: string, slug: string, step: 
   if (unsure.length) throw new Refused(unsure.join(". "));
   const s = await stateOf(memory, root, slug), at = s.order.indexOf(step);
   if (at < 0) throw new Error(`${step} is not a step of this post`);
-  if (at > s.approved.length) throw new Refused(`${s.next} has to be approved first`);
-  if (s.prints[step] !== print) throw new Refused("It has changed since this page was loaded: look at it again, then approve");
+  if (at > s.approved.length) throw new Refused(`Approve the ${NAMED[s.next!]} first`);
+  if (s.prints[step] !== print) throw new Refused("This changed after you opened the page. Reload it, check it and approve again");
   memory.approve(slug, step, print, now);
 };

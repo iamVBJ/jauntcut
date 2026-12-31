@@ -45,12 +45,12 @@ const watching = (box) => {
   // ---- seeing this tab ----
   const allowed = async () => {
     if (stream?.getVideoTracks()[0]?.readyState === "live") return true;
-    if (!navigator.mediaDevices?.getDisplayMedia || !window.CropTarget) { say("This browser can’t take pictures of one part of a page. Open this page in Chrome or Edge, or use a recording."); return false; }
+    if (!navigator.mediaDevices?.getDisplayMedia || !window.CropTarget) { say("This browser can’t do this. Use Chrome or Edge, or add " + (buttons.carousel ? "screenshots." : "a screen recording.")); return false; }
     let s;
     try {
       s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 10 }, audio: false, preferCurrentTab: true, selfBrowserSurface: "include", surfaceSwitching: "exclude", monitorTypeSurfaces: "exclude" });
     } catch (e) {
-      say(/system/i.test(e.message) ? "Your Mac doesn’t let this browser see the screen. Allow it in System Settings, Privacy & Security, Screen Recording. Then press the button again." : "Nothing was taken, as the browser was not allowed to see this tab. Press the button to be asked again.");
+      say(/system/i.test(e.message) ? "Your Mac blocks this browser from seeing the screen. Allow it in System Settings > Privacy & Security > Screen Recording, then try again." : "You did not allow the browser to share this tab. Press the button to try again.");
       return false;
     }
     const [track] = s.getVideoTracks();
@@ -58,13 +58,13 @@ const watching = (box) => {
       await track.cropTo(await CropTarget.fromElement(screen)); // fails for anything but this tab
     } catch {
       for (const t of s.getTracks()) t.stop();
-      say("That was another tab or window. Press the button again, and choose this tab.");
+      say("You chose another tab. Press the button again and choose this one.");
       return false;
     }
     seen = made("video", { muted: true, srcObject: s });
     await seen.play();
     await wait(400); // what was seen before it was cut to the post has gone by
-    track.addEventListener("ended", () => { if (stream === s) { stream = undefined; if (run) finish("The browser stopped seeing this tab."); } });
+    track.addEventListener("ended", () => { if (stream === s) { stream = undefined; if (run) finish("Tab sharing was stopped."); } });
     stream = s;
     return true;
   };
@@ -114,8 +114,8 @@ const watching = (box) => {
     show("going");
     buttons.pause.textContent = "Pause";
     buttons.done.hidden = yt;
-    buttons.done.textContent = yt ? "Go on" : "That was all of it";
-    out("todo").textContent = yt ? "" : "Press play on the post. When it has ended, press “That was all of it”.";
+    buttons.done.textContent = yt ? "Continue" : "The video has ended";
+    out("todo").textContent = yt ? "" : "Press play on the post. When it ends, press “The video has ended”.";
     if (yt) { ask("mute"); if (buttons.mute) buttons.mute.textContent = "Unmute"; const from = hole() / o.second; ask("seekTo", from, true); ask("playVideo"); tube.time = from; tube.at = performance.now(); if (tube.state === 0) tube.state = -1; }
     while (run === me) {
       const away = document.hidden;
@@ -126,17 +126,17 @@ const watching = (box) => {
         if (tube.state === 0 || (tube.length && at >= tube.length - 0.15)) return finish();
         if (away && tube.state === 1) ask("pauseVideo");
         if (plays || paused || away) stuck = performance.now();
-        sign(paused || away ? "Paused, not learning" : plays ? "Learning" : "Waiting for the video", plays);
+        sign(paused || away ? "Paused" : plays ? "Taking pictures" : "Waiting for the video to start", plays);
         const stands = performance.now() - stuck > 10000;
         buttons.done.hidden = !stands || !taken.size;
-        out("todo").textContent = !stands ? "" : taken.size ? "The video stopped. Press play on it, or go on with what is there." : "It doesn’t play yet. If the post asks for something, do that. If it can’t play here, use a recording.";
+        out("todo").textContent = !stands ? "" : taken.size ? "The video stopped. Press play, or continue with these pictures." : "The video is not playing yet. If the post asks you something, answer it. If it can’t play here, add a screen recording.";
         const n = Math.floor(at * o.second);
         if (plays && stream && !taken.has(n) && n < inAll()) await keepStill(seen, n);
         tellVideo(at);
       } else {
         const s = !away && !paused && stream ? stampOf(seen) : undefined;
-        if (s && !time.from) { first ??= s; if (far(s, first, 12) > OTHER) { time.from = performance.now(); out("todo").textContent = "When it has ended, press “That was all of it”."; } }
-        sign(paused || away ? "Paused, not learning" : time.from ? "Learning" : "Waiting for you to press play", !!(s && time.from));
+        if (s && !time.from) { first ??= s; if (far(s, first, 12) > OTHER) { time.from = performance.now(); out("todo").textContent = "When it ends, press “The video has ended”."; } }
+        sign(paused || away ? "Paused" : time.from ? "Taking pictures" : "Waiting for the video to start", !!(s && time.from));
         const at = gone(), n = Math.floor(at * o.second);
         if (at >= o.most) return finish();
         if (s && time.from && !taken.has(n)) await keepStill(seen, n);
@@ -152,15 +152,15 @@ const watching = (box) => {
     kind = "carousel"; paused = false; lost = "";
     show("going");
     buttons.done.hidden = false;
-    buttons.done.textContent = "These are all its slides";
+    buttons.done.textContent = "That was the last slide";
     out("bar").hidden = true;
     out("clock").textContent = "";
-    out("todo").textContent = "Press the arrow on the post, one slide after another, to the last.";
+    out("todo").textContent = "Go through all slides with the arrow on the post.";
     const strip = made("div", { className: "taken" });
     out("count").after(strip);
-    const number = () => { for (const [i, b] of kept.entries()) b.ariaLabel = "Take out picture " + (i + 1); taken = new Set(kept.keys()); };
+    const number = () => { for (const [i, b] of kept.entries()) b.ariaLabel = "Remove picture " + (i + 1); taken = new Set(kept.keys()); };
     const keep = (jpeg) => {
-      const b = made("button", { type: "button", title: "Take it out" });
+      const b = made("button", { type: "button", title: "Remove" });
       b.append(made("img", { src: "data:image/jpeg;base64," + jpeg, alt: "" }));
       b.onclick = async () => {
         if (!kept.includes(b) || b.disabled) return;
@@ -177,7 +177,7 @@ const watching = (box) => {
     };
     while (run === me) {
       const away = document.hidden || paused;
-      sign(away ? "Paused, not learning" : "Learning", !away);
+      sign(away ? "Paused" : "Taking pictures", !away);
       if (!away && stream && kept.length < 20) {
         const s = stampOf(seen), step = before ? far(s, before, 12) : 1;
         if (step > JUMP) jumped = true;
@@ -194,16 +194,16 @@ const watching = (box) => {
               had.push(s); jumped = stirred = false; moved = 0;
               keep(jpeg);
               say();
-            } catch (e) { say("A slide was not taken: " + e.message + "."); await wait(1500); }
+            } catch (e) { say("A slide could not be saved: " + e.message + "."); await wait(1500); }
           }
         }
       }
-      out("count").textContent = (kept.length === 1 ? "1 slide" : kept.length + " slides") + (kept.length ? ". Press one that is wrong to take it out." : "");
+      out("count").textContent = (kept.length === 1 ? "1 slide" : kept.length + " slides") + (kept.length ? ". Click a wrong one to remove it." : "");
       await wait(250);
     }
   };
   const stop = (why) => { run++; blind(); if (o.site === "youtube") ask("pauseVideo"); one(".taken", box)?.remove(); back(why); };
-  const tooLong = () => (o.site === "youtube" && tube.length > o.most + 1 ? "This video is " + Math.round(tube.length / 6) / 10 + " minutes long. " + o.most / 60 + " are possible." : "");
+  const tooLong = () => (o.site === "youtube" && tube.length > o.most + 1 ? "This video is " + Math.round(tube.length / 6) / 10 + " minutes long. The maximum is " + o.most / 60 + " minutes." : "");
   const hand = async () => {
     show("");
     say();
@@ -216,22 +216,22 @@ const watching = (box) => {
     if (o.site === "instagram") { time.was = gone(); time.from = 0; }
     await Promise.all(sending);
     if (kind === "carousel") {
-      if (taken.size < o.slides) { stop((why ? why + " " : "") + "Only " + (taken.size === 1 ? "1 slide was" : taken.size + " slides were") + " taken, and " + o.slides + " are needed. If it has more, press the button and go through them again."); return; }
+      if (taken.size < o.slides) { stop((why ? why + " " : "") + "Only " + (taken.size === 1 ? "1 slide was" : taken.size + " slides were") + " found. You need at least " + o.slides + ". Press the button and go through them again."); return; }
       blind();
       return follow({ go: "/styles/learn/carousel?draft=" + o.draft });
     }
     const all = length() ? inAll() : taken.size, missing = Math.max(0, all - [...taken].filter((n) => n < all).length);
-    if (all < o.least) return stop((why ? why + " " : "") + "Only " + Math.floor(length()) + " seconds of video were seen, which is too short to learn from. " + Math.ceil(o.least / o.second) + " are needed.");
+    if (all < o.least) return stop((why ? why + " " : "") + "Only " + Math.floor(length()) + " seconds were seen. You need at least " + Math.ceil(o.least / o.second) + ".");
     if (missing / all <= 0.1 && taken.size >= o.least) { blind(); return hand(); }
     show("holes");
     say(why);
-    out("holes").textContent = missing + " of " + all + " pictures are missing" + (lost ? ": " + lost + "." : ", where this tab was away or the video stood still.") + (o.site === "youtube" ? " Played again from there, only those are taken." : " Played once more, only those are taken.");
+    out("holes").textContent = missing + " of " + all + " pictures are missing" + (lost ? ": " + lost + "." : " because the tab was hidden or the video paused.") + " Play it again to fill the gaps.";
     buttons.anyway.hidden = taken.size < o.least;
   };
 
   // ---- a recording ----
   const recording = async (file) => {
-    const me = ++run, url = URL.createObjectURL(file), on = (name) => new Promise((ok, no) => { film.addEventListener(name, ok, { once: true }); film.addEventListener("error", () => no(new Error("This recording can’t be opened in this browser. Save it as MP4 and try again.")), { once: true }); });
+    const me = ++run, url = URL.createObjectURL(file), on = (name) => new Promise((ok, no) => { film.addEventListener(name, ok, { once: true }); film.addEventListener("error", () => no(new Error("This file can’t be opened. Save it as MP4 and try again.")), { once: true }); });
     say();
     kind = "video"; taken = new Set(); last = undefined; lost = "";
     try {
@@ -240,8 +240,8 @@ const watching = (box) => {
       await ready;
       if (!Number.isFinite(film.duration)) { const there = on("seeked"); film.currentTime = 1e7; await there; }
       const long = Number.isFinite(film.duration) ? film.duration : film.currentTime;
-      if (long > o.most + 1) throw new Error("This recording is " + Math.round(long) + " seconds long. " + o.most + " are possible: cut it to the video first.");
-      if (long * o.second < o.least) throw new Error("This recording is too short to learn from.");
+      if (long > o.most + 1) throw new Error("This recording is " + Math.round(long) + " seconds long. The maximum is " + o.most + ". Cut it first.");
+      if (long * o.second < o.least) throw new Error("This recording is too short.");
       await Promise.all(sending);
       await send("learn/afresh", { draft: o.draft }).catch((e) => { throw new Error(e.message + "."); });
       if (run !== me) return;
@@ -250,21 +250,21 @@ const watching = (box) => {
       out("film-drop").hidden = true;
       show("going");
       buttons.done.hidden = buttons.pause.hidden = true;
-      out("todo").textContent = "Each picture is looked up in the recording. This tab may stay in the background.";
+      out("todo").textContent = "Taking pictures from the recording. You can use other tabs.";
       const n = Math.floor(long * o.second);
       for (let i = 0; i < n && run === me; i++) {
         const there = on("seeked");
         film.currentTime = Math.min(long - 0.05, i / o.second + 0.02);
         await there;
         await keepStill(film, i);
-        sign("Learning", true);
+        sign("Taking pictures", true);
         out("bar").value = (i + 1) / n;
         out("clock").textContent = Math.floor(i / o.second) + " of " + Math.round(long) + " seconds";
         out("count").textContent = taken.size === 1 ? "1 picture taken" : taken.size + " pictures taken";
       }
       if (run !== me) return;
       await Promise.all(sending);
-      if (lost && taken.size < n) throw new Error("Not all pictures could be kept: " + lost + ".");
+      if (lost && taken.size < n) throw new Error("Some pictures could not be saved: " + lost + ".");
       await hand();
     } catch (e) {
       if (run !== me) return;
@@ -288,7 +288,7 @@ const watching = (box) => {
       if (tooLong()) return say(tooLong());
     }
     if (!(await allowed())) return;
-    if (o.site === "youtube" && !tube.heard) { blind(); return say("The video didn’t load. Are you online? Load this page again."); }
+    if (o.site === "youtube" && !tube.heard) { blind(); return say("The video did not load. Check your internet connection and reload this page."); }
     await does();
   };
   // What an earlier try left is thrown out first: else its pictures would stand among the new ones.
@@ -298,9 +298,9 @@ const watching = (box) => {
     mute: (b) => { const on = b.textContent === "Unmute"; ask(on ? "unMute" : "mute"); b.textContent = on ? "Mute" : "Unmute"; },
     pause: (b) => {
       paused = !paused;
-      b.textContent = paused ? "Go on" : "Pause";
+      b.textContent = paused ? "Continue" : "Pause";
       if (o.site === "youtube") ask(paused ? "pauseVideo" : "playVideo");
-      else if (kind === "video") { if (paused) { time.was = gone(); time.from = 0; first = undefined; } out("todo").textContent = paused ? "Pause the post too. Play it again when you go on." : "When it has ended, press “That was all of it”."; }
+      else if (kind === "video") { if (paused) { time.was = gone(); time.from = 0; first = undefined; } out("todo").textContent = paused ? "Pause the post too. Play it again when you continue." : "When it ends, press “The video has ended”."; }
     },
     stop: async () => {
       run++;

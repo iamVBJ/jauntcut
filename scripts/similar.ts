@@ -128,36 +128,39 @@ const MOST = 5;
 const deepOf = (i: Idea) => [i.title, i.hook, i.place, "turn" in i ? i.turn : undefined, "gives" in i ? i.gives : undefined, ...(i.questions ?? []), ...(i.sources ?? []).map((s) => s.claim)].filter(Boolean).join(" ");
 const big = (s: string) => s[0].toUpperCase() + s.slice(1);
 // Best first. `leaveOut`: an idea that is not held against itself, nor against what was made from it.
-export const nearest = (memory: Memory, root: string, to: Pick<Idea, "title"> & Partial<Pick<Idea, "hook" | "place" | "sources">>, leaveOut?: number): Near[] => {
-  const mine = sideOf({ title: to.title, hook: to.hook, place: to.place, urls: (to.sources ?? []).map((s) => s.url), more: to.place });
-  const ideas = memory.ideas(), posted = memory.posted(), found: (Near & { points: number })[] = [];
+type To = Pick<Idea, "title"> & Partial<Pick<Idea, "hook" | "place" | "sources">>;
+export const nearest = (memory: Memory, root: string, to: To, leaveOut?: number): Near[] => nearestIn(memory, root)(to, leaveOut);
+// The same for many, one after another: what is there already is read once for all of them.
+export const nearestIn = (memory: Memory, root: string): ((to: To, leaveOut?: number) => Near[]) => {
+  const ideas = memory.ideas(), posted = memory.posted();
   const isDir = (d: string) => (existsSync(join(root, d)) ? readdirSync(join(root, d), { withFileTypes: true }) : []).filter((f) => f.isDirectory() && SLUG.test(f.name)).map((f) => f.name);
   const posts = new Map([...isDir("posted").map((s) => [s, join(root, "posted", s, "topic")]), ...isDir("topics").map((s) => [s, join(root, "topics", s)])] as [string, string][]);
   const dayOf = (post: string) => posted.find((p) => p.post === post)?.day ?? memory.post(post)?.started.slice(0, 10);
-  const add = (m: Match | undefined, near: Omit<Near, "why" | "same">, no = false) => void (m && found.push({ ...near, why: no ? `You turned it down: ${m.why}` : big(m.why), same: m.same && !no, points: m.points - (no ? 50 : 0) }));
-
-  const told = new Set<string>(); // posts that are said along with their idea
-  for (const { id, idea, state, list, posts: made } of ideas) {
-    if (id === leaveOut) {
+  const once = <K, V>(work: (k: K) => V) => { const had = new Map<K, V>(); return (k: K): V => { if (!had.has(k)) had.set(k, work(k)); return had.get(k)!; }; };
+  const saidBy = once((post: string) => (posts.has(post) ? saidIn(posts.get(post)!) : undefined)), aloneOf = once((post: string) => { const s = saidBy(post)!; return sideOf({ ...s, title: s.title || post.replaceAll("-", " ") }); });
+  // A post may have gone another way than its idea, so each is held against it, and the nearest counts.
+  const sidesOf = once(({ idea, posts: made }: (typeof ideas)[number]) => [
+    { post: made[0] as string | undefined, side: sideOf({ title: idea.title, hook: idea.hook, place: idea.place, urls: (idea.sources ?? []).map((s) => s.url), more: idea.place, deep: deepOf(idea) }) },
+    ...made.flatMap((post) => { const s = saidBy(post); return s ? [{ post, side: sideOf({ ...s, title: s.title || post.replaceAll("-", " "), place: s.place ?? idea.place }) }] : []; }),
+  ]);
+  return (to, leaveOut) => {
+    const mine = sideOf({ title: to.title, hook: to.hook, place: to.place, urls: (to.sources ?? []).map((s) => s.url), more: to.place }), found: (Near & { points: number })[] = [];
+    const add = (m: Match | undefined, near: Omit<Near, "why" | "same">, no = false) => void (m && found.push({ ...near, why: no ? `You turned it down: ${m.why}` : big(m.why), same: m.same && !no, points: m.points - (no ? 50 : 0) }));
+    const told = new Set<string>(); // posts that are said along with their idea
+    for (const k of ideas) {
+      const { id, idea, state, list, posts: made } = k;
+      if (id !== leaveOut && state !== "made" && state !== "no") continue;
       made.forEach((p) => told.add(p));
-      continue;
+      if (id === leaveOut) continue;
+      const best = sidesOf(k).map(({ post, side }) => ({ post, m: match(mine, side) })).filter((x) => x.m).sort((x, y) => y.m!.points - x.m!.points)[0];
+      add(best?.m, { title: idea.title, ...(best?.post ? { post: best.post } : {}), idea: id, day: (best?.post && dayOf(best.post)) ?? list }, state === "no" && !made.length);
     }
-    if (state !== "made" && state !== "no") continue;
-    // A post may have gone another way than its idea, so each is held against it, and the nearest counts.
-    const sides = [{ post: made[0] as string | undefined, side: sideOf({ title: idea.title, hook: idea.hook, place: idea.place, urls: (idea.sources ?? []).map((s) => s.url), more: idea.place, deep: deepOf(idea) }) }];
-    for (const post of made) {
-      told.add(post);
-      const s = posts.has(post) ? saidIn(posts.get(post)!) : undefined;
-      if (s) sides.push({ post, side: sideOf({ ...s, title: s.title || post.replaceAll("-", " "), place: s.place ?? idea.place }) });
+    for (const post of posts.keys()) {
+      const s = told.has(post) ? undefined : saidBy(post);
+      if (!s) continue;
+      const day = dayOf(post);
+      add(match(mine, aloneOf(post)), { title: s.title || post.replaceAll("-", " "), post, ...(day ? { day } : {}) });
     }
-    const best = sides.map(({ post, side }) => ({ post, m: match(mine, side) })).filter((x) => x.m).sort((x, y) => y.m!.points - x.m!.points)[0];
-    add(best?.m, { title: idea.title, ...(best?.post ? { post: best.post } : {}), idea: id, day: (best?.post && dayOf(best.post)) ?? list }, state === "no" && !made.length);
-  }
-  for (const [post, dir] of posts) {
-    const s = told.has(post) ? undefined : saidIn(dir);
-    if (!s) continue;
-    const title = s.title || post.replaceAll("-", " "), day = dayOf(post);
-    add(match(mine, sideOf({ ...s, title })), { title, post, ...(day ? { day } : {}) });
-  }
-  return found.sort((a, b) => b.points - a.points).slice(0, MOST).map(({ points: _, ...near }) => near);
+    return found.sort((a, b) => b.points - a.points).slice(0, MOST).map(({ points: _, ...near }) => near);
+  };
 };

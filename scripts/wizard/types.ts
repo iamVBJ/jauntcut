@@ -5,9 +5,12 @@ import type { Language } from "../../src/language";
 import type { Idea } from "../idea-rules";
 import type { Choice } from "../country-rules";
 import type { Memory } from "../memory";
+import type { Span, VoicePlan } from "../voice-plan";
 
 export const STEPS = ["idea", "directions", "words", "look", "voice", "preview", "finish"] as const;
 export type StepName = (typeof STEPS)[number];
+// What each step is called on the screen. Its code name and its address stay as they are.
+export const STEP: Record<StepName, string> = { idea: "Idea", directions: "Outline", words: "Research", look: "Design", voice: "Voice", preview: "Preview", finish: "Final files" };
 export type Approvable = "words" | "photos" | "look" | "voice"; // photos: only for a post with real ones
 export type Look = "drawn" | "photos" | "both"; // both: only a video, and only in a style that asks for it
 export const withPhotos = (l: Look | undefined) => l === "photos" || l === "both";
@@ -24,13 +27,18 @@ export type Choices = {
   language: Language | "en"; // the one a new post starts in
   look: Look;
   style?: string; // the one the next directions are to be told in, from "Use it" on the Styles page
-  narrators: Partial<Record<Language | "en", Narrator>>;
-  paidVoiceSince?: string; // the day the paid voice plan began. Never guessed
+  narrators: Record<Language | "en", Narrator>; // each has one from the start: ../first-voices.ts
+  paidVoiceSince?: string; // the first day the voice plan is known to be paid. Never guessed. This and the next two: ../voice-plan.ts
+  voicePlan?: VoicePlan;
+  voicePaid?: Span[];
 };
 // A line that states no fact, why the assistant says so, and whether the person agreed.
 export type NoSource = { text: string; why: string; agreed: boolean };
 
 // ---- jobs ----
+export const BUSY = "Jauntcut is still working on this post. Wait until it is done, or press Stop";
+export const BUSY_SHORT = "Wait until the current job is done"; // beside buttons that come again and again
+export const ELSEWHERE = "Another app is working on this post. Wait until it is done, or stop it there";
 export type JobState = "waiting" | "going" | "done" | "failed" | "paused" | "stopped"; // paused: the plan's limit was reached
 export type JobRecord = {
   id: number; kind: string; // a JobKind's name, or "run" for our own commands
@@ -82,22 +90,28 @@ export type Ctx = { root: string; now: Date; memory: Memory; runner: Runner; ass
 export type Body = Record<string, unknown>;
 export type Reply = { go?: string; job?: number; say?: string }; // go: the page to open next. With none, the page loads again
 export type Action = (ctx: Ctx, body: Body) => Promise<Reply>;
-export type At = { slug?: string; idea?: number; query: URLSearchParams };
+export type At = { slug?: string; idea?: number; query: URLSearchParams; name?: string }; // name: what the page is called where it stands outside the steps
 export type StepPage = { title: string; body: string };
 export type StepModule = {
   page(ctx: Ctx, at: At): Promise<StepPage>; // body: HTML, everything from a file or the web through safe()
   actions: Record<string, Action>;
   file?(ctx: Ctx, slug: string, name: string): Promise<{ file: string; type: string } | undefined>; // GET /create/<slug>/<step>/file/<name>
 };
-// For what a person can put right. Its words are shown as they are.
-export class Refused extends Error {}
+// For what a person can put right. Its words are shown as they are. `see`: the page of ours where it can be done, shown as a link behind them.
+export class Refused extends Error { constructor(why?: string, readonly see?: { go: string; label: string }) { super(why); } }
+// What the page itself should have sent. Its name in the code helps only whoever reads the Terminal.
+const left = (name: string, why: string) => {
+  console.error(`${name} ${why}`);
+  return new Refused("Something is missing. Reload the page and try again");
+};
 export const text = (b: Body, name: string): string => {
   const v = b[name];
-  if (typeof v !== "string" || !v.trim()) throw new Refused(`${name} is missing`);
+  if (typeof v !== "string") throw left(name, "is missing");
+  if (!v.trim()) throw new Refused("Fill in the empty field first"); // it was sent, with nothing typed in it
   return v.trim();
 };
 export const number = (b: Body, name: string): number => {
   const v = Number(b[name]);
-  if (b[name] === undefined || b[name] === "" || !Number.isInteger(v)) throw new Refused(`${name} is not a number`);
+  if (b[name] === undefined || b[name] === "" || !Number.isInteger(v)) throw left(name, "is not a number");
   return v;
 };

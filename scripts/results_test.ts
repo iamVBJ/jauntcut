@@ -37,7 +37,7 @@ test("numbers read too early or too late are left out and named, and the one nea
   assert.equal(posts.find((p) => p.post === "a")!.times, 1);
   assert.equal(posts.length, 4);
   assert.equal(left.length, 2);
-  assert.match(left.find((l) => l.startsWith("early"))!, /6 days after posting, needs 7 to 30/);
+  assert.match(left.find((l) => l.startsWith("early"))!, /views added 6 days after posting\. Add them 7 to 30 days after/);
   assert.match(left.find((l) => l.startsWith("late"))!, /31 days after posting/);
 });
 
@@ -45,7 +45,7 @@ test("an account with fewer than four posts has no usual post yet", () => {
   const { posts, left } = standings([r("a", 1), r("b", 2), r("c", 3)]);
   assert.deepEqual(posts, []);
   assert.equal(left.length, 3);
-  assert.match(left[0], /3 posts on insta, needs 4/);
+  assert.match(left[0], /3 posts on insta so far\. 4 are needed/);
 });
 
 const all = (story: number[], tip: number[]) => standings([...story.map((v, i) => r(`s${i}`, v)), ...tip.map((v, i) => r(`t${i}`, v, { kind: "tip", format: "carousel" }))]).posts;
@@ -57,8 +57,8 @@ test("a kind gains or loses a point only when chance would seldom do the same", 
   assert.deepEqual(points([100, 100, 100], [100, 100, 100]), [["story", 0], ["tip", 0]]);
 });
 test("it says when there are too few posts to tell, and when it could be chance", () => {
-  assert.match(learn(all([9000, 8000], [100, 200, 300]), "kind")[0].why, /too few/);
-  assert.match(learn(all([500, 600, 250], [100, 200, 300]), "kind")[0].why, /chance/);
+  assert.match(learn(all([9000, 8000], [100, 200, 300]), "kind")[0].why, /Too few posts to be sure/);
+  assert.match(learn(all([500, 600, 250], [100, 200, 300]), "kind")[0].why, /This could be chance/);
   assert.match(learn(all([500, 600, 700], [100, 200, 300]), "kind")[0].why, /3\.0 times/); // 600 against 200
   assert.match(learn(all([1, 2, 3, 4], []), "kind")[0].why, /nothing to compare/);
 });
@@ -112,6 +112,12 @@ test("a second reading is added, one of the same day takes its place and says so
   assert.equal(note(150, "2026-10-12").exit, 0, "the day it was posted is known by now");
   assert.match(note(160, "2026-10-12").said, /instead of 150 views/);
   assert.deepEqual(f.kept().map((k: Reading) => k.views), [100, 160]);
+});
+test("an account stays the same one however its name is written, and what is typed in the page and here is one thing", () => {
+  const f = folder({ "topics/tide/story.ts": "", "topics/coast/story.ts": "", ...IDEAS }), day = ["posted=2026-10-01", "read=2026-10-10", "kind=story"];
+  assert.equal(f.run("tide", "Instagram", "views=5", ...day).exit, 0);
+  assert.match(f.run("coast", "instagram", "views=6", ...day).said, /coast on Instagram: 6 views/);
+  assert.deepEqual(f.kept().map((k: Reading) => k.where), ["Instagram", "Instagram"]);
 });
 test("the day a post went out has to be given the first time", () => {
   const f = folder({ "topics/tide/story.ts": "", ...IDEAS, "posts/tide.json": JSON.stringify({ insta: { at: "2026-10-01T18:30:00+05:30", done: true } }) }); // from when posts were sent from here

@@ -8,11 +8,12 @@ import { uptime } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { USUAL } from "./country-rules";
+import { ENDED, FIRST_VOICES } from "./first-voices";
 import type { Idea } from "./idea-rules";
 import type { Reading } from "./result-rules";
 import { type AnyStyle, isDeck, type Kept, type Origin, type Row as SeriesRow, styleProblems } from "./styles";
 import { FIRST } from "./styles-first";
-import { type Answer, type Counted, countPattern, FIRST_NINE, type Notes, type Pattern, type Said, type Shelf, type Studied } from "./study-rules";
+import { type Answer, type Counted, countPattern, FIRST_NINE, type Notes, type Pattern, REWORDED, type Said, type Shelf, type Studied } from "./study-rules";
 import { readJson } from "./topic-files";
 import { type Approvable, type Choices, type IdeaFrom, type IdeaState, type JobRecord, type JobState, type KeptIdea, type NoSource, type PageRead, type Post, type Posted, Refused } from "./wizard/types";
 
@@ -53,7 +54,8 @@ create table studied (id integer primary key autoincrement, link text not null u
 create table patterns (id text primary key, shelf text not null, says text not null, off integer not null default 0, whole integer not null default 0, first text);
 create table answers (post integer not null references studied(id) on delete cascade, pattern text not null references patterns(id) on delete cascade, said text not null, slide integer, primary key (post, pattern));
 `;
-export const FIRST_CHOICES: Choices = { ideas: USUAL, language: "en", look: "drawn", narrators: { en: { id: "EXAVITQu4vr4xnSDxMaL", name: "Sarah" } } };
+const named = (l: keyof typeof FIRST_VOICES) => ({ id: FIRST_VOICES[l].id, name: FIRST_VOICES[l].name });
+export const FIRST_CHOICES: Choices = { ideas: USUAL, language: "en", look: "drawn", narrators: { en: named("en"), hi: named("hi"), mr: named("mr") } };
 
 // Node's own SQLite. 22.16 is the first with all that is used here; it came to 24 after 23, which never got it.
 export const nodeIsEnough = (version: string) => {
@@ -135,9 +137,11 @@ export class Memory {
       this.together(() => {
         const { user_version: v } = this.db.prepare("pragma user_version").get() as { user_version: number };
         if (v > VERSION) throw new Error(`${DB} was made by a newer Jauntcut: update this one`);
-        if (v === VERSION) return;
-        this.db.exec(`${v < 1 ? TABLES : ""}${v < 2 ? SECOND : ""}${v < 3 ? THIRD : ""}${FOURTH}pragma user_version = ${VERSION};`);
-        for (const p of FIRST_NINE) this.addPattern(p);
+        if (v < VERSION) {
+          this.db.exec(`${v < 1 ? TABLES : ""}${v < 2 ? SECOND : ""}${v < 3 ? THIRD : ""}${FOURTH}pragma user_version = ${VERSION};`);
+          for (const p of FIRST_NINE) this.addPattern(p);
+        }
+        for (const [id, was] of REWORDED) this.do("update patterns set says = ? where id = ? and says = ?", FIRST_NINE.find((p) => p.id === id)!.says, id, was);
       });
     } catch (e) {
       this.db.close();
@@ -222,8 +226,12 @@ export class Memory {
     this.do("update preferences set text = ? where id = ?", text.trim(), id);
   });
   dropPreference = (id: number) => void this.do("delete from preferences where id = ?", id);
-  choices = (): Choices => ({ ...FIRST_CHOICES, ...Object.fromEntries(this.all("select * from choices").map((r) => [r.name, JSON.parse(r.value as string)])) });
-  choose = (some: Partial<Choices>) => this.together(() => Object.entries(some).forEach(([name, v]) => (v === undefined ? this.do("delete from choices where name = ?", name) : this.do("insert into choices (name, value) values (?, ?) on conflict (name) do update set value = excluded.value", name, JSON.stringify(v)))));
+  choices = (): Choices => {
+    const kept = Object.fromEntries(this.all("select * from choices").map((r) => [r.name, JSON.parse(r.value as string)]));
+    const own = Object.fromEntries(Object.entries((kept.narrators ?? {}) as Choices["narrators"]).filter(([, n]) => n.id !== ENDED));
+    return { ...FIRST_CHOICES, ...kept, narrators: { ...FIRST_CHOICES.narrators, ...own } }; // a language without a voice of your own has the first one
+  };
+  choose = (some: Partial<Omit<Choices, "narrators">> & { narrators?: Partial<Choices["narrators"]> }) => this.together(() => Object.entries(some).forEach(([name, v]) => (v === undefined ? this.do("delete from choices where name = ?", name) : this.do("insert into choices (name, value) values (?, ?) on conflict (name) do update set value = excluded.value", name, JSON.stringify(v)))));
 
   // ---- styles ----
   // Those that come with the tool first, then your own by name.
@@ -235,8 +243,8 @@ export class Memory {
   style = (id: string): Kept | undefined => this.styles().find((s) => s.id === id);
   private theStyle = (id: string, toChange = false): Kept => {
     const s = this.style(id);
-    if (!s) throw new Refused("This style isn’t there any more");
-    if (toChange && !s.own) throw new Refused(`${s.style.name} comes with the tool, so it stays as it is. Make a copy, and change that`);
+    if (!s) throw new Refused("This style was deleted. Reload the page");
+    if (toChange && !s.own) throw new Refused(`${s.style.name} is a built-in style and can’t be edited. Make a copy and edit that`);
     return s;
   };
   private canBeKept = (style: AnyStyle, not?: string) => {
@@ -251,7 +259,7 @@ export class Memory {
     return id;
   });
   changeStyle = (id: string, style: AnyStyle) => this.together(() => {
-    if (isDeck(this.theStyle(id, true).style) !== isDeck(style)) throw new Refused("A style stays what it is for, a video or a carousel");
+    if (isDeck(this.theStyle(id, true).style) !== isDeck(style)) throw new Refused("A video style can’t become a carousel style, or the other way round");
     this.canBeKept(style, id);
     this.do("update styles set style = ? where id = ?", JSON.stringify(style), id);
   });
@@ -268,11 +276,11 @@ export class Memory {
   series = (): SeriesRow[] => this.all("select * from series order by name").map((r) => ({ id: r.id as number, name: r.name as string, style: r.style as string, next: r.next as number }));
   private theSeries = (id: number): SeriesRow => {
     const s = this.series().find((x) => x.id === id);
-    if (!s) throw new Refused("This series isn’t there any more");
+    if (!s) throw new Refused("This series was deleted. Reload the page");
     return s;
   };
   addSeries = ({ name, style }: { name: string; style: string }): number => this.together(() => {
-    if (!name.trim() || name.trim().length > 40) throw new Refused("Give the series a name of up to 40 letters");
+    if (!name.trim() || name.trim().length > 40) throw new Refused("Use a name of 1 to 40 characters");
     if (isDeck(this.theStyle(style).style)) throw new Refused("A series is made of videos, and this style is for carousels");
     if (this.series().some((s) => s.name.toLowerCase() === name.trim().toLowerCase())) throw new Refused(`There is already a series called ${name.trim()}`);
     const id = randomInt(1, 2 ** 47); // never one that was used before: directions made for a series that is gone go by it
@@ -289,7 +297,7 @@ export class Memory {
   giveBack = ({ name, number }: { name: string; number: number }) => void this.do("update series set next = ? where name = ? and next = ?", number, name, number + 1);
   nextNumber = (id: number, next: number) => this.together(() => {
     this.theSeries(id);
-    if (!Number.isInteger(next) || next < 1) throw new Refused("A number is 1, 2, 3 and so on");
+    if (!Number.isInteger(next) || next < 1) throw new Refused("Enter a whole number from 1");
     this.do("update series set next = ? where id = ?", next, id);
   });
   deleteSeries = (id: number) => this.together(() => {
@@ -313,11 +321,11 @@ export class Memory {
   // `before`: what the new pattern is for posts studied earlier.
   keepStudy = (post: Omit<Studied, "id">, answers: Record<string, Answer>, fresh: { says: string; whole?: boolean; said: Said; slide?: number; before: Record<number, Said> }[]): number => this.together(() => {
     const same = this.studied().find((p) => p.link === post.link), there = this.patterns(post.shelf);
-    if (same) throw new Refused(`Jauntcut learned from this post already, on ${new Date(same.day).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}`);
+    if (same) throw new Refused(`You already added this post on ${new Date(same.day).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}`);
     const id = Number(this.do("insert into studied (link, account, shelf, day, slides, whole, times, notes) values (?, ?, ?, ?, ?, ?, ?, ?)", post.link, post.account, post.shelf, post.day, post.slides, Number(post.whole), post.times ?? null, JSON.stringify(post.notes)).lastInsertRowid), earlier = this.studied(post.shelf);
     const say = (of: number, pattern: string, a: Answer) => void this.do("insert into answers (post, pattern, said, slide) values (?, ?, ?, ?)", of, pattern, a.said, a.said === "yes" ? (a.slide ?? null) : null);
     for (const [pattern, a] of Object.entries(answers)) {
-      if (!there.some((p) => p.id === pattern)) throw new Refused("One of these isn’t there any more. Load the page again");
+      if (!there.some((p) => p.id === pattern)) throw new Refused("One of these isn’t there any more. Reload the page");
       say(id, pattern, a);
     }
     for (const f of fresh) {
@@ -327,7 +335,7 @@ export class Memory {
       say(id, pattern, f);
       for (const [of, said] of Object.entries(f.before)) {
         const was = earlier.find((p) => p.id === Number(of));
-        if (!was || was.id === id) throw new Refused("An earlier post isn’t there any more. Load the page again");
+        if (!was || was.id === id) throw new Refused("An earlier post isn’t there any more. Reload the page");
         say(was.id, pattern, { said: f.whole && !was.whole ? "unsure" : said });
       }
     }
@@ -388,7 +396,7 @@ export class Memory {
   // but given back with what runs, for whoever looks to end it or wait for it.
   closeLeft = (now: Date): { job: JobRecord; children: Child[] }[] => this.together(() => {
     const children = this.children(true), left = this.jobs({ states: ["waiting", "going"] }).filter((j) => !this.ownerLives(j.id)).map((job) => ({ job, children: children.filter((c) => c.job === job.id) }));
-    for (const { job, children: some } of left) if (!some.length) this.changeJob(job.id, { state: "stopped", why: "Jauntcut was closed while it was going", ended: now.toISOString() });
+    for (const { job, children: some } of left) if (!some.length) this.changeJob(job.id, { state: "stopped", why: "Jauntcut was closed before this was done", ended: now.toISOString() });
     return left.filter((l) => l.children.length);
   });
 
@@ -457,6 +465,11 @@ export class Memory {
     this.addResult(r);
     return before && (JSON.parse(before.reading as string) as Reading);
   });
+  // All that was read of a post on one account, whichever way its name was written.
+  private readingsOf = (post: string, where: string) => this.all("select id, reading from results where json_extract(reading, '$.post') = ?", post).map((r) => ({ id: r.id, reading: JSON.parse(r.reading as string) as Reading })).filter(({ reading }) => reading.where.toLowerCase() === where.toLowerCase());
+  // Where or when it went out was put right.
+  moveResults = (post: string, from: string, to: Pick<Reading, "where" | "posted">) => this.together(() => this.readingsOf(post, from).forEach(({ id, reading }) => this.do("update results set reading = ? where id = ?", JSON.stringify({ ...reading, ...to }), id)));
+  dropResults = (post: string, where: string) => this.together(() => this.readingsOf(post, where).forEach(({ id }) => this.do("delete from results where id = ?", id)));
 
   // Whether something was read in from the old files already.
   movedIn = (what: string) => !!this.one("select 1 as x from moved where what = ?", what);

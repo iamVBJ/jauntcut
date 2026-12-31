@@ -77,6 +77,16 @@ test("a result of the same day on the same account takes the other's place", () 
   assert.equal(memory.noteResult(reading("a", { views: 9 }))!.views, 5);
   assert.deepEqual(memory.results().map((r) => [r.where, r.views]), [["tube", 5], ["insta", 9]]);
 });
+test("the numbers of a post on one account move to another place and day, or go, and no others do", () => {
+  const { memory } = setUp(), others = [reading("tide", { where: "tube" }), reading("tide-pools")];
+  [reading("tide"), reading("tide", { where: "Insta", read: "2026-12-20", views: 9, saves: 2 }), ...others].forEach(memory.addResult);
+  memory.moveResults("tide", "INSTA", { where: "My blog", posted: "2026-12-05" });
+  assert.deepEqual(memory.results(), [reading("tide", { where: "My blog", posted: "2026-12-05" }), reading("tide", { where: "My blog", posted: "2026-12-05", read: "2026-12-20", views: 9, saves: 2 }), ...others]);
+  memory.dropResults("tide", "my blog");
+  assert.deepEqual(memory.results(), others);
+  memory.dropResults("tide", "nowhere");
+  assert.deepEqual(memory.results(), others);
+});
 test("a preference changed into another one is that one, and an empty one is none", () => {
   const { memory } = setUp();
   ["Short", "Simple", "  "].forEach(memory.addPreference);
@@ -262,7 +272,7 @@ test("a post is started in the folder given, and the project's own list is left 
 });
 
 // ---- backing up ----
-const PROJECT = { "topics/tide/story.ts": "words", "topics/tide/.env": "SECRET", "ideas/2026-12-25/found.json": "{}", "public/tide/voice.mp3": "voice", "posted/old/topic/reel.ts": "r", "out/packs/tide/caption.txt": "c", ".cache/designs/tide/1/reel.tsx": "an earlier look", ".cache/wizard/tide/searches.json": "{}", ".cache/mcp/tide/story.ts": "the words before", "places.json": "[]", "out/tide.mp4": "not kept", ".env": "SECRET", "accounts.json": "SECRET", "node_modules/x": "x" };
+const PROJECT = { "topics/tide/story.ts": "words", "topics/tide/.env": "SECRET", "ideas/2026-12-25/found.json": "{}", "public/tide/voice.mp3": "voice", "posted/old/topic/reel.ts": "r", "out/packs/tide/caption.txt": "c", ".cache/designs/tide/1/reel.tsx": "an earlier look", ".cache/wizard/tide/searches.json": "{}", ".cache/mcp/tide/story.ts": "the words before", ".cache/styles/own-0123456789.jpg": "a collage", ".cache/study/abcd0123abcd0123/1.jpg": "a stranger’s", "places.json": "[]", "out/tide.mp4": "not kept", ".env": "SECRET", "accounts.json": "SECRET", "node_modules/x": "x" };
 const everyFile = (dir: string) => readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => statSync(join(dir, f)).isFile()).sort();
 test("a backup has the database as it is and every file that counts, and no key", async () => {
   const f = folder(PROJECT), to = folder().root, when = new Date("2026-10-01T10:00:00Z"), other = new Memory(f.root), m = new Memory(f.root);
@@ -275,8 +285,8 @@ test("a backup has the database as it is and every file that counts, and no key"
   other.close();
   assert.deepEqual(readdirSync(to), [b.dir.split("/").at(-1)]);
   assert.match(b.dir, /\/jauntcut-2026-12-30-\d{4}$/);
-  assert.deepEqual(everyFile(b.dir), [".cache/designs/tide/1/reel.tsx", ".cache/mcp/tide/story.ts", ".cache/wizard/tide/searches.json", "ideas/2026-12-25/found.json", DB, "out/packs/tide/caption.txt", "places.json", "posted/old/topic/reel.ts", "public/tide/voice.mp3", "topics/tide/story.ts"]);
-  assert.deepEqual(b.copied.map((c) => [c.what, c.files]), [[DB, 1], ["topics", 1], ["ideas", 1], ["public", 1], ["posted", 1], ["out/packs", 1], [".cache/designs", 1], [".cache/mcp", 1], [".cache/wizard", 1], ["places.json", 1]]);
+  assert.deepEqual(everyFile(b.dir), [".cache/designs/tide/1/reel.tsx", ".cache/mcp/tide/story.ts", ".cache/styles/own-0123456789.jpg", ".cache/wizard/tide/searches.json", "ideas/2026-12-25/found.json", DB, "out/packs/tide/caption.txt", "places.json", "posted/old/topic/reel.ts", "public/tide/voice.mp3", "topics/tide/story.ts"]);
+  assert.deepEqual(b.copied.map((c) => [c.what, c.files]), [[DB, 1], ["topics", 1], ["ideas", 1], ["public", 1], ["posted", 1], ["out/packs", 1], [".cache/designs", 1], [".cache/mcp", 1], [".cache/wizard", 1], [".cache/styles", 1], ["places.json", 1]]);
   assert.equal(b.bytes, everyFile(b.dir).reduce((n, x) => n + statSync(join(b.dir, x)).size, 0));
   assert.ok(size > 0);
   assert.deepEqual(b.left.map((l) => l.split(":")[0]).sort(), ["topics/tide/.env", "topics/tide/link.txt"]);
@@ -292,7 +302,7 @@ test("a backup has the database as it is and every file that counts, and no key"
 test("a backup is not put inside the project, nor where there is no folder", async () => {
   const f = folder(PROJECT), m = new Memory(f.root), before = f.all(), outside = folder().root;
   symlinkSync(join(f.root, "topics"), join(outside, "link"));
-  for (const [to, why] of [[f.root, /outside/], [join(f.root, "topics"), /outside/], [join(outside, "link"), /outside/], [f.root.toUpperCase(), /outside|no folder/], ["topics", /starting with \//], [join(outside, "none"), /no folder/]] as const) await assert.rejects(backUp(m, f.root, to, NOW), why, to);
+  for (const [to, why] of [[f.root, /outside/], [join(f.root, "topics"), /outside/], [join(outside, "link"), /outside/], [f.root.toUpperCase(), /outside|does not exist/], ["topics", /^Error: Enter the full folder path, starting with \/ or ~$/], [join(outside, "none"), /^Error: This folder does not exist\. Create it in Finder first$/]] as const) await assert.rejects(backUp(m, f.root, to, NOW), why, to);
   assert.deepEqual(f.all(), before);
   m.close();
 });

@@ -2,6 +2,7 @@
 // and nothing else of the post. Its conversation is not kept, as the slides would lie in it. The counting is not its task.
 import { z } from "zod";
 import { MOST_SLIDES } from "../../src/carousel/schema";
+import { ASSISTANT } from "../assistant";
 import { type Memory, sameWords } from "../memory";
 import { isShelf, type Pattern, SAID, SHELVES, type Shelf, type Studied } from "../study-rules";
 import { type Deck, SLIDES, styleProblems } from "../styles";
@@ -38,7 +39,7 @@ export const seenIn = (j: JobRecord | undefined): Seen | undefined => (j?.kind =
 const ASKED = z.object({ draft: z.string().refine(isDraft), shelf: z.string().refine(isShelf), slides: z.number().int().min(LEAST_SLIDES).max(MOST_SLIDES), whole: z.boolean(), link: z.string(), account: z.string(), times: z.number().optional() });
 export type AskedOf = { draft: string; shelf: Shelf; slides: number; whole: boolean; link: string; account: string; times?: number };
 export const askedOf = (j: JobRecord | undefined): AskedOf | undefined => (j?.kind === "study" ? (ASKED.safeParse(j.input).data as AskedOf | undefined) : undefined);
-const GONE = "The slides of this post are gone: they are kept for a day. Throw this away, then Add the post again";
+const GONE = "The pictures were deleted after one day. Choose “Don’t save” and add the post again";
 const askedNow = ({ job, root }: { job: JobRecord; root: string }): AskedOf & { files: string[] } => {
   const a = askedOf(job), files = a ? slidesOf(root, a.draft) : [];
   if (!a || files.length !== a.slides) throw new Refused(GONE);
@@ -89,7 +90,7 @@ const seeSlides = tool({
     if (to > files.length || from > to) throw new Refused(`There are slides 1 to ${files.length}`);
     if (to - from >= AT_ONCE) throw new Refused(`Ask for ${AT_ONCE} at most`);
     looked.set(ctx.job.id, seen);
-    ctx.say(from === to ? `Looks at slide ${from}` : `Looks at slides ${from} to ${to}`);
+    ctx.say(from === to ? `Looking at slide ${from}` : `Looking at slides ${from} to ${to}`);
     return files.slice(from - 1, to).flatMap((picture, i): Exclude<ToolReply, string> => (seen.add(from + i), [{ text: `Slide ${from + i} of ${files.length}` }, { picture }]));
   },
 });
@@ -101,11 +102,11 @@ const saveStudy = tool({
     const { shelf, slides, whole } = askedNow(ctx), seen = looked.get(ctx.job.id) ?? new Set<number>(), blind = Array.from({ length: slides }, (_, i) => i + 1).filter((n) => !seen.has(n));
     const wrong = [...(blind.length ? [`You have not seen ${blind.length === 1 ? "slide" : "slides"} ${listed(blind)}: look with see_slides first`] : []), ...wrongWith(given, { patterns: ctx.memory.patterns(shelf), earlier: ctx.memory.studied(shelf), slides, whole }), ...styleProblems(deckOf(given, slides, whole)).map((w) => `style: ${w}`)];
     if (wrong.length) {
-      ctx.say(`The check found ${wrong.length} ${wrong.length === 1 ? "thing" : "things"} to put right`);
+      ctx.say(`The check found ${wrong.length === 1 ? "1 problem. Fixing it now" : `${wrong.length} problems. Fixing them now`}`);
       return `Not taken yet. Put this right and hand all of it in again:\n${wrong.map((w) => `- ${w}`).join("\n")}`;
     }
     ctx.handIn({ ...given, notes: { ...given.notes, ask: whole ? given.notes.ask : "" } } satisfies Seen);
-    ctx.say("What it saw is ready for you to read");
+    ctx.say("The style is ready to check");
     return "Taken. The person reads it, puts right what is wrong, and decides whether it is kept. You are done.";
   },
 });
@@ -120,7 +121,7 @@ const earlierIn = (memory: Memory, shelf: Shelf) => {
 };
 export const studyJobs: JobKind[] = [{
   name: "study", web: false, code: false, draws: false, kept: false, turns: 24, effort: "medium", tools: [seeSlides, saveStudy],
-  done: (result) => (GIVEN.safeParse(result).success ? undefined : "It ended without handing in what it saw"),
+  done: (result) => (GIVEN.safeParse(result).success ? undefined : `${ASSISTANT.name} stopped without a result. Try again`),
   async prompt(ctx) {
     const { shelf, slides, whole } = askedNow(ctx);
     return {

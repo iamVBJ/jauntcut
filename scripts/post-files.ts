@@ -64,7 +64,7 @@ const mediaOf = (path: string, type: Media["type"], alt?: string): Media => {
   return { path, type, bytes: data.length, sha256: sha(data), ...(alt === undefined ? {} : { alt }) };
 };
 
-export const gather = async (slug: string, root: string, now: Date): Promise<{ ready: Ready; problems: string[]; song?: string; freshUntil?: string; undated?: number }> => {
+export const gather = async (slug: string, root: string, now: Date): Promise<{ ready: Ready; problems: string[]; song?: string; freshUntil?: string; undated?: number; title?: string }> => {
   const topic = resolve(root, "topics", slug), problems: string[] = [];
   const has = (f: string) => existsSync(join(topic, f));
   // The time in the address makes a changed file be read again.
@@ -96,16 +96,17 @@ export const gather = async (slug: string, root: string, now: Date): Promise<{ r
     if (caption !== c.caption && !caption.startsWith(`${c.caption}\n\nPhotos:\n`)) problems.push("caption.txt is not the caption in carousel.ts with its photo credits");
     if (post.caption !== undefined) problems.push("a carousel's caption belongs in carousel.ts, not in post.ts");
     problems.push(...checkCarousel(c, dayOf(now)).problems);
-    return { ready: { ...base, caption, media: files.map((f, i) => mediaOf(f, "image/jpeg", c.slides[i]?.alt)) }, problems, freshUntil: [freshUntil(c), post.goodUntil].filter((d) => d !== undefined).sort()[0] };
+    return { ready: { ...base, caption, media: files.map((f, i) => mediaOf(f, "image/jpeg", c.slides[i]?.alt)) }, problems, title: c.title, freshUntil: [freshUntil(c), post.goodUntil].filter((d) => d !== undefined).sort()[0] };
   }
 
   const file = resolve(root, "out", "instagram", `${slug}.mp4`), caption = post.caption ?? "";
   let read: ReturnType<typeof readingOf> | undefined;
-  let song: string | undefined; // how to line up a song that is added in the app
+  let title: string | undefined, song: string | undefined; // song: how to line up a song that is added in the app
   if (!existsSync(file)) throw new Error(`no video yet: npm run render ${slug}`);
   if (kind === "story") {
     const { story } = (await load("story.ts")) as { story: Story };
     const voice = resolve(root, "public", slug, "voice.mp3");
+    title = story.title;
     newer(file);
     read = readingOf(story, dayOf(now));
     problems.push(...read.problems);
@@ -136,6 +137,6 @@ export const gather = async (slug: string, root: string, now: Date): Promise<{ r
   else if (readFileSync(pass, "utf8").trim() !== film.sha256) problems.push(`the video is not the file that passed its last check: npm run render ${slug}`);
   return {
     ready: { ...base, caption, media: [film], video: videoFacts(file), ...(post.youtube ? { youtube: { description: caption, ...post.youtube } } : {}) },
-    problems, song, freshUntil: [read?.freshUntil, post.goodUntil].filter((d) => d !== undefined).sort()[0], undated: read?.undated.length,
+    problems, song, title, freshUntil: [read?.freshUntil, post.goodUntil].filter((d) => d !== undefined).sort()[0], undated: read?.undated.length,
   };
 };

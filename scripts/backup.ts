@@ -6,10 +6,10 @@ import { dirname, isAbsolute, join, sep } from "node:path";
 import { DB, type Memory, openFile } from "./memory";
 import { Refused } from "./wizard/types";
 
-const PARTS = ["topics", "ideas", "public", "posted", "out/packs", ".cache/designs", ".cache/mcp", ".cache/wizard"]; // the designs and files a post had before, and the photo searches written with its words, are nowhere else
+const PARTS = ["topics", "ideas", "public", "posted", "out/packs", ".cache/designs", ".cache/mcp", ".cache/wizard", ".cache/styles"]; // the designs and files a post had before, the photo searches written with its words, and the thumbnails of learned styles, are nowhere else
 const ALONE = ["places.json"]; // files of their own beside these folders
 // What is never copied, for who reads what was.
-export const NOT_IN_IT = "Never in it: your own clips in inbox/, songs in music/, finished videos in out/, what can be made or fetched again, and your key.";
+export const NOT_IN_IT = "Not included: clips in inbox, songs in music, finished videos in out, files Jauntcut can make or download again, and your key. Copy the clips, songs and videos yourself if you want to keep them.";
 const KEYS = /^(\.env(\..*)?|accounts\.json.*)$/i; // .env itself is beside these folders, but a copy of it may be in one
 const OFF = /^\.DS_Store$/;
 const ROOM = 50e6; // to spare on the disk
@@ -49,10 +49,10 @@ export const backupSize = async (root: string): Promise<number> => (await everyt
 
 // The real address of a folder, whatever links or small letters it was given with.
 const folderAt = (root: string, to: string) => {
-  if (!isAbsolute(to)) throw new Refused("Give the whole address of the folder, starting with /");
-  if (!statSync(to, { throwIfNoEntry: false })?.isDirectory()) throw new Refused(`There is no folder ${to}`);
+  if (!isAbsolute(to)) throw new Refused("Enter the full folder path, starting with / or ~");
+  if (!statSync(to, { throwIfNoEntry: false })?.isDirectory()) throw new Refused("This folder does not exist. Create it in Finder first");
   const real = realpathSync.native(to), mine = realpathSync.native(root);
-  if (real === mine || real.startsWith(mine + sep)) throw new Refused("Choose a folder outside Jauntcut’s own: a copy inside it would be lost with it");
+  if (real === mine || real.startsWith(mine + sep)) throw new Refused("Choose a folder outside the Jauntcut folder");
   return real;
 };
 const two = (n: number) => String(n).padStart(2, "0");
@@ -62,7 +62,7 @@ const isThere = (path: string) => lstat(path).then(() => true, () => false);
 export const backUp = async (memory: Memory, root: string, to: string, now: Date): Promise<Backup> => {
   const place = folderAt(root, to), { parts, left } = await everything(root), needed = parts.reduce((n, p) => n + sum(p.files), sizeOfMemory(root));
   const disk = await statfs(place), room = disk.bavail * disk.bsize;
-  if (room < needed + ROOM) throw new Refused(`There is not enough room in ${to}: it needs ${Math.ceil((needed + ROOM) / 1e6)} MB, and ${Math.floor(room / 1e6)} MB are free`);
+  if (room < needed + ROOM) throw new Refused(`Not enough space in ${to}. The copy needs ${Math.ceil((needed + ROOM) / 1e6)} MB and ${Math.floor(room / 1e6)} MB are free`);
   let dir = join(place, named(now));
   for (let n = 2; (await isThere(dir)) || (await isThere(`${dir}-unfinished`)); n++) dir = join(place, `${named(now)}-${n}`);
   // It has its name only once all of it is there.

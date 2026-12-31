@@ -1,0 +1,12 @@
+{
+  "sea-chart": [{ "title": "Map: Natural Earth 1:10m land", "by": "Natural Earth", "licence": "Public domain", "page": "https://www.naturalearthdata.com/" }],
+  "red-line": [
+    { "title": "浄土ヶ浜 - panoramio (2)", "by": "くろふね", "licence": "CC BY 3.0", "terms": "https://creativecommons.org/licenses/by/3.0", "page": "https://commons.wikimedia.org/wiki/File:%E6%B5%84%E5%9C%9F%E3%83%B6%E6%B5%9C_-_panoramio_(2).jpg", "changed": "cropped" },
+    { "title": "Surf-lined beach below a forested bluff curving toward Port Orford, Oregon", "by": "Z3lvs", "licence": "CC0", "terms": "https://creativecommons.org/publicdomain/zero/1.0/deed.en", "page": "https://commons.wikimedia.org/wiki/File:Surf-lined_beach_below_a_forested_bluff_curving_toward_Port_Orford,_Oregon.jpg", "changed": "cropped" }
+  ],
+  "paper-map": [{ "title": "Map: Natural Earth 1:10m land and borders, as India officially sees them", "by": "Natural Earth", "licence": "Public domain", "page": "https://www.naturalearthdata.com/" }],
+  "dark-diagrams": [
+    { "title": "Ghost forest from the 1964 Alaska quake (3767515757)", "by": "Larry Ewing", "licence": "CC BY 2.0", "terms": "https://creativecommons.org/licenses/by/2.0", "page": "https://commons.wikimedia.org/wiki/File:Ghost_forest_from_the_1964_Alaska_quake_(3767515757).jpg", "changed": "cropped" },
+    { "title": "1937. Ponderosa pine stump section showing tree growth rings and fire scars from 1680-1930. Deming Creek. Bly, Oregon. (34505232180)", "by": "R6, State & Private Forestry, Forest Health Protection", "licence": "Public domain", "page": "https://commons.wikimedia.org/wiki/File:1937._Ponderosa_pine_stump_section_showing_tree_growth_rings_and_fire_scars_from_1680-1930._Deming_Creek._Bly,_Oregon._(34505232180).jpg", "changed": "cropped" }
+  ]
+}

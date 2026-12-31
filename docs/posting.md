@@ -23,7 +23,7 @@ import type { HandPost } from "../../scripts/post-rules";
 
 export const post: HandPost = {
   caption: "Japan solved an American earthquake...\n\n#history #japan",
-  paidVoiceSince: "2027-01-05", // a story only: the day the paid voice plan started
+  paidVoiceSince: "2027-01-05", // a story only: from which day on the voice plan was a paid one. Saving the caption in Create post writes it
   goodUntil: "2027-01-12", // news only: the last day it may go out. After it, the post is not packed
   youtube: { title: "The wave with no earthquake", category: "education" }, // only if it goes there too
 };
@@ -44,7 +44,8 @@ where the page says.
   file, nothing is packed.
 - **A carousel whose facts are too old today.** `steps.html` says until which day they count as fresh.
 - **News after the day it was good until.**
-- **A story voice recorded before the paid plan began.** ElevenLabs' free plan allows no commercial use.
+- **A story voice recorded on a day your ElevenLabs plan was not a paid one.** Their free plan allows no commercial use, also not after you pay. Once Jauntcut has looked at
+  your plan, what it saw counts, or what you said of that very day, and not a date in `post.ts` alone.
 - **A story not labelled as computer-made on Instagram,** because its voice is. That is the default.
 - **Borrowed music, sounds or a story's photos with no credit in the caption.** Copy the photo lines from
   `out/stories/<slug>/credits.txt`.

@@ -1,6 +1,6 @@
 # The director: the design
 
-Directions is built, and so is Study, which is now the carousel half of [Styles](styles-plan.md#learn-styles-as-built), without your own results: they need six posts with numbers. No real post was studied with it yet. The first two slides are not designed yet.
+Directions is built, and shown as **Outline**. So is Study, which is now **What good carousels have in common** in [Styles](styles-plan.md#learn-styles-as-built), without your own results: they need six posts with numbers. No real carousel was studied with it yet. The first two slides are not designed yet.
 
 This replaces the first version, which set its rules by judgement and was wrong. Now the director studies posts that worked before it decides, and you see three rough directions before anything is made. The Preview
 step of the app is another thing: it plays the finished design just before the files are made. See [the steps](create-post-plan.md#the-steps).

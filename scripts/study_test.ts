@@ -53,7 +53,7 @@ test("from twice the usual a post did better, and below that, or with no numbers
   const c = countPattern(pattern(), said(["yes", { times: 2 }], ["yes", { times: 1.99 }], ["yes"], ["no", { times: 9 }]));
   assert.deepEqual([c.better, c.liked], [1, 2]);
   assert.equal(timesUsual(200, [100, 90, 5000, 100]), 2, "against the middle of the four");
-  assert.throws(() => timesUsual(10, [0, 0, 0, 9]), /usual/);
+  assert.throws(() => timesUsual(10, [0, 0, 0, 9]), /nothing to compare with/);
   assert.equal(countPattern(pattern(), []).day, "");
 });
 test("three spellings of an account are one", () => {
@@ -92,6 +92,23 @@ test("a memory from the version before opens with everything in it, and the firs
     assert.equal(JSON.stringify([m.styles(), m.series(), m.preferences()]), all);
     assert.deepEqual(m.patterns().map((p) => p.id).sort(), [...FIRST_IDS].sort());
     assert.deepEqual([m.patterns("history"), m.patterns("how"), m.patterns("news")], [[], [], []]);
+    m.close();
+  }
+});
+test("a pattern stored in its old wording gets the new one, once, and one with other words stays", () => {
+  const root = mkdtempSync(join(tmpdir(), "study-")), was = new Memory(root), says = (m: Memory) => Object.fromEntries(m.patterns().map((p) => [p.id, p.says])), now = says(was);
+  after(() => rmSync(root, { recursive: true, force: true }));
+  const old = { bright: "The photos are bright and natural, not toned", length: "It has 8 to 20 slides, the middle one 11", useful: "A name, a price, a day count or a travel time stands on the slide" };
+  const id = was.keepStudy(without(post(1)), answers({ bright: { said: "yes", slide: 2 } }), [fresh(old.length)]), own = was.patterns().find((p) => p.id.startsWith("own-"))!.id;
+  const put = (p: string, s: string) => was.db.prepare("update patterns set says = ? where id = ?").run(s, p);
+  put("bright", old.bright); put("length", old.length); put("useful", "A price stands on the slide");
+  was.turnPattern("bright", true);
+  was.close();
+  for (let i = 0; i < 2; i++) {
+    const m = new Memory(root);
+    assert.deepEqual(says(m), { ...now, useful: "A price stands on the slide", [own]: old.length });
+    assert.deepEqual([now.bright, now.length, now.useful], ["The photos are bright and natural, without filters", "It has 8 to 20 slides, usually about 11", "Slides show a name, a price, a number of days or a travel time"]);
+    assert.deepEqual([m.patterns().find((p) => p.id === "bright")!.off, m.answersOf(id).bright], [true, { said: "yes", slide: 2 }], "what else is known of it stays");
     m.close();
   }
 });
@@ -258,7 +275,7 @@ test("the assistant gets neither link, account nor likes, and what a stranger wr
 test("a study whose slides are gone is not begun, and says to add the post again", async () => {
   const s = begun({ slides: 4 });
   rmSync(join(s.root, ".cache/study", DRAFT, "4.jpg"));
-  await assert.rejects(s.prompt(), /Add the post again/);
+  await assert.rejects(s.prompt(), /^Error: The pictures were deleted after one day\. Choose “Don’t save” and add the post again$/);
   rmSync(join(s.root, ".cache/study"), { recursive: true });
-  await assert.rejects(s.prompt(), /Add the post again/);
+  await assert.rejects(s.prompt(), /^Error: The pictures were deleted after one day\. Choose “Don’t save” and add the post again$/);
 });

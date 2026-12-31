@@ -5,7 +5,7 @@ import { z } from "zod";
 import { NAMES } from "../../src/language";
 import { languagesOf } from "../idea-languages";
 import { missingKinds, missingLanguages } from "../idea-rules";
-import { nameOfKind } from "../kinds";
+import { isKind, nameOfKind } from "../kinds";
 import { SLUG } from "../mcp-files";
 import type { Memory } from "../memory";
 import { dayOf, kindIn } from "../next-step";
@@ -13,7 +13,7 @@ import { nearest } from "../similar";
 import { readAdvice } from "../travel";
 import { loadCarousel, loadStory } from "./files";
 import { checkIdeas, type Found, foundIn, GIVEN, IDEA_JOBS, type IdeaJob, ideaOf, isPage, type LikeNote, NOT_READ, noteOf, type ReadAdvice } from "./idea-check";
-import { askAngle, askExplore, askShortlist, EVERY, sayNear, system } from "./idea-prompts";
+import { askAngle, askExplore, askKind, askShortlist, EVERY, sayNear, system } from "./idea-prompts";
 import { readLeads, sayLeads } from "./leads";
 import { type JobKind, type JobRecord, Refused, tool, type ToolCtx } from "./types";
 
@@ -74,7 +74,7 @@ const saveIdeas = (advice: ReadAdvice) => tool({
       ctx.handIn(result);
       return result;
     });
-    if (taken.length) ctx.say(`Found: ${taken.map((n) => checked[n].idea.title).join("; ")}`);
+    if (taken.length) ctx.say(`Found ${taken.length === 1 ? "an idea" : `${taken.length} ideas`}: ${taken.map((n) => checked[n].idea.title).join("; ")}`);
 
     const unread = bad.some((n) => checked[n].problems.some((p) => p.startsWith(NOT_READ)));
     const warnings = Object.entries(says).filter(([, w]) => w.length);
@@ -152,14 +152,15 @@ export const ideaJobsWith = (advice: ReadAdvice): JobKind[] => {
       ...base, name: "explore", turns: 80, tools: [coveredBefore, save],
       async prompt({ root, memory, now, job }) {
         const topic = given(job, "topic").slice(0, LONGEST_TOPIC), { language, ideas } = memory.choices(), languages = [...new Set([language, ...languagesOf(ideas), ...(/\p{Script=Devanagari}/u.test(topic) ? (["hi", "mr"] as const) : [])])];
-        return { system: system({ root, memory, now }, { kinds: EVERY, languages }), ask: askExplore({ topic, usual: language, near: nearest(memory, root, { title: topic }), already: titlesIn(memory, soFar({ memory, job })) }) };
+        const kind = isKind(job.input.kind) ? job.input.kind : undefined, rest = { usual: language, near: nearest(memory, root, { title: topic }), already: titlesIn(memory, soFar({ memory, job })) };
+        return { system: system({ root, memory, now }, { kinds: kind ? [kind] : EVERY, languages }), ask: kind ? askKind({ kind, ...rest }) : askExplore({ topic, ...rest }) };
       },
     },
     {
       ...base, name: "angle", turns: 50, tools: [coveredBefore, save],
       async prompt({ root, memory, now, job }) {
         const kept = memory.idea(Number(job.input.idea));
-        if (!kept) throw new Refused("This idea isn’t there any more");
+        if (!kept) throw new Refused("This idea was removed. Reload the page");
         const post = typeof job.input.post === "string" && SLUG.test(job.input.post) ? job.input.post : undefined, near = nearest(memory, root, kept.idea, kept.id), was = near.find((n) => n.post === post);
         const covered = post ? await coveredAs(root, post, was?.title ?? post) : `Title: ${kept.idea.title}`;
         return { system: system({ root, memory, now }, { kinds: EVERY, languages: [kept.idea.language ?? "en"] }), ask: askAngle({ idea: kept.idea, covered, near: near.filter((n) => n !== was), already: titlesIn(memory, soFar({ memory, job })) }) };

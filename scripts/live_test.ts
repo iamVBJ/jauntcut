@@ -41,6 +41,7 @@ test("a post plays at an address of its own, which only the app may show", async
   assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/[\w-]{32}\/tide\/\?v=a%20b%26c$/);
   assert.equal(live.origin(), new URL(url).origin);
   assert.equal(r.status, 200);
+  assert.match(r.body, /<style>[^<]*background:transparent/); // a ground of its own shows as a thin line where the picture ends on part of a pixel
   assert.match(csp, /default-src 'none'/);
   assert.match(csp, /frame-ancestors http:\/\/127\.0\.0\.1:4321 http:\/\/localhost:4321$/);
   // Nothing but its own folder: no other website, not the app, and no code written into the page.
@@ -79,6 +80,9 @@ test("the page holds this post as its files are now, and no other", async () => 
   const first = await code();
   assert.match(first, /MARK-TIDE/);
   assert.doesNotMatch(first, /MARK-COAST/);
+  // For the player: the space key is left to the page until it was played once, and the row of slides has a role for its name.
+  assert.match(first, /spaceKeyToPlayOrPause:[a-z_$][\w$]*[,}]/i);
+  assert.match(first, /role:"group","aria-label":"Slides"/);
   writeFileSync(join(root, "topics/tide/scenes.tsx"), SCENE("", "MARK-CHANGED"));
   assert.match(await code(), /MARK-CHANGED/);
   writeFileSync(join(root, "topics/tide/scenes.tsx"), SCENE());

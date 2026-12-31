@@ -72,6 +72,13 @@ const world = ({ kind = "story" as "story" | "carousel", look = "drawn" as "draw
   return { ...w, ctx, asked, agreeAll, runs: w.asked, ok, put, state, page, words, type };
 };
 const STORY_W: Words = { kind: "story", it: STORY }, CAROUSEL_W: Words = { kind: "carousel", it: CAROUSEL };
+// What the bar at the foot says, and its buttons. There is one bar, and one button in the colour of the next step.
+const barOf = (html: string) => {
+  const all = html.split('<div class="bar">');
+  assert.equal(all.length, 2, "one bar");
+  assert.ok((html.match(/<(?:button|a)[^>]*class="b"/g) ?? []).length <= 1, "one main button on the page");
+  return [/<span>([^<]*)<\/span><\/p>/.exec(all[1])![1], ...[...all[1].matchAll(/<(?:button|a)[^>]*class="([^"]*)"[^>]*>(?:<svg.*?<\/svg>)?(?:<span>)?([^<]+)/g)].map((m) => `${m[1] === "b" ? "main" : "quiet"}: ${m[2]}`)].join(" | ");
+};
 const refused = (f: () => unknown, says: RegExp) => assert.throws(f, (e: Error) => (assert.ok(e instanceof Refused, String(e)), assert.match(e.message, says), true));
 
 // ---- where the step stands ----
@@ -79,9 +86,9 @@ test("Preview opens as soon as there is a design, whatever is approved, and is n
   const w = world(), at = async () => { const s = await w.state(); return [s.at, s.open.includes("preview")]; };
   assert.deepEqual((await w.state()).steps, ["words", "look", "voice", "preview", "finish"]);
   assert.deepEqual(await at(), ["words", true]);
-  assert.match(await w.page(), /the words have to be approved\..*Open Words/s); // only to be watched, and its words changed
+  assert.match(await w.page(), /Approve the text in Research before you change anything else\..*Open Research/s); // only to be watched, and its words changed
   assert.doesNotMatch(await w.page(), /data-do="(look|preview)\//);
-  assert.deepEqual([await w.type(3, { caption: "Together they gave it a date." }), (await w.state()).approved], [{ say: "Line 3 is saved. It plays with your words already." }, []]);
+  assert.deepEqual([await w.type(3, { caption: "Together they gave it a date." }), (await w.state()).approved], [{ say: "Line 3 is saved. The preview shows your new text." }, []]);
   await w.ok("words");
   assert.deepEqual(await at(), ["look", true]);
   await w.ok("look");
@@ -100,8 +107,11 @@ test("the page shows the player sealed off, and what belongs to each line beside
   assert.match(frame, /src="http:\/\/127\.0\.0\.1:65000\/TOKEN\/tide\/\?v=/);
   assert.match(frame, /sandbox="allow-scripts allow-same-origin"/); // no way to open windows, send forms or lead the app's page away
   assert.equal(html.match(/data-panel[ >]/g)?.length, 3);
-  assert.match(html, /estimated times: these words are not recorded yet/);
-  assert.match(html, /Check the pictures/);
+  assert.match(html, /There is no sound yet, and the timing is estimated\. Make the recording in the Voice step/);
+  assert.match(barOf(html), /^Something changed, so the pictures need a new check \| main: Make the pictures again$/);
+  assert.match(html, /<div class="film"/);
+  assert.match(html, /<div class="split" data-live="3" data-spots="spot">/, "it listens for all of the page, and shows the line it is at in the pane");
+  assert.equal(html.match(/<details class="more"><summary>Edit the text<\/summary>/g)?.length, 3, "closed at first");
   // Changed, it has another address, so the browser loads it anew.
   await w.type(3, { caption: "Together they gave it a date." });
   await w.page();
@@ -130,16 +140,16 @@ test("only the screen can change, and then the recording still stands", () => {
   // A line whose voice said what the screen said keeps saying the old words.
   assert.equal((typed(STORY_W, 3, { caption: "They gave it a date.", "voice-3": "keep" }, [], TODAY).next.it as Story).lines[2].say, "Together they gave the wave its date.");
   // Words for the voice alone, with a feeling of their own or the one it had.
-  assert.equal((typed(STORY_W, 1, { caption: STORY.lines[0].caption, say: "That January the sea ran into villages in Japan." }, [], TODAY).next.it as Story).lines[0].say, "[softly] That January the sea ran into villages in Japan.");
-  assert.equal((typed(STORY_W, 3, { caption: STORY.lines[2].caption, say: "[warmly] And so it had a date." }, [], TODAY).next.it as Story).lines[2].say, "[warmly] And so it had a date.");
+  assert.equal((typed(STORY_W, 1, { caption: STORY.lines[0].caption, "voice-1": "own", say: "That January the sea ran into villages in Japan." }, [], TODAY).next.it as Story).lines[0].say, "[softly] That January the sea ran into villages in Japan.");
+  assert.equal((typed(STORY_W, 3, { caption: STORY.lines[2].caption, "voice-3": "own", say: "[warmly] And so it had a date." }, [], TODAY).next.it as Story).lines[2].say, "[warmly] And so it had a date.");
 });
 
 test("what is empty, unchanged or far too long is not saved", () => {
   refused(() => typed(STORY_W, 1, { caption: " \n " }, [], TODAY), /can’t be empty/);
-  refused(() => typed(STORY_W, 2, { caption: STORY.lines[1].caption }, [], TODAY), /Nothing is changed/);
-  refused(() => typed(STORY_W, 3, { caption: "a ".repeat(4000) }, [], TODAY), /too long/);
-  refused(() => typed(STORY_W, 9, { caption: "x" }, [], TODAY), /isn’t there any more/);
-  refused(() => typed(CAROUSEL_W, 2, { "w-title": "" }, [], TODAY), /title can’t be empty/);
+  refused(() => typed(STORY_W, 2, { caption: STORY.lines[1].caption }, [], TODAY), /You have not changed anything/);
+  refused(() => typed(STORY_W, 3, { caption: "a ".repeat(4000) }, [], TODAY), /Your text is too long\. The limit is [\d,]+ characters/);
+  refused(() => typed(STORY_W, 9, { caption: "x" }, [], TODAY), /This line was removed\. Reload the page/);
+  refused(() => typed(CAROUSEL_W, 2, { "w-title": "" }, [], TODAY), /“Title” can’t be empty/);
   refused(() => typed(CAROUSEL_W, 0, { caption: "" }, [], TODAY), /can’t be empty/);
 });
 
@@ -153,12 +163,12 @@ test("a page stands behind the new words only where the person says so", () => {
   const without = typed(STORY_W, 2, { caption }, [1], TODAY);
   assert.deepEqual([(without.next.it as Story).sources.map((s) => s.url), without.lost], [[A], ["museum.example.com"]]);
   assert.ok(judge(without.next, TODAY).alone.some((a) => a.text.includes("Dead trees")));
-  refused(() => typed(STORY_W, 2, { caption }, [0], TODAY), /answers a viewer’s question: “What was found in America\?”/);
+  refused(() => typed(STORY_W, 2, { caption }, [0], TODAY), /answers a viewer question: “What was found in America\?”/);
 });
 
 test("a tick never puts a page behind a number it was not read for", () => {
-  refused(() => typed(STORY_W, 1, { caption: "In January 1701 the sea came to Japan." }, [0], TODAY), /example\.org was not read for 1701/);
-  refused(() => typed(CAROUSEL_W, 2, { "w-title": "Take the train", "w-how": "The train takes 3 hours" }, [0], TODAY), /was not read for 3/);
+  refused(() => typed(STORY_W, 1, { caption: "In January 1701 the sea came to Japan." }, [0], TODAY), /The notes from example\.org do not mention 1701/);
+  refused(() => typed(CAROUSEL_W, 2, { "w-title": "Take the train", "w-how": "The train takes 3 hours" }, [0], TODAY), /do not mention 3/);
   // The number it gave already may be said another way.
   assert.deepEqual((typed(STORY_W, 1, { caption: "The sea came to Japan in January 1700." }, [0], TODAY).next.it as Story).sources[0].backs, ["The sea came to Japan in January 1700."]);
 });
@@ -185,7 +195,7 @@ test("typed in Preview, approved words stay approved, and the pictures are check
   await w.ok("words", "look");
   const r = await w.type(6, { caption: "The water moved slowly over the flat land and the people watched it from the hill.", still: ["nofact"] });
   assert.deepEqual([(await w.state()).approved, r.go, typeof r.job], [["words"], undefined, "number"]);
-  assert.match(r.say!, /^Line 6 is saved\. It plays with your words already/);
+  assert.match(r.say!, /^Line 6 is saved\. The preview shows your new text\. Jauntcut is checking the pictures again/);
   assert.equal((await loadStory(w.root, "tide")).lines[5].caption, "The water moved slowly over the flat land and the people watched it from the hill.");
   assert.equal(w.runs.filter((a) => a.think).length, 0);
 });
@@ -201,7 +211,7 @@ test("saying that words state no fact is a yes to those words alone, and never t
     assert.equal((await w.type(6, { caption, still })).go, goes ? "/create/tide/words" : undefined, caption);
     assert.equal((await w.state()).approved.includes("words"), !goes, caption);
   }
-  await assert.rejects(async () => { const w = world({ story: WHOLE }); await w.type(6, { caption: "The water moved slowly for 3 hours over the flat land.", still: ["nofact"] }); }, /gives a number without a source/);
+  await assert.rejects(async () => { const w = world({ story: WHOLE }); await w.type(6, { caption: "The water moved slowly for 3 hours over the flat land.", still: ["nofact"] }); }, /has a number without a source/);
   // What was never agreed to in Words is not agreed to by a word typed elsewhere.
   const w = world({ story: WHOLE });
   await w.ok("words", "look");
@@ -213,7 +223,7 @@ test("words that lost their page are saved, and asked about in Words before anyt
   await w.ok("words", "look");
   const r = await w.type(2, { caption: "Dead trees stood upright across the ocean.", still: ["1"] });
   assert.equal(r.go, "/create/tide/words");
-  assert.match(r.say!, /No longer among the sources: museum\.example\.com/);
+  assert.match(r.say!, /Sources removed: museum\.example\.com/);
   assert.deepEqual([(await w.state()).approved, w.runs], [[], []]);
 });
 
@@ -226,8 +236,8 @@ test("typed in Words, it is saved and nothing is approved or drawn", async () =>
 test("words changed meanwhile, or a job at work on the post, are never written over", async () => {
   const w = world();
   await w.ok("words");
-  await assert.rejects(w.type(3, { caption: "New.", version: "older" }), /changed since this page was loaded/);
-  await assert.rejects(w.type(3, { caption: "New.", print: "older" }), /changed since this page was loaded/);
+  await assert.rejects(w.type(3, { caption: "New.", version: "older" }), /This page is out of date\. Copy your text, then reload the page/);
+  await assert.rejects(w.type(3, { caption: "New.", print: "older" }), /This page is out of date\. Copy your text, then reload the page/);
   await assert.rejects(w.type(8, { caption: "New.", print: "x" }), Refused);
   w.memory.changeJob(w.memory.addJob({ kind: "run", what: "Drawing", slug: "tide", input: {} }, w.ctx.now), { state: "going" });
   await assert.rejects(w.type(3, { caption: "New words." }), Refused);
@@ -242,10 +252,11 @@ test("one yes is for the look and the voice, never past what is not right yet", 
   await assert.rejects(yes(), Refused); // never drawn
   assert.deepEqual((await w.state()).approved, ["words"]);
   for (const n of [1, 2, 3, 4, 5]) w.put(`out/carousels/tide/${n}.jpg`, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, n]));
-  assert.match(await w.page(), /It looks right/);
+  assert.match(await w.page(), /Approve the design/);
   await assert.rejects(async () => previewStep.actions.right(w.ctx, { slug: "tide", look: "older" }), Refused); // of a page from before a change
   assert.deepEqual([await yes(), (await w.state()).next], [{ go: "/create/tide/finish" }, undefined]);
-  assert.match(await w.page(), /Go on to Finish/);
+  assert.match(await w.page(), /<a class="b" href="[^"]+\/finish">/);
+  assert.equal(barOf(await w.page()), "You approved these slides | main: Continue to Final files");
 });
 
 test("a voice that is not recorded is where it goes on to, and nothing is recorded by the yes", async () => {
@@ -258,8 +269,8 @@ test("a voice that is not recorded is where it goes on to, and nothing is record
 test("a drawn post offers no photos, and none can be put in", async () => {
   const w = world();
   await w.ok("words");
-  assert.doesNotMatch(await w.page(), /Swap the photo|Find a photo/);
-  await assert.rejects(async () => previewStep.actions.put(w.ctx, { slug: "tide", print: "x" }), /drawn, so it has no photos/);
+  assert.doesNotMatch(await w.page(), /Replace the photo|Find a photo/);
+  await assert.rejects(async () => previewStep.actions.put(w.ctx, { slug: "tide", print: "x" }), /uses drawings, so it has no photos/);
 });
 
 test("a photo that was swapped is put in with one press, which agrees to that photo and has it drawn", async () => {
@@ -267,11 +278,11 @@ test("a photo that was swapped is put in with one press, which agrees to that ph
   const design = `const NAME = "slide-1";\n`;
   for (const [f, body] of [["topics/tide/slides.tsx", design], ["topics/tide/photos.json", JSON.stringify({ "slide-1": photo })], ["public/tide/photos/slide-1.jpg", "x"]]) w.put(f, body);
   await w.ok("words", "photos");
-  assert.doesNotMatch(await w.page(), /Put it in/);
+  assert.doesNotMatch(await w.page(), /Update the preview/);
   // As photos.ts leaves it: the new one under a name of its own, and the old one off the list.
   w.put("topics/tide/photos.json", JSON.stringify({ "slide-1a": { ...photo, id: "commons-2" } }));
   w.put("public/tide/photos/slide-1a.jpg", "y");
-  assert.match(await w.page(), /A new photo is saved, and not in the slides yet.*data-do="preview\/put"/s);
+  assert.match(await w.page(), /Your new photo is saved but not in the preview yet.*data-do="preview\/put"/s);
   await assert.rejects(async () => previewStep.actions.put(w.ctx, { slug: "tide", print: "older" }), Refused);
   const r = await previewStep.actions.put(w.ctx, { slug: "tide", print: (await w.state()).prints.photos });
   assert.deepEqual([typeof r.job, r.go, (await w.state()).approved], ["number", undefined, ["words", "photos"]]);
@@ -288,7 +299,7 @@ test("what each slide of photos shows is asked for beside it, once it is drawn",
   const html = await w.page();
   assert.equal(html.match(/data-do="look\/describe"/g)?.length, 5);
   assert.match(html, /data-do="look\/tell"/);
-  assert.doesNotMatch(html, /It looks right/);
+  assert.doesNotMatch(html, /Approve the design/);
 });
 
 test("photos named by hand can't be tied to a slide, so swapping them is not offered", async () => {
@@ -301,8 +312,8 @@ test("photos named by hand can't be tied to a slide, so swapping them is not off
     return w.page();
   };
   const hand = await by("norway"), ours = await by("slide-1");
-  assert.match(hand, /named by hand[^<]*norway/);
+  assert.match(hand, /can’t tell which photo is on this slide: norway/);
   assert.doesNotMatch(hand, /look\/own|look\/swap/);
   assert.match(ours, /look\/own/);
-  assert.doesNotMatch(ours, /named by hand/);
+  assert.doesNotMatch(ours, /can’t tell which photo/);
 });

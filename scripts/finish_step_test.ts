@@ -10,25 +10,30 @@ import type { Story } from "../src/story/schema";
 import { spokenText } from "../src/story/timing";
 import { cards } from "./app-data";
 import { postsPage } from "./app-pages";
+import { ASSISTANT, DETAILS } from "./assistant";
 import { projectOf } from "./copy-for-test";
 import { saveVoiceKey } from "./env-file";
-import { Memory } from "./memory";
+import { Memory, OLD_FILES } from "./memory";
 import { pack } from "./pack";
 import { passed } from "./post-files";
 import type { HandPost } from "./post-rules";
+import { dayOf } from "./next-step";
+import { readResults } from "./results";
 import { checkScript } from "./script-rules";
+import { paidOn, type Plan, planIs, sayPaid, seen } from "./voice-plan";
 import { toRecord } from "./voice-print";
 import { captionProblems, creditsOf, newNumbers, ownWords } from "./wizard/caption";
 import { loadPost, loadStory, savePost } from "./wizard/files";
-import { finder, finishStep } from "./wizard/finish";
+import { finder, finishPage, finishStep } from "./wizard/finish";
 import { finishJobs } from "./wizard/finish-jobs";
 import { lookStep } from "./wizard/look";
 import { keepDesign } from "./wizard/look-keep";
+import { plain, said, unfit, voiceStands, whys } from "./wizard/stands";
 import { approve, stateOf } from "./wizard/state";
 import { inPlace, waiting } from "./wizard/takes";
 import { setUp } from "./wizard/testing";
-import type { Approvable, Connected } from "./wizard/types";
-import { voiceStep } from "./wizard/voice";
+import { type Approvable, type Connected, Refused } from "./wizard/types";
+import { voiceStep, voiceWith } from "./wizard/voice";
 
 const KEY = "sk_not_a_real_key_0123456789", SARAH = { id: "EXAVITQu4vr4xnSDxMaL", name: "Sarah" }, OTHER = { id: "AbCdEf0123456789", name: "Asha" };
 const at = (day: number, hour = 10) => new Date(2026, 11, day, hour);
@@ -45,6 +50,7 @@ const PHOTO = { id: "1", title: "Shore 1923", by: "Bo <i>", from: "Wikimedia Com
 const PHOTO_CREDIT = '"Shore 1923" by Bo <i>, CC BY-SA 4.0. https://commons.wikimedia.org/x\nThis photo is cropped. CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0';
 const CAPTION = "The sea rose, and nobody knew why.\n\n#history #japan";
 
+const PAID: Plan = { tier: "creator", status: "active" }, FREE: Plan = { tier: "free", status: "free" }, LATE: Plan = { tier: "creator", status: "past_due" }, SILENT: Plan = { tier: "", status: "" };
 const world = ({ assistant = "ready" as Connected, story = STORY, key = true, paid = "2026-12-01" as string | undefined } = {}) => {
   const w = setUp({ assistant }), { root, memory, ctx } = w, times = new Map<string, Date>();
   const put = (day: number, files: Record<string, string | Buffer>) => {
@@ -59,9 +65,16 @@ const world = ({ assistant = "ready" as Connected, story = STORY, key = true, pa
   put(10, { "topics/tide/story.ts": tell(story), "topics/tide/scenes.tsx": "// a design" });
   if (key) saveVoiceKey(root, KEY);
   memory.choose({ paidVoiceSince: paid });
+  // What ElevenLabs answers about the plan when it is asked, and how often it was.
+  const theirs = { plan: PAID as Plan | Error, asked: 0 }, voiceStep = voiceWith(async (k) => {
+    assert.equal(k, KEY);
+    theirs.asked++;
+    if (theirs.plan instanceof Error) throw theirs.plan;
+    return theirs.plan;
+  });
   const line = (s: Story) => s.lines.map((_, i) => ({ from: i * 5, to: i * 5 + 4 }));
   const it = {
-    ...w, put, tell,
+    ...w, put, tell, theirs,
     approve: async (...steps: Approvable[]) => {
       const { prints } = await stateOf(memory, root, "tide");
       for (const s of steps) memory.approve("tide", s, prints[s], ctx.now);
@@ -71,6 +84,7 @@ const world = ({ assistant = "ready" as Connected, story = STORY, key = true, pa
     draw: (good = true) => put(22, { [`out/stories/tide/${good ? "checked" : "failed"}.txt`]: good ? "every line was drawn" : "3. the words <can't> be read\n" }),
     voice: async () => (await voiceStep.page(ctx, { slug: "tide", query: new URLSearchParams() })).body,
     finish: async () => (await finishStep.page(ctx, { slug: "tide", query: new URLSearchParams() })).body,
+    finishWithViews: async () => (await finishPage(ctx, { slug: "tide" }, true)).body, // as it is again once views are back: later.ts
     shown: async (page: "voice" | "finish", does: string) => shown(await it[page](), does),
     does: async (does: string, change: object = {}) => {
       const [step, name] = does.split("/") as ["voice" | "finish", string];
@@ -100,12 +114,13 @@ const clean = (html: string) => assert.doesNotMatch(html, /<b>wave|<can't>|Bo <i
 test("the script used here passes the real check, or the rest shows nothing", () => assert.deepEqual(checkScript(STORY).problems, []));
 
 // ---- voice ----
-test("Voice shows the words as they are spoken, the narrator and the credits, and a press records", async () => {
+test("Voice shows the words as they are spoken, which voice it is and the credits, and a press records", async () => {
   const w = world();
   await w.approve("words", "look");
   const html = await w.voice(), b = shown(html, "voice/record")!, credits = spokenText(STORY.lines).length.toLocaleString("en-US");
-  assert.ok(html.includes("[softly] Nobody had felt the ground shake."));
-  assert.ok(b.ask.includes(`${credits} credits`) && b.ask.includes("Sarah"), b.ask);
+  assert.ok(html.includes('<li><span class="how">[softly]</span> Nobody had felt the ground shake.</li>'));
+  assert.match(html, /A computer voice reads your text\./);
+  assert.ok(b.ask.includes(`about ${credits} ElevenLabs credits`) && b.ask.includes("Sarah"), b.ask);
   assert.equal(b.off, false);
   assert.equal(w.asked.length, 0, "looking starts nothing");
   const { job } = await w.does("voice/record", b.given);
@@ -128,26 +143,26 @@ test("two presses never record twice, at once or one after the other", async () 
   assert.deepEqual(both.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
   w.record();
   w.end("done");
-  await assert.rejects(w.does("voice/record", given), /already recorded.*Nothing was recorded or charged/);
+  await assert.rejects(w.does("voice/record", given), /already recorded.*Nothing was charged/);
   assert.equal(w.runs().length, 1);
 });
-test("Record again says it is charged again, and an old page can't do it a second time", async () => {
+test("Make a new recording says it is charged again, and an old page can't do it a second time", async () => {
   const w = world();
   await w.approve("words", "look");
   w.record();
   w.draw();
   const html = await w.voice(), b = shown(html, "voice/again")!;
   assert.equal(shown(html, "voice/record"), undefined);
-  assert.match(html, /already recorded.*not charged again/s);
-  assert.match(b.ask, /charged again: about [\d,]+ credits/);
+  assert.match(html, /This uses about [\d,]+ ElevenLabs credits\. You then listen to it and approve it/);
+  assert.match(b.ask, /This costs about [\d,]+ ElevenLabs credits/);
   await w.does("voice/again", b.given);
   const over = `over=${inPlace(w.root, "tide")}`;
   assert.match(over, /^over=[0-9a-f]{12}$/);
   assert.deepEqual(w.runs(), [[["voice", "tide", "again", `as=${toRecord(STORY)}`, over], ["frames", "tide"]]]);
-  await assert.rejects(w.does("voice/again", b.given), /already being done/);
+  await assert.rejects(w.does("voice/again", b.given), /still working on this post/);
   w.record(23);
   w.end("done");
-  await assert.rejects(w.does("voice/again", b.given), /recording changed.*nothing was recorded or charged/);
+  await assert.rejects(w.does("voice/again", b.given), /recording changed.*Nothing was charged/);
   assert.equal(w.runs().length, 1);
 });
 test("words or a narrator changed since the page was loaded are not recorded", async () => {
@@ -157,7 +172,7 @@ test("words or a narrator changed since the page was loaded are not recorded", a
     const { given } = (await w.shown("voice", "voice/record"))!;
     w.put(11, { "topics/tide/story.ts": w.tell(change) });
     await w.approve("words", "look"); // even if somebody approved the change elsewhere
-    await assert.rejects(w.does("voice/record", given), /changed since this page was loaded, so nothing was recorded/);
+    await assert.rejects(w.does("voice/record", given), /changed after you opened this page\. Nothing was recorded/);
     assert.deepEqual(w.asked, []);
   }
 });
@@ -187,16 +202,12 @@ test("what changes while a recording stands in line is not recorded", async () =
 test("Voice stays closed, and says why, until all is there that a voice needs", async () => {
   const HINDI = { ...STORY, language: "hi" as const };
   const cases: [string, Parameters<typeof world>[0], RegExp, Approvable[], (w: ReturnType<typeof world>) => void][] = [
-    ["no key", { key: false }, /No ElevenLabs key is saved/, ["words", "look"], () => undefined],
-    ["no paid plan", { paid: undefined }, /doesn’t have the day/, ["words", "look"], (w) => w.memory.choose({ paidVoiceSince: undefined })],
-    ["a paid plan to come", { paid: "2026-12-31" }, /31 December 2026, which has not come yet/, ["words", "look"], () => undefined],
-    ["no day at all", { paid: "soon" }, /doesn’t have the day/, ["words", "look"], () => undefined],
-    ["no narrator for Hindi", { story: HINDI }, /No narrator is chosen for Hindi/, ["words", "look"], () => undefined],
-    ["words not approved", {}, /words have to be approved first/, [], () => undefined],
-    ["look not approved", {}, /look has to be approved first/, ["words"], () => undefined],
-    ["a script that fails", { story: { ...STORY, sources: [] } }, /no longer pass their check/, ["words", "look"], () => undefined],
-    ["a narrator that is none", { story: { ...STORY, voice: { id: "../x", name: "x" } } }, /no narrator yet/, ["words", "look"], () => undefined],
-    ["old news", {}, /only good until 29 December 2026/, ["words", "look"], (w) => w.put(10, { "topics/tide/post.ts": 'export const post = { goodUntil: "2026-12-29" };' })],
+    ["no key", { key: false }, /Your ElevenLabs key is missing/, ["words", "look"], () => undefined],
+    ["words not approved", {}, /Approve the text first/, [], () => undefined],
+    ["look not approved", {}, /Approve the design first/, ["words"], () => undefined],
+    ["a script that fails", { story: { ...STORY, sources: [] } }, /The text has something to fix/, ["words", "look"], () => undefined],
+    ["a narrator that is none", { story: { ...STORY, voice: { id: "../x", name: "x" } } }, /no voice chosen yet/, ["words", "look"], () => undefined],
+    ["old news", {}, /This news was valid until 29 December 2026/, ["words", "look"], (w) => w.put(10, { "topics/tide/post.ts": 'export const post = { goodUntil: "2026-12-29" };' })],
   ];
   for (const [name, how, why, approved, more] of cases) {
     const w = world(how);
@@ -210,19 +221,133 @@ test("Voice stays closed, and says why, until all is there that a voice needs", 
     assert.deepEqual(w.asked, [], name);
   }
   const w = world({ key: false });
-  assert.match(await w.voice(), /href="\/settings"/);
+  assert.match(await w.voice(), /href="\/settings\?part=elevenlabs"/);
+  assert.match(await world({ story: HINDI }).voice(), /Your Hindi voice in Settings is now Pratham, but this post uses Sarah\..*<button[^>]*data-do="voice\/narrator"[^>]*>Change to Pratham</s); // each language has a voice from the start
 });
-test("the narrator from Settings goes into the script, and the words stay approved", async () => {
+
+// ---- the plan: a voice from a free one never gets into a post ----
+const TODAY = "2026-12-30", stood = (w: ReturnType<typeof world>, plan: Plan, day = TODAY) => w.memory.choose(seen(w.memory.choices(), plan, day));
+test("the plan is asked for right before a recording, and only a paid one records", async () => {
+  const cases: [string, Plan | Error, RegExp | undefined][] = [
+    ["paid", PAID, undefined], ["another paid one", { tier: "scale_2025_01", status: "active" }, undefined],
+    ["free", FREE, /^Your ElevenLabs plan is not a paid one: Free\. .*Nothing was recorded or charged$/],
+    ["trial", { tier: "creator", status: "trialing" }, /not a paid one: Creator, free trial/],
+    ["a name nobody knows", { tier: "platinum", status: "active" }, /can’t tell whether your ElevenLabs plan is paid\. ElevenLabs says: Platinum, active\..*Nothing was recorded or charged$/],
+    ["past due", LATE, /can’t tell.*payment is late/], ["cancelled", { tier: "creator", status: "canceled" }, /can’t tell/],
+    ["a key without the right", SILENT, /can’t tell whether your ElevenLabs plan is paid\. Voices from the free/],
+    ["away", new Refused("ElevenLabs could not be reached. Is this Mac online?"), /could not be reached\. Is this Mac online\?\. Nothing was recorded or charged$/],
+  ];
+  for (const paid of [undefined, "2026-12-01"]) for (const again of [false, true]) for (const [name, plan, why] of cases) {
+    const w = world({ paid }), what = `${name}, ${again ? "again" : "first"}, ${paid}`;
+    if (!paid) w.memory.choose({ paidVoiceSince: undefined });
+    await w.approve("words", "look");
+    if (again) { w.record(); w.draw(); }
+    const does = again ? "voice/again" : "voice/record", b = (await w.shown("voice", does))!;
+    assert.deepEqual([b.off, w.theirs.asked, "paid" in b.given], [false, 0, false], `${what}: looking asks nobody`);
+    w.theirs.plan = plan;
+    if (why) await assert.rejects(w.does(does, b.given), (e: Error) => e instanceof Refused && why.test(e.message) && !e.message.includes(KEY), what);
+    else await w.does(does, b.given);
+    assert.deepEqual([w.theirs.asked, w.asked.length], [1, why ? 0 : 1], what);
+    // An old page, or somebody who sends the words of the question by hand, changes nothing where they say it is free.
+    if (!(plan instanceof Error) && planIs(plan) === "free") await assert.rejects(w.does(does, { ...b.given, paid: true }), /not a paid one/, what);
+    if (why) assert.equal(w.asked.length, 0, what);
+  }
+});
+test("a plan that was found free or can't be told closes the button and says why, until it is looked at again", async () => {
+  for (const plan of [FREE, LATE, SILENT]) {
+    const w = world();
+    await w.approve("words", "look");
+    stood(w, plan);
+    const html = await w.voice(), b = shown(html, "voice/record")!;
+    assert.equal(b.off, true);
+    assert.match(html, plan === FREE ? /not a paid one: Free/ : /can’t tell/);
+    assert.match(html, /href="\/settings\?part=elevenlabs"/);
+    w.theirs.plan = plan;
+    await assert.rejects(w.does("voice/record", b.given), plan === FREE ? /not a paid one/ : /can’t tell/);
+    await w.does("voice/plan");
+    assert.equal((await w.shown("voice", "voice/record"))!.off, true, "nothing changed there");
+    w.theirs.plan = PAID;
+    await w.does("voice/plan");
+    assert.equal((await w.shown("voice", "voice/record"))!.off, false, "they have paid since");
+    assert.equal(w.asked.length, 0);
+  }
+});
+test("where ElevenLabs can't tell, the yes to each recording says that the plan is paid that day", async () => {
+  const w = world();
+  w.memory.choose({ paidVoiceSince: undefined });
+  await w.approve("words", "look");
+  w.theirs.plan = SILENT;
+  stood(w, SILENT, "2026-12-28");
+  w.memory.choose(sayPaid(w.memory.choices(), "2026-12-28"));
+  const b = (await w.shown("voice", "voice/record"))!;
+  assert.equal(b.off, false);
+  assert.match(b.ask, /ElevenLabs does not tell Jauntcut your plan, so say yes only if you have a paid ElevenLabs plan today\./);
+  await assert.rejects(w.does("voice/record", { ...b.given, paid: undefined }), /Nothing was recorded or charged/, "a page of before, without the question");
+  assert.equal(paidOn(w.memory.choices(), TODAY), false);
+  await w.does("voice/record", b.given);
+  assert.equal(w.asked.length, 1);
+  assert.deepEqual([w.memory.choices().voicePlan!.said, paidOn(w.memory.choices(), TODAY), paidOn(w.memory.choices(), "2026-12-29")], [TODAY, true, false], "and not for the day between");
+});
+test("an old recording counts only once its owner says that the plan was paid on that very day", async () => {
+  const w = world();
+  w.memory.choose({ paidVoiceSince: undefined });
+  await w.approve("words", "look");
+  w.record(20);
+  w.draw();
+  stood(w, PAID);
+  let html = await w.voice();
+  assert.match(html, /This was recorded on 20 December 2026, before Jauntcut saw a paid ElevenLabs plan\. Voices from the free ElevenLabs plan are not allowed in posts\./);
+  assert.equal(shown(html, "voice/approve")!.off, true);
+  const print = (await stateOf(w.memory, w.root, "tide")).prints.voice;
+  await assert.rejects(w.does("voice/approve", { print }), /before Jauntcut saw a paid/);
+  const b = shown(html, "voice/had")!;
+  assert.match(html, />I had a paid plan on 20 December 2026</);
+  assert.match(b.ask, /^Did you pay for an ElevenLabs plan on 20 December 2026\? Your invoices/);
+  for (const change of [{ day: "2026-12-19" }, { take: "another" }]) await assert.rejects(w.does("voice/had", { ...b.given, ...change }), /The recording changed/);
+  w.record(19); // the page was of the one before
+  await assert.rejects(w.does("voice/had", b.given), /The recording changed/);
+  assert.equal(paidOn(w.memory.choices(), "2026-12-20"), false);
+  w.record(20);
+  w.draw();
+  await w.does("voice/had", (await w.shown("voice", "voice/had"))!.given);
+  html = await w.voice();
+  assert.equal(shown(html, "voice/had"), undefined);
+  assert.equal(shown(html, "voice/approve")!.off, false);
+  await w.does("voice/approve", shown(html, "voice/approve")!.given);
+  // One of a day nobody spoke for stays out, though it lies between two that count.
+  w.record(24);
+  w.draw();
+  assert.match(await w.voice(), /This was recorded on 24 December 2026\. Jauntcut saw no paid ElevenLabs plan on that day\./);
+});
+test("a plan that is free now takes nothing from what was recorded while it was paid, and gives nothing to what was not", async () => {
+  const w = world();
+  w.memory.choose({ paidVoiceSince: undefined });
+  await w.approve("words", "look");
+  stood(w, PAID, "2026-12-20");
+  stood(w, PAID, "2026-12-22");
+  stood(w, FREE, "2026-12-24");
+  stood(w, PAID, "2026-12-27");
+  stood(w, FREE);
+  for (const [day, ok] of [[19, false], [20, true], [21, true], [22, true], [23, false], [24, false], [26, false], [27, true], [28, false], [30, false]] as const) {
+    w.record(day);
+    w.put(day, { "out/stories/tide/checked.txt": "x" });
+    assert.equal(!shown(await w.voice(), "voice/had"), ok, `the ${day}th`);
+    assert.equal(unfit(w.memory, w.ctx.now, voiceStands(w.root, "tide", STORY)).length === 0, ok, `the ${day}th`);
+  }
+  w.record(30); // on the very day they said it is free
+  assert.match(shown(await w.voice(), "voice/had")!.ask, /On that day ElevenLabs told Jauntcut that your plan was not a paid one\./);
+});
+test("the voice from Settings goes into the script, and the words stay approved", async () => {
   const w = world();
   await w.approve("words", "look");
   w.memory.choose({ narrators: { en: OTHER } });
   const b = (await w.shown("voice", "voice/narrator"))!;
-  assert.match(b.ask, /notes in it are lost/, "it was written by hand");
+  assert.match(b.ask, /notes in it may be lost/, "it was written by hand");
   await w.does("voice/narrator", b.given);
   const s = await loadStory(w.root, "tide");
   assert.deepEqual(s, { ...STORY, voice: OTHER });
   assert.deepEqual((await stateOf(w.memory, w.root, "tide")).approved, ["words", "look"]);
-  await assert.rejects(w.does("voice/narrator", b.given), /changed since/);
+  await assert.rejects(w.does("voice/narrator", b.given), /changed after you opened/);
 });
 test("a run that failed halfway says which part, keeps the voice, and costs nothing to finish", async () => {
   const w = world({ story: { ...STORY, sound: SOUND } });
@@ -231,7 +356,7 @@ test("a run that failed halfway says which part, keeps the voice, and costs noth
   w.record();
   w.end("failed", "line 3 is hard to follow", 1);
   let html = await w.voice();
-  assert.match(html, /The sounds could not be mixed\. The voice is recorded and kept/);
+  assert.match(html, /The background sounds could not be added\. The voice recording is safe/);
   assert.match(html, /Line 3 is hard to follow/);
   await w.does("voice/rest");
   assert.deepEqual(w.runs()[1], [["sound", "tide"], ["frames", "tide"]]);
@@ -239,7 +364,7 @@ test("a run that failed halfway says which part, keeps the voice, and costs noth
   w.draw(false);
   w.end("failed");
   html = await w.voice();
-  assert.match(html, /The pictures did not pass with the real times/);
+  assert.match(html, /Some pictures do not fit the recording/);
   assert.match(html, /href="\/create\/tide\/look"/);
   assert.match(html, /3\. the words &lt;can't&gt; be read/);
   clean(html);
@@ -247,36 +372,129 @@ test("a run that failed halfway says which part, keeps the voice, and costs noth
   assert.deepEqual(w.runs()[2], [["frames", "tide"]]);
   assert.ok(!w.runs().slice(1).flat().some((s) => s![0] === "voice"));
 });
+test("what a program said itself when it broke off stands behind Show details", () => {
+  const job = (why: string, lines: string[] = []) => said({ why, said: lines } as never);
+  assert.equal(job(`This stopped because of an error${DETAILS}npm run voice tide ended with <1>`, ["Line 1"]), '<p>This stopped because of an error</p><details class="more"><summary>Show details</summary><ul class="rows"><li>Line 1</li><li>npm run voice tide ended with &lt;1&gt;</li></ul></details>');
+  assert.equal(job("It stopped"), "<p>It stopped</p>");
+});
 test("a recording that failed kept nothing, and is not blamed once the words have changed", async () => {
   const w = world();
   await w.approve("words", "look");
   await w.does("voice/record", (await w.shown("voice", "voice/record"))!.given);
-  w.end("failed", "voice service said 401");
-  assert.match(await w.voice(), /did not work, and nothing was kept/);
+  w.end("failed", 'voice service said 401: {"detail":{"status":"invalid_api_key"}}');
+  assert.match(await w.voice(), /did not work and nothing was saved.*ElevenLabs refused the request \(401\)</s);
+  await w.does("voice/record", (await w.shown("voice", "voice/record"))!.given);
+  w.end("failed", 'voice service said 404: {"detail":{"status":"voice_not_found","message":"A voice was not found."}}');
+  assert.match(await w.voice(), /ElevenLabs could not find this voice\. Open it in the ElevenLabs Voice Library and add it to your voices, or choose another voice in Settings</);
   w.put(29, { "topics/tide/story.ts": w.tell({ ...STORY, title: "Another" }) });
   assert.doesNotMatch(await w.voice(), /did not work/);
 });
-test("the voice is approved only if it is of these words by this narrator, mixed, checked and paid for", async () => {
+test("the voice is approved only if it is of these words by this voice, mixed, checked and paid for", async () => {
   const story = { ...STORY, sound: SOUND }, w = world({ story });
   await w.approve("words", "look");
   const print = async () => (await stateOf(w.memory, w.root, "tide")).prints.voice, press = async () => w.does("voice/approve", { print: await print() });
-  await assert.rejects(press(), /Nothing is recorded yet/);
+  await assert.rejects(press(), /Make the recording first/);
   w.record(20, { ...story, voice: OTHER });
-  await assert.rejects(press(), /other words, or by another narrator/);
+  await assert.rejects(press(), /an older text or another voice/);
   w.record();
-  await assert.rejects(press(), /sounds are not mixed/);
+  await assert.rejects(press(), /Add the background sounds first/);
   w.mix({ ...story, sound: { places: [] } });
-  await assert.rejects(press(), /sounds are not mixed/, "a mix of other sounds");
+  await assert.rejects(press(), /Add the background sounds first/, "a mix of other sounds");
   w.mix();
-  await assert.rejects(press(), /pictures have not passed/);
+  await assert.rejects(press(), /Check the pictures first/);
   w.draw();
   w.memory.choose({ paidVoiceSince: "2026-12-21" });
-  await assert.rejects(press(), /recorded on 20 December 2026, before your paid plan started on 21 December 2026/);
+  await assert.rejects(press(), /recorded on 20 December 2026, before Jauntcut saw a paid ElevenLabs plan/);
   w.memory.choose({ paidVoiceSince: "2026-12-20" });
-  await assert.rejects(w.does("voice/approve", { print: "an older one" }), /has changed since this page was loaded/);
+  await assert.rejects(w.does("voice/approve", { print: "an older one" }), /This changed after you opened the page\. Reload it, check it and approve again/);
   assert.equal(w.memory.approval("tide", "voice"), undefined);
   assert.deepEqual(await press(), { go: "/create/tide/preview" });
   assert.equal((await stateOf(w.memory, w.root, "tide")).next, undefined);
+});
+// Where each of these stands on a page, and that they come in this order.
+const inOrder = (html: string, ...parts: string[]) => {
+  const at = parts.map((p) => html.indexOf(p));
+  assert.ok(at.every((n) => n >= 0), `not there: ${parts.filter((_, i) => at[i] < 0).join(" | ")}`);
+  assert.deepEqual(at, [...at].sort((a, b) => a - b), parts.join(" | "));
+};
+// What is inside a closed part of a page that opens with these words.
+const folded = (html: string, label: string) => {
+  const from = html.indexOf(`<details class="more"><summary>${label}</summary>`);
+  if (from < 0) return undefined;
+  let depth = 0;
+  for (const m of html.slice(from).matchAll(/<(\/?)details/g)) if ((depth += m[1] ? -1 : 1) === 0) return html.slice(from, from + m.index);
+  return html.slice(from);
+};
+const mains = (html: string) => (html.match(/class="b"/g) ?? []).length; // filled buttons and links
+test("with a recording Voice has one next step, and recording again is folded away with what it costs", async () => {
+  const story = { ...STORY, sound: SOUND }, w = world({ story }), again = async () => folded(await w.voice(), "Make a new recording")!;
+  await w.approve("words", "look");
+  w.record();
+  let html = await w.voice();
+  inOrder(html, "Voice for English", "<h2>Listen</h2>", "The voice is recorded. Next, add the background sounds and check that the pictures fit.", "<summary>Make a new recording", 'class="bar"', "Do both now");
+  assert.equal(shown(html, "voice/approve"), undefined, "one step at a time");
+  assert.doesNotMatch(html, /class="note warn"/, "nothing is wrong");
+  assert.match(html, /<h2>Recorded text<\/h2>/);
+  assert.equal(mains(html), 1);
+  w.mix();
+  w.draw();
+  html = await w.voice();
+  inOrder(html, "<h2>Listen</h2>", "<summary>Make a new recording", 'class="bar"', "Ready to approve", 'data-do="voice/approve"');
+  assert.equal(shown(html, "voice/approve")!.off, false);
+  assert.equal(shown(html, "voice/rest"), undefined);
+  assert.match(html, /<audio controls preload="metadata"/, "its length is there before it is played");
+  assert.ok(shown(await again(), "voice/again"));
+  // A key that is missing keeps nobody from approving what is recorded, so it is said only where it matters.
+  rmSync(join(w.root, ".env"));
+  html = await w.voice();
+  assert.equal(shown(html, "voice/approve")!.off, false);
+  assert.match(await again(), /Your ElevenLabs key is missing/);
+  assert.equal(html.match(/Your ElevenLabs key is missing/g)?.length, 1);
+  // What does keep it from being approved stands above the button, which points to it.
+  w.memory.choose({ paidVoiceSince: "2026-12-21" });
+  html = await w.voice();
+  inOrder(html, "before Jauntcut saw a paid ElevenLabs plan", "<summary>Make a new recording", "This voice can’t be used yet", 'data-do="voice/approve"');
+  assert.match(html, /data-do="voice\/approve"[^>]* disabled aria-describedby="([^"]+)".*<small id="\1">First do what the yellow box says</s);
+  assert.equal(shown(html, "voice/approve")!.off, true);
+  w.memory.choose({ paidVoiceSince: "2026-12-01" });
+  await w.approve("voice");
+  html = await w.voice();
+  assert.match(html, /You approved this voice<.*href="\/create\/tide\/preview"><svg.*?<span>Go to Preview</s);
+  assert.equal(shown(html, "voice/approve"), undefined);
+  assert.equal(mains(html), 1);
+});
+test("a run of before its name was changed is still known", async () => {
+  const w = world();
+  await w.approve("words", "look");
+  w.record();
+  const id = w.memory.addJob({ kind: "run", what: "Sounds and pictures for the voice", slug: "tide" }, at(26));
+  w.memory.changeJob(id, { state: "failed", why: "line 3 is hard to follow", ended: at(28).toISOString() });
+  assert.match(await w.voice(), /Some pictures do not fit the recording\..*Line 3 is hard to follow/s);
+  const f = await finished();
+  filmed(f);
+  const packing = f.memory.addJob({ kind: "run", what: "Packing", slug: "tide" }, at(26));
+  f.memory.changeJob(packing, { state: "failed", why: "no space left", ended: at(28).toISOString() });
+  assert.match(await f.finish(), /could not be put in one folder\..*No space left/s);
+});
+test("a run that was stopped is not blamed on the person, who may only have closed Jauntcut", async () => {
+  const closed = "Jauntcut was closed before this was done. The recording ended without a result", stop = (w: ReturnType<typeof world>, what: string) => w.memory.changeJob(w.memory.addJob({ kind: "run", what, slug: "tide" }, at(28)), { state: "stopped", why: closed, ended: at(28).toISOString() });
+  const w = world();
+  await w.approve("words", "look");
+  assert.match(await w.voice(), /<h2>Text to record<\/h2>/);
+  stop(w, "Recording the voice");
+  assert.match(await w.voice(), /The recording was stopped and nothing was saved\. ElevenLabs may still have charged you\..*Jauntcut was closed before this was done/s);
+  w.record();
+  stop(w, "Recording the voice");
+  assert.match(await w.voice(), /The new recording was stopped\. ElevenLabs may still have charged you\. Your current recording has not changed\./);
+  const f = await finished();
+  stop(f, "Making the video");
+  assert.match(await f.finish(), /This was stopped before it was done\..*Jauntcut was closed before this was done/s);
+});
+test("several reasons stand in one box, each with its own link, and one reason as it always did", () => {
+  const one = { says: "Record <it> first" }, two = { says: "Your key is missing", to: "/settings?part=elevenlabs", label: "Open Settings" };
+  assert.equal(whys([]), "");
+  assert.equal(whys([one]), '<p class="note warn">Record &lt;it&gt; first.</p>');
+  assert.equal(whys([one, two]), '<div class="note warn"><p><b>Do this first</b></p><ul><li>Record &lt;it&gt; first.</li><li>Your key is missing. <a href="/settings?part=elevenlabs">Open Settings</a></li></ul></div>');
 });
 test("only the recording and its mix can be listened to, and only while they are of this post", async () => {
   const story = { ...STORY, sound: SOUND }, w = world({ story }), file = (name: string) => voiceStep.file!(w.ctx, "tide", name);
@@ -334,8 +552,15 @@ fs.renameSync = (a, b) => {
   return rename(a, b);
 };
 require("node:module").syncBuiltinESMExports();
-globalThis.fetch = async (url, { body }) => {
+globalThis.fetch = async (url, { body, redirect } = {}) => {
   if (!String(url).startsWith("https://api.elevenlabs.io/")) throw new Error("asked for " + url);
+  if (redirect !== "error") throw new Error("the key would go along to another address");
+  if (String(url).endsWith("/v1/user/subscription")) {
+    fs.appendFileSync(log + ".plan", "asked\\n");
+    if (process.env.PLAN === "away") throw new Error("no network");
+    const [status, answer] = JSON.parse(process.env.PLAN || '[200,{"tier":"creator","status":"active"}]');
+    return { ok: status < 300, status, json: async () => answer };
+  }
   fs.appendFileSync(log, "charged\\n");
   const nth = fs.readFileSync(log, "utf8").trim().split("\\n").length, characters = [...JSON.parse(body).text];
   if (process.env.OTHER_WORDS) characters[0] = "?";
@@ -373,6 +598,34 @@ const until = async (what: () => boolean, name: string) => {
 };
 const lastRun = (w: ReturnType<typeof world>) => w.runs().at(-1)![0].slice(1);
 
+test("the recording itself reads the plan first, so nothing that starts it gets past a plan that is not paid", async () => {
+  const said = (day: string, plan: Plan) => (w: ReturnType<typeof world>) => { stood(w, plan, day); w.memory.choose(sayPaid(w.memory.choices(), day)); };
+  const real = dayOf(new Date()), before = dayOf(new Date(Date.now() - 86_400_000)), late = { tier: "creator", status: "past_due" };
+  const cases: [string, unknown, RegExp | undefined, ((w: ReturnType<typeof world>) => void)?][] = [
+    ["paid", [200, PAID], undefined],
+    ["free", [200, FREE], /not a paid one: Free/], ["a trial", [200, { tier: "pro", status: "trialing" }], /not a paid one/],
+    ["free now, paid when it stood in line", [200, FREE], /not a paid one/, (w) => stood(w, PAID, real)],
+    ["a name nobody knows", [200, { tier: "platinum", status: "active" }], /can’t tell/], ["past due", [200, late], /can’t tell/], ["no answer to speak of", [200, null], /can’t tell/],
+    ["a key without the right", [401, { detail: { status: "missing_permissions" } }], /can’t tell/], ["a key they don't know", [401, { detail: { status: "invalid_api_key" } }], /does not accept your key/],
+    ["broken", [500, {}], /could not say which plan you have \(500\)/], ["away", "away", /could not be reached/],
+    ["said today", [200, late], undefined, said(real, LATE)], ["said yesterday", [200, late], /did not say today/, said(before, LATE)], ["said of another plan", [200, { tier: "", status: "" }], /can’t tell/, said(real, LATE)],
+  ];
+  for (const words of [["tide"], ["tide", "again"]]) for (const [name, plan, why, first] of cases) {
+    const w = world({ paid: undefined }), what = `${words.join(" ")}: ${name}`, s = service(w);
+    w.memory.choose({ paidVoiceSince: undefined });
+    if (words[1]) w.record();
+    first?.(w);
+    const was = s.pair(), r = s.voice(words, { PLAN: plan === "away" ? "away" : JSON.stringify(plan) });
+    assert.equal(r.status, why ? 1 : 0, `${what}: ${r.said}`);
+    assert.equal(s.charges(), why ? 0 : 1, what);
+    if (why) {
+      assert.match(r.said, why, what);
+      assert.doesNotMatch(r.said, /a-stand-in/, what);
+      assert.deepEqual(s.pair(), was, what);
+      assert.deepEqual(readdirSync(join(w.root, "topics/tide/takes")), [], what); // the room it took is given back
+    } else assert.equal(paidOn(w.memory.choices(), real), true, what);
+  }
+});
 test("a recording that fails or is killed at any step is not paid for twice", async () => {
   let between = 0;
   for (const first of [true, false]) for (const KILL of ["yes", ""]) {
@@ -446,11 +699,12 @@ test("without ffmpeg the paid recording waits, the page says so, and using it as
   assert.deepEqual(s.pair(), old);
   assert.deepEqual(await s.approved(), ["words", "look", "voice"]);
   const html = await w.voice(), b = shown(html, "voice/kept")!;
-  assert.match(html, /paid for, as a new take.*using it costs nothing/s);
-  assert.doesNotMatch(html, /nothing was kept/);
+  assert.match(html, /The recording is safe but could not be used yet\. Try again\. You are not charged twice/);
+  assert.match(html, /You paid for a recording of this text.*Using it costs nothing.*You then approve the new one/s);
+  assert.doesNotMatch(html, /nothing was saved/);
   assert.equal(shown(html, "voice/again"), undefined);
   assert.equal(b.ask, "");
-  await assert.rejects(w.does("voice/again", before), /paid for and waits to be used/);
+  await assert.rejects(w.does("voice/again", before), /already paid for a recording of this text/);
   await w.does("voice/kept", b.given);
   assert.deepEqual(lastRun(w), ["tide", "kept", `as=${toRecord(STORY)}`]);
   const again = s.voice(lastRun(w));
@@ -467,11 +721,11 @@ test("a first recording that could not be put in place is not said to be lost", 
   await w.does("voice/record", (await w.shown("voice", "voice/record"))!.given);
   w.end("failed", s.voice(lastRun(w), { PATH: "/usr/bin:/bin" }).stderr);
   const html = await w.voice();
-  assert.match(html, /arrived and is kept/);
-  assert.doesNotMatch(html, /nothing was kept/);
+  assert.match(html, /The recording is safe, but the last step did not work/);
+  assert.doesNotMatch(html, /nothing was saved/);
   assert.equal(shown(html, "voice/record"), undefined);
   assert.equal(shown(html, "voice/kept")!.off, false);
-  await assert.rejects(w.does("voice/record", shown(html, "voice/kept")!.given), /paid for and waits to be used/);
+  await assert.rejects(w.does("voice/record", shown(html, "voice/kept")!.given), /already paid for a recording of this text/);
 });
 test("a recording whose times are of other words is kept, never charged by itself, and can be set aside", async () => {
   const w = world(), s = service(w);
@@ -485,7 +739,7 @@ test("a recording whose times are of other words is kept, never charged by itsel
   const html = await w.voice(), b = shown(html, "voice/aside")!;
   assert.match(html, /can’t be used/);
   assert.equal(shown(html, "voice/kept"), undefined);
-  assert.match(b.ask, /charged again/);
+  assert.match(b.ask, /A new recording costs about [\d,]+ ElevenLabs credits/);
   await w.does("voice/aside", b.given);
   assert.ok(readdirSync(join(w.root, "topics/tide/takes")).some((f) => f.startsWith("unused-")));
   assert.ok(await w.shown("voice", "voice/record"));
@@ -518,7 +772,7 @@ test("a second recording waits for one that goes on after the app was killed, an
   app.kill("SIGKILL");
   app.stdout.destroy();
   app.stderr.destroy();
-  w.end("failed", "Jauntcut was closed while it was going");
+  w.end("failed", "Jauntcut was closed before this was done");
   const html = await w.voice();
   assert.match(html, /still running/);
   assert.equal(shown(html, "voice/record")!.off, true);
@@ -527,10 +781,11 @@ test("a second recording waits for one that goes on after the app was killed, an
     const second = s.voice(words, TZ ? { TZ } : {});
     assert.equal(second.status, 1, String(TZ));
     assert.match(second.said, /still running, so nothing was recorded or charged/, `whatever the clock it goes by, ${TZ}`);
+    assert.equal(plain(second.said.trim()), "This post is already being recorded. Wait until it is done. Nothing new was charged");
   }
   await until(() => s.pair().mp3 !== undefined && !readdirSync(join(w.root, "topics/tide/takes")).some((f) => /^(recording|paid)-/.test(f)), "the first to finish");
   assert.equal(s.charges(), 1);
-  assert.doesNotMatch(await w.voice(), /still running|nothing was kept|did not work/);
+  assert.doesNotMatch(await w.voice(), /still running|nothing was saved|did not work/);
 
   // The number of a program that is gone, and one that another program has by now.
   const gone = spawnSync("true").pid, mark = (pid: number, began: string) => writeFileSync(join(w.root, `topics/tide/takes/recording-${pid}.json`), JSON.stringify({ began }));
@@ -586,6 +841,7 @@ test("on a full disk nothing is charged, and what is charged is kept when the di
       const r = press();
       assert.equal(r.status, 1, r.said);
       assert.match(r.said, /not enough room on the disk.*nothing was recorded or charged/);
+      assert.match(plain(r.said.trim()), /^Your Mac’s disk is almost full\. Free at least \d+ MB and try again\. Nothing was recorded or charged$/);
       assert.deepEqual(readdirSync(join(topic, "takes")), [], "it leaves nothing behind either");
     }
     assert.equal(charges(), 0);
@@ -651,7 +907,7 @@ test("save_caption takes only a caption that would be packed and says nothing ne
   assert.deepEqual(w.memory.job(id)?.result, { caption: WITH_CREDITS });
   assert.equal(existsSync(join(w.root, "topics/tide/post.ts")), false, "a job writes no file");
   assert.equal(kind.web || kind.code || kind.draws, false);
-  assert.equal(kind.done!(undefined), "No caption was handed in");
+  assert.equal(kind.done!(undefined), `${ASSISTANT.name} did not write a caption. Try again`);
   assert.equal(kind.done!({ caption: "x" }), undefined);
 });
 test("a Hindi caption has to be in Hindi, with credits in any letters", async () => {
@@ -684,8 +940,8 @@ test("a caption is saved by a press, and what else is in post.ts stays", async (
   w.memory.changeJob(job, { state: "done", result: { caption: `${CAPTION}</textarea><script>`, youtubeTitle: "The wave" } });
   const html = await w.finish(), b = shown(html, "finish/caption")!;
   assert.doesNotMatch(html, /<\/textarea><script>/);
-  assert.match(html, /not saved until you press Save/);
-  assert.match(b.ask, /notes written by hand/);
+  assert.match(html, /Press Save the caption to keep it/);
+  assert.match(b.ask, /notes in it may be lost/);
   assert.equal((await loadPost(w.root, "tide")).caption, "", "shown is not saved");
   await assert.rejects(w.does("finish/caption", { ...b.given, caption: "#a #b #c #d #e #f", title: "" }), /6 hashtags/);
   await w.does("finish/caption", { ...b.given, caption: CAPTION, title: "The wave", category: "education" });
@@ -694,14 +950,14 @@ test("a caption is saved by a press, and what else is in post.ts stays", async (
     youtube: { title: "The wave", category: "education", description: "Mine" },
   } satisfies HandPost);
   assert.equal(w.memory.job(job)?.settled, true);
-  await assert.rejects(w.does("finish/caption", { ...b.given, caption: "Another", title: "" }), /changed elsewhere/);
+  await assert.rejects(w.does("finish/caption", { ...b.given, caption: "Another", title: "" }), /changed somewhere else/);
   await w.does("finish/caption", { ...(await w.shown("finish", "finish/caption"))!.given, caption: CAPTION, title: "" });
   assert.equal((await loadPost(w.root, "tide")).youtube, undefined);
-  assert.match(await w.finish(), /description you wrote is kept/);
+  assert.match(await w.finish(), /Your YouTube description is saved/);
   await w.does("finish/caption", { ...(await w.shown("finish", "finish/caption"))!.given, caption: `${CAPTION} again`, title: "" });
   await w.does("finish/caption", { ...(await w.shown("finish", "finish/caption"))!.given, caption: CAPTION, title: "New", category: "travel" });
   assert.deepEqual((await loadPost(w.root, "tide")).youtube, { title: "New", category: "travel", description: "Mine" }, "what was written by hand comes back");
-  assert.doesNotMatch(await w.finish(), /description you wrote is kept/);
+  assert.doesNotMatch(await w.finish(), /Your YouTube description is saved/);
 });
 test("a caption can be turned down, and one that can't be read does no harm", async () => {
   const w = world({ assistant: "signedout" });
@@ -710,24 +966,38 @@ test("a caption can be turned down, and one that can't be read does no harm", as
   w.memory.changeJob(job, { state: "done", result: { caption: ["<img>"] } });
   const html = await w.finish();
   assert.match(html, /can’t be read/);
-  assert.match(html, /href="\/settings"/, "without the assistant it can be written by hand");
+  assert.match(html, /href="\/settings\?part=assistant"/, "without the assistant it can be written by hand");
   assert.ok(shown(html, "finish/caption"));
   assert.equal(shown(html, "finish/write"), undefined);
-  await assert.rejects(w.does("finish/write"), /not connected/);
+  await assert.rejects(w.does("finish/write"), new RegExp(`Connect ${ASSISTANT.name} in Settings first`));
   await w.does("finish/drop", shown(html, "finish/drop")!.given);
   assert.doesNotMatch(await w.finish(), /can’t be read/);
   const other = w.memory.addJob({ kind: "words", what: "x", slug: "tide" }, w.ctx.now);
   await w.does("finish/drop", { job: other });
   assert.equal(w.memory.job(other)?.settled, false, "only a caption's job is touched");
 });
+test("without a caption the page offers to have one written first, and with one it shows the form first", async () => {
+  const w = world();
+  await w.approve("words");
+  let html = await w.finish(), own = folded(html, "Write it yourself")!;
+  inOrder(html, "Anything it should mention? (optional)", "Write a caption for me", "Write it yourself");
+  assert.ok(shown(own, "finish/caption"));
+  assert.match(folded(own, "Also posting to YouTube")!, /name="title".*name="category"/s);
+  w.put(23, { "topics/tide/post.ts": `export const post = ${JSON.stringify({ caption: CAPTION, paidVoiceSince: "2026-12-01", youtube: { title: "The wave", category: "travel" } })};` });
+  html = await w.finish();
+  inOrder(html, 'data-do="finish/caption"', "Ask for another caption");
+  assert.ok(shown(folded(html, "Ask for another caption")!, "finish/write"));
+  assert.match(html, /<details class="more" open><summary>Also posting to YouTube/, "it has a title, so it is open");
+  assert.doesNotMatch(html, /Back to Preview/, "the step bar leads there");
+});
 test("a caption is asked for once the words are approved", async () => {
   const w = world();
-  await assert.rejects(w.does("finish/write"), /words have to be approved first/);
-  await assert.rejects(w.does("finish/caption", { was: "", caption: CAPTION, title: "" }), /words have to be approved first/);
+  await assert.rejects(w.does("finish/write"), /Approve the text first/);
+  await assert.rejects(w.does("finish/caption", { was: "", caption: CAPTION, title: "" }), /Approve the text first/);
   await w.approve("words");
   await w.does("finish/write", { wish: " Shorter " });
   assert.deepEqual([w.asked[0].think, w.asked[0].about.input], ["caption", { wish: "Shorter" }]);
-  await assert.rejects(w.does("finish/write"), /already being done/);
+  await assert.rejects(w.does("finish/write"), /still working on this post/);
 });
 
 // ---- the files ----
@@ -750,25 +1020,25 @@ const filmed = (w: Awaited<ReturnType<typeof finished>>, checked = true) => {
 };
 test("Make the files asks first, then makes the video and packs it", async () => {
   const w = await finished(), b = (await w.shown("finish", "finish/make"))!;
-  assert.match(b.ask, /ten minutes or more.*works hard/);
+  assert.match(b.ask, /ten minutes or more.*may get warm/);
   assert.equal(b.off, false);
-  await assert.rejects(w.does("finish/pack"), /have to be made again first/, "packing never starts a video");
+  await assert.rejects(w.does("finish/pack"), /make the video or slides again/, "packing never starts a video");
   await w.does("finish/make", b.given);
-  await assert.rejects(w.does("finish/make", b.given), /already being done/);
+  await assert.rejects(w.does("finish/make", b.given), /still working on this post/);
   const as = `as=${(await stateOf(w.memory, w.root, "tide")).prints.voice}`;
   assert.deepEqual(w.runs(), [[["render", "tide", as], ["pack", "tide", as]]]);
   assert.equal(w.asked[0].about.heavy, true);
 });
 test("no video is started while anything is missing", async () => {
   const cases: [string, (w: Awaited<ReturnType<typeof finished>>) => void, RegExp][] = [
-    ["a design changed since", (w) => w.put(12, { "topics/tide/scenes.tsx": "// another" }), /look has to be approved first/],
-    ["words changed since", (w) => w.put(12, { "topics/tide/story.ts": w.tell({ ...STORY, title: "x" }) }), /words have to be approved first/],
-    ["another take", (w) => w.put(20, { "topics/tide/voice.json": "{}" }), /voice has to be approved first/],
-    ["stills drawn before the voice", (w) => w.put(19, { "out/stories/tide/checked.txt": "x" }), /pictures have not passed/],
-    ["no caption", (w) => w.put(23, { "topics/tide/post.ts": "export const post = {};" }), /caption is not written yet/],
+    ["a design changed since", (w) => w.put(12, { "topics/tide/scenes.tsx": "// another" }), /Approve the design first/],
+    ["words changed since", (w) => w.put(12, { "topics/tide/story.ts": w.tell({ ...STORY, title: "x" }) }), /Approve the text first/],
+    ["another take", (w) => w.put(20, { "topics/tide/voice.json": "{}" }), /Approve the voice first/],
+    ["stills drawn before the voice", (w) => w.put(19, { "out/stories/tide/checked.txt": "x" }), /Check the pictures first/],
+    ["no caption", (w) => w.put(23, { "topics/tide/post.ts": "export const post = {};" }), /Write the caption first/],
     ["six hashtags", (w) => w.put(23, { "topics/tide/post.ts": 'export const post = { caption: "#a #b #c #d #e #f", paidVoiceSince: "2026-12-01" };' }), /6 hashtags/],
-    ["old news", (w) => w.put(23, { "topics/tide/post.ts": `export const post = ${JSON.stringify({ caption: CAPTION, paidVoiceSince: "2026-12-01", goodUntil: "2026-12-29" })};` }), /only good until 29 December 2026/],
-    ["no paid plan", (w) => w.memory.choose({ paidVoiceSince: undefined }), /free plan allows no commercial use/],
+    ["old news", (w) => w.put(23, { "topics/tide/post.ts": `export const post = ${JSON.stringify({ caption: CAPTION, paidVoiceSince: "2026-12-01", goodUntil: "2026-12-29" })};` }), /This news was valid until 29 December 2026/],
+    ["no paid plan", (w) => w.memory.choose({ paidVoiceSince: undefined }), /before Jauntcut saw a paid ElevenLabs plan/],
     ["another day in Settings", (w) => w.memory.choose({ paidVoiceSince: "2026-12-02" }), /Press Save the caption/],
   ];
   for (const [name, change, why] of cases) {
@@ -787,7 +1057,7 @@ test("a video that is made is not made again when only packing failed", async ()
   filmed(w);
   w.end("failed", "no space left");
   const html = await w.finish();
-  assert.match(html, /Packing did not work/);
+  assert.match(html, /The video is ready, but could not be put in one folder/);
   assert.ok(shown(html, "finish/pack") && !shown(html, "finish/pack")!.off);
   await w.does("finish/pack");
   assert.deepEqual(w.runs()[1], [["pack", "tide", `as=${(await stateOf(w.memory, w.root, "tide")).prints.voice}`]]);
@@ -795,16 +1065,16 @@ test("a video that is made is not made again when only packing failed", async ()
   w.put(26, { "topics/tide/voice.json": readFileSync(join(w.root, "topics/tide/voice.json"), "utf8") });
   w.put(27, { "out/stories/tide/checked.txt": "x" });
   assert.equal(await w.shown("finish", "finish/pack"), undefined, "something it was made from is newer");
-  await assert.rejects(w.does("finish/pack"), /made again first/);
+  await assert.rejects(w.does("finish/pack"), /make the video or slides again/);
 });
 test("a video that did not pass its last check is not packed", async () => {
   const w = await finished();
   filmed(w, false);
   assert.equal(await w.shown("finish", "finish/pack"), undefined);
-  assert.match(await w.finish(), /did not pass the last check/);
+  assert.match(await w.finish(), /up to date but has not passed the automatic check/);
 });
 test("the video can be watched in Finish, and says when it is not of the post as it is", async () => {
-  const w = await finished(), said = async () => { const html = await w.finish(); return { plays: /<video src="\/video\/tide\?\d+" controls/.test(html), old: html.includes("This video is from before the last changes"), unpassed: html.includes("it did not pass the last check") }; };
+  const w = await finished(), said = async () => { const html = await w.finish(); return { plays: /<video src="\/video\/tide\?\d+" controls/.test(html), old: html.includes("This video is out of date"), unpassed: html.includes("This video is up to date but has not passed the automatic check") }; };
   assert.deepEqual(await said(), { plays: false, old: false, unpassed: false }); // none is made
   filmed(w);
   assert.deepEqual(await said(), { plays: true, old: false, unpassed: false });
@@ -819,10 +1089,10 @@ test("what packing finds is said without commands", async () => {
   utimesSync(join(w.root, "public/tide/voice.mp3"), at(20), at(20));
   rmSync(join(w.root, "out/instagram/tide-checked.txt"));
   writeFileSync(join(w.root, "out/instagram/tide-checked.txt"), "another file");
-  const { plain } = await import("./wizard/stands"), { problems } = await pack("tide", w.root, w.ctx.now);
+  const { problems } = await pack("tide", w.root, w.ctx.now);
   assert.ok(problems.length);
   for (const p of problems.map(plain)) assert.doesNotMatch(p, /npm run|npx|topics\//, p);
-  assert.equal(plain("topics/tide/scenes.tsx changed after out/instagram/tide.mp4 was made: make it again"), "The design changed after it was made: make it again");
+  assert.equal(plain("topics/tide/scenes.tsx changed after out/instagram/tide.mp4 was made: make it again"), "The design changed after this was made. Make it again");
 });
 test("the caption check here and the one in packing find the same", async () => {
   for (const [caption, good] of [[WITH_CREDITS, true], [CAPTION, false], [WITH_CREDITS.replace("CC BY 4.0", "CC0"), false], [`${WITH_CREDITS} #a #b #c #d`, false], [WITH_CREDITS.replace("cropped", "cut"), false]] as const) {
@@ -841,40 +1111,177 @@ test("once packed: the steps, the Finder, and where it was posted", async () => 
   finder.show = async (path) => void opened.push(path);
   try {
     await assert.rejects(w.does("finish/show"), /no folder yet/);
-    await assert.rejects(w.does("finish/posted", { where: "Instagram", day: "2026-12-30" }), /nothing is packed/);
+    await assert.rejects(w.does("finish/posted", { where: "Instagram", day: "2026-12-30" }), /Save the files first/);
     assert.deepEqual((await pack("tide", w.root, w.ctx.now)).problems, []);
     const html = await w.finish();
     assert.match(html, /href="\/steps\/tide"/);
-    assert.match(html, /out\/packs\/tide\//);
+    assert.match(html, /Everything you need is in one folder/);
     await w.does("finish/show");
     assert.deepEqual(opened, [join(w.root, "out/packs/tide/steps.html")]);
-    for (const slug of ["../tide", "-R", "tide/..", "/etc"]) await assert.rejects(w.does("finish/show", { slug }), /isn’t there/, slug);
+    for (const slug of ["../tide", "-R", "tide/..", "/etc"]) await assert.rejects(w.does("finish/show", { slug }), /does not exist or was archived/, slug);
     assert.equal(opened.length, 1);
   } finally {
     finder.show = was;
   }
   const post = (where: string, day: string, more = {}) => w.does("finish/posted", { where, day, ...more }), all = () => w.memory.posted().map((p) => `${p.where} ${p.day}`);
-  await assert.rejects(post("Instagram", "2026-12-31"), /31 December 2026 has not come yet/);
-  for (const day of ["2026-02-30", "yesterday"]) await assert.rejects(post("Instagram", day), /Choose the day/);
-  await assert.rejects(post("other", "2026-12-30", { other: " " }), /Say where/);
+  await assert.rejects(post("Instagram", "2026-12-31"), /31 December 2026 is in the future/);
+  for (const day of ["2026-02-30", "yesterday"]) await assert.rejects(post("Instagram", day), /Choose the date/);
+  await assert.rejects(post("other", "2026-12-30", { other: " " }), /Enter where you posted it/);
   const listed = async () => postsPage(await cards(w.root, w.ctx.now, w.memory), undefined, [], "2026-12-30");
-  assert.match(await listed(), /One post is ready to go out/);
+  assert.match(await listed(), /<h2>Finished, not posted yet <span class="n">1<\/span>/);
   await post("Instagram", "2026-12-30");
-  assert.match(await listed(), /No posts are ready to go out.*One is out<.*Posted on Instagram, 30 December 2026/s);
-  await assert.rejects(post("other", "2026-12-29", { other: "instagram" }), /noted for Instagram already/);
+  assert.match(await listed(), /<h2>Posted <span class="n">1<\/span>.*<span>Instagram<\/span>.*<span>30 December<\/span>/s);
+  assert.doesNotMatch(await listed(), /Finished, not posted yet/);
+  await assert.rejects(post("other", "2026-12-29", { other: "instagram" }), /already marked as posted on Instagram\. Press “Change the app or date” there/);
+  assert.ok(shown(folded(await w.finish(), "Change the app or date")!, "finish/put-right"));
   await post("other", "2026-12-29", { other: "My <b>blog</b>" });
   assert.deepEqual(all(), ["My <b>blog</b> 2026-12-29", "Instagram 2026-12-30"]);
   assert.doesNotMatch(await w.finish(), /My <b>blog/);
   await w.does("finish/put-right", { was: "My <b>blog</b>", where: "youtube", day: "2026-12-24" });
   assert.deepEqual(all(), ["YouTube 2026-12-24", "Instagram 2026-12-30"]);
   await assert.rejects(w.does("finish/put-right", { was: "YouTube", where: "Instagram", day: "2026-12-24" }), /already/);
-  assert.doesNotMatch(await w.finish(), /href="\/results"/);
-  await w.does("finish/put-right", { was: "YouTube", where: "YouTube", day: "2026-12-23" });
-  assert.match(await w.finish(), /out for a week.*href="\/results"/);
-  w.memory.addResult({ post: "tide", where: "YouTube", kind: "story", format: "story", posted: "2026-12-23", read: "2026-12-30", views: 10 });
-  assert.doesNotMatch(await w.finish(), /href="\/results"/);
+  assert.match(await w.finishWithViews(), /You can add its views from 31 December 2026\./);
+  assert.doesNotMatch(await w.finish(), /\bviews?\b/i, "views are put away");
   await w.does("finish/not-posted", { was: "YouTube" });
   assert.deepEqual(all(), ["Instagram 2026-12-30"]);
+});
+test("marking as posted is folded away while the folder is out of date, and more places once there is one", async () => {
+  const w = await finished();
+  filmed(w);
+  assert.deepEqual((await pack("tide", w.root, w.ctx.now)).problems, []);
+  let html = await w.finish();
+  assert.match(html, /<h2>Mark as posted<\/h2>/);
+  assert.equal(folded(html, "Already posted it? Mark it here"), undefined);
+  assert.equal(mains(html), 1, "how to post it comes first");
+  w.put(29, { "topics/tide/scenes.tsx": "// another" });
+  html = await w.finish();
+  assert.ok(shown(folded(html, "Already posted it? Mark it here")!, "finish/posted"));
+  assert.doesNotMatch(html, /<h2>Mark as posted/);
+  await w.does("finish/posted", { where: "Instagram", day: "2026-12-30" });
+  html = await w.finish();
+  assert.match(html, /<h2>Posted on<\/h2>/);
+  assert.ok(shown(folded(html, "I also posted it somewhere else")!, "finish/posted"));
+  assert.equal([...html.matchAll(/<div data-shut><details class="more"><summary>(.*?)<\/summary>/g)].map((m) => m[1]).join(" | "), "Change the app or date | I also posted it somewhere else", "neither opens by itself after its button");
+});
+test("a week after it was posted its numbers are put in on the page, by the rules of the command", async () => {
+  const w = await finished(), result = (more: object) => w.does("finish/result", { was: "Instagram", ...more }), kept = () => w.memory.results();
+  w.memory.markMoved(OLD_FILES, w.ctx.now); // as the app does when it starts
+  filmed(w);
+  assert.deepEqual((await pack("tide", w.root, w.ctx.now)).problems, []);
+  w.memory.addPosted({ post: "tide", where: "Instagram", day: "2026-12-24" });
+  assert.match(await w.finishWithViews(), /You can add its views from 31 December 2026\./);
+  assert.equal(shown(await w.finishWithViews(), "finish/result"), undefined);
+  await assert.rejects(result({ views: "10", kind: "story" }), /You can add its views from 31 December 2026/, "nor by an old page");
+  await w.does("finish/put-right", { was: "Instagram", where: "Instagram", day: "2026-12-23" });
+
+  // No idea is known of this post, so its kind is asked for.
+  assert.equal(await w.shown("finish", "finish/result"), undefined, "no form for views while they are put away");
+  let html = await w.finishWithViews();
+  assert.match(html, /What kind of idea was it\?<\/span><select name="kind"><option value="">Choose one<\/option><option value="story">/);
+  assert.deepEqual(shown(html, "finish/result")!.given, { slug: "tide", was: "Instagram" });
+  for (const [given, why] of [
+    [{ views: " ", kind: "story" }, /Enter how many views/], [{ views: "10" }, /Choose what kind of idea/], [{ views: "10", kind: "" }, /Choose what kind of idea/], [{ views: "10", kind: "poem" }, /Choose what kind of idea/],
+    [{ views: "lots", kind: "story" }, /"lots" is not a number/], [{ views: "10", likes: "11", kind: "story" }, /more likes than views/], [{ views: "10", kind: "story", was: "YouTube" }, /This changed after you opened the page/], [{ views: "10", kind: "story", read: "2026-12-29" }, /This changed after you opened the page/],
+  ] as [object, RegExp][]) await assert.rejects(result(given), why, JSON.stringify(given));
+  assert.deepEqual(kept(), []);
+
+  // An earlier post's account was written another way: it stays one account.
+  const earlier = { post: "monk", where: "instagram", kind: "tip", format: "story", posted: "2026-12-01", read: "2026-12-10", views: 5 } as const;
+  w.memory.addResult(earlier);
+  await result({ views: "1,240", likes: "", saves: "30", kind: "story" });
+  const first = { post: "tide", where: "instagram", kind: "story", format: "story", posted: "2026-12-23", read: "2026-12-30", views: 1240, saves: 30 };
+  assert.deepEqual(kept(), [earlier, first]);
+  assert.doesNotMatch(await w.finish(), /1,240/);
+  html = await w.finishWithViews();
+  assert.match(html, /1,240 views, added on 30 December 2026/);
+  const edit = folded(html, "Edit the views")!;
+  assert.match(edit, /name="views"[^>]*value="1,240"/);
+  assert.doesNotMatch(edit, /What kind of idea was it/, "it is known by now");
+  assert.deepEqual(shown(edit, "finish/result")!.given, { slug: "tide", was: "Instagram", read: "2026-12-30" });
+
+  // Put right days later, it takes the place of the wrong one, and what only the command notes stays.
+  w.memory.noteResult({ ...first, kind: "story", format: "story", shares: 7 });
+  w.ctx.now = new Date("2027-01-04T12:00:00Z");
+  await result({ views: "12.4K", likes: "300", saves: "", read: "2026-12-30" });
+  assert.deepEqual(kept(), [earlier, { post: "tide", where: "instagram", kind: "story", format: "story", posted: "2026-12-23", read: "2026-12-30", views: 12400, likes: 300, shares: 7 }]);
+  await assert.rejects(result({ views: "1" }), /This changed after you opened the page/, "a page from before there were numbers");
+});
+// An entry with its views, on 20 January: "tide" went out on Instagram on the 2nd.
+const withViews = async () => {
+  const w = await finished(), at = { post: "tide", where: "Instagram", kind: "story", format: "story", posted: "2027-01-02", read: "2027-01-20", views: 12400 } as const;
+  w.ctx.now = new Date("2027-01-20T12:00:00Z");
+  w.memory.markMoved(OLD_FILES, w.ctx.now);
+  w.memory.addPosted({ post: "tide", where: "Instagram", day: "2027-01-02" });
+  w.memory.addResult(at);
+  const all = () => ({ posted: w.memory.posted().map((p) => `${p.where} ${p.day}`), results: w.memory.results() });
+  return { ...w, at, all, right: (where: string, day: string, was = "Instagram") => w.does("finish/put-right", { was, where, day }) };
+};
+test("putting right where or when a post went out takes its views along", async () => {
+  const w = await withViews();
+  await w.right("YouTube", "2027-01-02");
+  assert.deepEqual(w.all(), { posted: ["YouTube 2027-01-02"], results: [{ ...w.at, where: "YouTube" }] });
+  assert.match(await w.finishWithViews(), /<b>YouTube<\/b><span>2 January 2027<\/span><\/p><p>12,400 views, added on 20 January 2027<\/p>/);
+  // Its age is worked out from the day, so that goes along too.
+  await w.right("YouTube", "2027-01-10", "YouTube");
+  assert.deepEqual(w.all(), { posted: ["YouTube 2027-01-10"], results: [{ ...w.at, where: "YouTube", posted: "2027-01-10" }] });
+  assert.equal(readResults(w.root, w.ctx.now, w.memory).length, 1);
+  // All that was read of it on that account, and nothing of another account or post.
+  const blog = { ...w.at, where: "My blog" }, monk = { ...w.at, post: "monk", where: "instagram" };
+  [{ ...w.at, where: "youtube", read: "2027-01-18", views: 9000 }, blog, monk].forEach(w.memory.addResult);
+  await w.right("Instagram", "2027-01-03", "YouTube");
+  const now = { ...w.at, where: "instagram", posted: "2027-01-03" };
+  assert.deepEqual(w.all(), { posted: ["Instagram 2027-01-03"], results: [now, { ...now, read: "2027-01-18", views: 9000 }, blog, monk] }, "by the name the account has with other posts");
+  assert.match(await w.finishWithViews(), /12,400 views, added on 20 January 2027/);
+});
+test("a day after its views were added, or a place that has views of it already, is refused and nothing changes", async () => {
+  const w = await withViews();
+  w.memory.addResult({ ...w.at, read: "2027-01-18", views: 9000 });
+  w.memory.addResult({ ...w.at, where: "youtube", views: 77 });
+  const before = w.all();
+  await assert.rejects(w.right("Instagram", "2027-01-19"), /^Error: You added its views on 18 January 2027\. Choose that day or an earlier one$/);
+  await assert.rejects(w.right("My blog", "2027-01-20"), /added its views on 18 January 2027/);
+  await assert.rejects(w.right("YouTube", "2027-01-02"), /^Error: This post already has other views on YouTube\. Press “I also posted it somewhere else” and add YouTube to see them$/);
+  assert.deepEqual(w.all(), before);
+  await w.right("Instagram", "2027-01-18");
+  assert.deepEqual(w.all().posted, ["Instagram 2027-01-18"]);
+  assert.equal(readResults(w.root, w.ctx.now, w.memory).length, 3, "they can still be read");
+});
+test("a place that is added and has views already goes by the same rules for its day", async () => {
+  const w = await withViews(), add = (day: string) => w.does("finish/posted", { where: "YouTube", day }), there = { ...w.at, where: "youtube", read: "2027-01-12", views: 77 };
+  w.memory.addResult(there);
+  await assert.rejects(add("2027-01-13"), /added its views on 12 January 2027/);
+  assert.deepEqual(w.all(), { posted: ["Instagram 2027-01-02"], results: [w.at, there] });
+  await add("2027-01-04");
+  assert.deepEqual(w.all(), { posted: ["Instagram 2027-01-02", "YouTube 2027-01-04"], results: [w.at, { ...there, where: "YouTube", posted: "2027-01-04" }] });
+});
+test("removing an entry asks first when it has views, and takes them with it", async () => {
+  const w = await withViews(), remove = async () => shown(folded(await w.finish(), "Change the app or date")!, "finish/not-posted")!;
+  const other = { ...w.at, where: "My blog" };
+  w.memory.addResult({ ...w.at, where: "instagram", read: "2027-01-18", views: 9000 });
+  w.memory.addResult(other);
+  const { given, ask } = await remove();
+  assert.deepEqual([given, ask], [{ slug: "tide", was: "Instagram", read: "2027-01-20" }, "Take Instagram off the list? Its views are deleted too. You can’t undo this."]);
+  const before = w.all();
+  await assert.rejects(w.does("finish/not-posted", { was: "Instagram" }), /This changed after you opened the page/, "a page from before there were views did not say so");
+  // Both or neither.
+  const { dropResults } = w.memory;
+  w.memory.dropResults = () => { throw new Error("the disk is full"); };
+  await assert.rejects(w.does("finish/not-posted", given), /disk is full/);
+  assert.deepEqual(w.all(), before);
+  w.memory.dropResults = dropResults;
+  await w.does("finish/not-posted", given);
+  assert.deepEqual(w.all(), { posted: [], results: [other] });
+  w.memory.addPosted({ post: "tide", where: "Instagram", day: "2027-01-02" });
+  assert.deepEqual(await remove(), { given: { slug: "tide", was: "Instagram" }, ask: "", off: false }, "without views there is nothing to lose");
+});
+test("a post that was made from an idea is not asked for its kind", async () => {
+  const w = await finished();
+  w.memory.addPosted({ post: "tide", where: "My blog", day: "2026-12-20" });
+  const [id] = w.memory.addIdeas([{ title: "Fares", kind: "tip", topic: "tide" } as never], { list: "2026-12-01", from: "list" });
+  assert.ok(id);
+  assert.doesNotMatch(await w.finish(), /What kind of idea was it/);
+  await w.does("finish/result", { was: "My blog", views: "3" });
+  assert.deepEqual(w.memory.results().map((r) => [r.kind, r.where, r.views]), [["tip", "My blog", 3]]);
 });
 
 // ---- carousels ----
@@ -888,14 +1295,14 @@ test("a carousel has no voice, its caption is shown and not edited, and its slid
     const { prints } = await stateOf(memory, root, "fort");
     for (const s of ["words", "look"] as const) memory.approve("fort", s, prints[s], ctx.now);
   };
-  await assert.rejects(make(), /words have to be approved first/);
+  await assert.rejects(make(), /Approve the text first/);
   await approve();
   const html = await page();
   assert.ok(html.includes("Slow &lt;b&gt;days&lt;/b&gt; in Galle."));
   assert.equal(shown(html, "finish/caption"), undefined);
-  for (const does of ["caption", "write"]) await assert.rejects(finishStep.actions[does](ctx, { slug: "fort", caption: "x" }), /Words|words/);
-  await assert.rejects(voiceStep.actions.record(ctx, { slug: "fort", words: "x", narrator: "x" }), /has no voice/);
-  assert.match((await voiceStep.page(ctx, { slug: "fort", query: new URLSearchParams() })).body, /A carousel has no voice/);
+  for (const does of ["caption", "write"]) await assert.rejects(finishStep.actions[does](ctx, { slug: "fort", caption: "x" }), /in Research/);
+  await assert.rejects(voiceStep.actions.record(ctx, { slug: "fort", words: "x", narrator: "x" }), /Carousels have no voice/);
+  assert.match((await voiceStep.page(ctx, { slug: "fort", query: new URLSearchParams() })).body, /Carousels have no voice/);
   await make();
   const as = `as=${(await stateOf(memory, root, "fort")).prints.look}`;
   assert.deepEqual(w.asked.map((a) => a.run), [[["carousel", "fort", as], ["pack", "fort", as]]]);
@@ -919,7 +1326,7 @@ test("a carousel with real photos is not made or packed while a slide has no des
   }, told = (n: number) => w.put({ "topics/fort/alts.json": JSON.stringify(Object.fromEntries(Array.from({ length: n }, (_, i) => [i + 1, { text: `Stone ${"abcde"[i]}`, of: "x" }]))) });
   told(4);
   await approve();
-  assert.match(await page(), /lide 5: no description of its picture yet[^]*Open Look/);
+  assert.match(await page(), /lide 5: no description of its picture yet[^]*Open Design/);
   await assert.rejects(make(), /lide 5: no description of its picture yet/);
   told(5);
   await approve();
@@ -939,7 +1346,7 @@ const run = (cwd: string, script: string, words: string[], more: Record<string, 
   const r = spawnSync(resolve("node_modules/.bin/tsx"), [resolve(script), ...words], { cwd, encoding: "utf8", env: { ...process.env, ...more } });
   return { status: r.status, said: r.stdout + r.stderr };
 };
-const CHANGED = /changed after you said yes/;
+const CHANGED = /changed after you approved it/;
 test("packing holds the post against what was approved, and by hand it goes on as before", async () => {
   const w = await finished();
   filmed(w);
@@ -989,8 +1396,8 @@ test("a video is held against it at the start and again before it is put in plac
     assert.ok(during.did.includes("draw") && !during.did.includes("copy"), during.did.join());
     assert.equal(existsSync(join(w.root, "out/tide.mp4")), false, "what may show the change is not left");
   };
-  refused("mv public/tide/pic.png kept; echo two > public/tide/pic.png; sleep 0.05; mv kept public/tide/pic.png; touch public/tide/pic.png", /changed while its files were made/);
-  refused("cp -p public/tide/pic.png kept; echo two > public/tide/pic.png; sleep 0.05; cp -p kept public/tide/pic.png; rm kept", /changed while its files were made/); // with its old date
+  refused("mv public/tide/pic.png kept; echo two > public/tide/pic.png; sleep 0.05; mv kept public/tide/pic.png; touch public/tide/pic.png", /changed while the files were being made/);
+  refused("cp -p public/tide/pic.png kept; echo two > public/tide/pic.png; sleep 0.05; cp -p kept public/tide/pic.png; rm kept", /changed while the files were being made/); // with its old date
   assert.equal(render([as]).status, 0, "it is what was approved again, and stays so");
   refused("echo two > public/tide/pic.png", CHANGED);
   writeFileSync(join(w.root, "public/tide/pic.png"), "one");
@@ -1031,13 +1438,13 @@ test("what a design draws is part of what is approved, by what is in it", async 
 });
 
 test("a video from before a picture was replaced is not taken for the video of this post", async () => {
-  const w = await finished(), says = /made and up to date/;
+  const w = await finished(), says = /The video is ready<.*Save files<\/span><\/button>/s;
   filmed(w);
   assert.match(await w.finish(), says);
   w.put(9, { "public/tide/pic.png": "another" });
   await w.approve("words", "look", "voice");
   assert.doesNotMatch(await w.finish(), says);
-  await assert.rejects(w.does("finish/pack"), /pictures have not passed|have to be made again first/);
+  await assert.rejects(w.does("finish/pack"), /Check the pictures first|make the video or slides again/);
 });
 test("a link in a post is never followed out of it, never passes for unchanged, and never breaks a page", async () => {
   const far = mkdtempSync(join(lab, "far-"));
@@ -1093,7 +1500,7 @@ test("looking at a post changes no file, whatever a killed recording left behind
   assert.equal(s.voice(["tide"]).status, 0);
   w.put(29, { "topics/tide/story.ts": w.tell(STORY) });
   assert.equal(s.voice(["tide", "kept"]).status, 0);
-  assert.equal(s.charges(), 2, "one for each narrator");
+  assert.equal(s.charges(), 2, "one for each voice");
   assert.equal(s.pair().mp3, tone(1));
 });
 
@@ -1113,7 +1520,7 @@ test("nothing is written into a post while a connected app works on it", async (
   assert.deepEqual(approved, ["words", "look", "voice"]);
   w.memory.useFor("tide", "npm run map tide");
   for (const [name, press] of does) {
-    await assert.rejects(press(), /connected app is working on this post/, name);
+    await assert.rejects(press(), /Another app is working on this post/, name);
     assert.deepEqual(files(), before, name);
     assert.deepEqual((await stateOf(w.memory, w.root, "tide")).approved, approved, name);
   }

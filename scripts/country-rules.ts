@@ -33,8 +33,8 @@ export const codeOf = (said: string): string | undefined => codes.get(plain(said
 
 export const codesIn = (list: string): string[] => {
   const said = list.split(",").map((s) => s.trim()).filter(Boolean), wrong = said.filter((s) => !codeOf(s));
-  if (wrong.length) throw new Error(`not a country I know: ${wrong.map((w) => `"${w}"`).join(", ")}. Write English names with commas between them, like: Japan, Sri Lanka`);
-  if (!said.length) throw new Error("name at least one country");
+  if (wrong.length) throw new Error(`Unknown country: ${wrong.map((w) => `“${w}”`).join(", ")}. Use English names separated by commas, for example: Japan, Sri Lanka`);
+  if (!said.length) throw new Error("Enter at least one country");
   return [...new Set(said.map((s) => codeOf(s)!))];
 };
 export const anywhere = (said: string) => /^anywhere$/i.test(said.trim());

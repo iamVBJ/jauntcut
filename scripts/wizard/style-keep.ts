@@ -2,6 +2,7 @@
 // collection, so a style that is changed, hidden or deleted later changes no post.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { ASSISTANT } from "../assistant";
 import { type AnyStyle, styleProblems } from "../styles";
 import { topicDir } from "./files";
 import { Refused } from "./types";
@@ -24,8 +25,8 @@ export const styleOf = (root: string, slug: string): PostStyle | undefined => {
   let wrong: string[] = [];
   try {
     const p = JSON.parse(readFileSync(file, "utf8")) as PostStyle;
-    wrong = [...(typeof p?.id === "string" ? [] : ["It does not say which one it was"]), ...styleProblems(p?.style)];
+    wrong = [...(typeof p?.id === "string" ? [] : ["It does not say which style it was"]), ...styleProblems(p?.style)];
     if (!wrong.length) return p;
   } catch { /* said below */ }
-  throw new Refused(`The style of this post can’t be read: topics/…/${FILE} was changed by hand${wrong.length ? ` (${wrong.join(". ")})` : ""}. Take that file away, and the post goes on without a style`);
+  throw new Refused(`The style of this post can’t be read, because its file was edited outside Jauntcut. Ask ${ASSISTANT.name} to remove it. The post then continues without it${wrong.length ? `. What is wrong: ${wrong.join(". ")}` : ""}`);
 };

@@ -19,12 +19,12 @@ const WHAT = {
 type File = keyof typeof WHAT;
 
 export const topicDir = (root: string, slug: string) => {
-  if (!SLUG.test(slug) || !existsSync(join(root, "topics", slug))) throw new Refused("This post isn’t there, or it was filed away");
+  if (!SLUG.test(slug) || !existsSync(join(root, "topics", slug))) throw new Refused("This post does not exist or was archived");
   return join(root, "topics", slug);
 };
 export const wizardKind = (root: string, slug: string): "story" | "carousel" => {
   const kind = kindIn(topicDir(root, slug));
-  if (kind !== "story" && kind !== "carousel") throw new Refused("The wizard makes narrated videos and carousels, and this is neither");
+  if (kind !== "story" && kind !== "carousel") throw new Refused("Create post works only for narrated videos and carousels");
   return kind;
 };
 const load = async (root: string, slug: string, file: File): Promise<unknown> => {
@@ -44,12 +44,12 @@ const save = (root: string, slug: string, file: File, what: object, was?: string
 };
 export const loadStory = async (root: string, slug: string) => {
   const s = (await load(root, slug, "story.ts")) as Story | undefined;
-  if (!s) throw new Refused("This post has no script file");
+  if (!s) throw new Refused("The text file of this post is missing");
   return s;
 };
 export const loadCarousel = async (root: string, slug: string) => {
   const c = (await load(root, slug, "carousel.ts")) as Carousel | undefined;
-  if (!c) throw new Refused("This post has no file of slides");
+  if (!c) throw new Refused("The text file of this post is missing");
   return c;
 };
 export const loadPost = async (root: string, slug: string) => ((await load(root, slug, "post.ts")) ?? {}) as HandPost;

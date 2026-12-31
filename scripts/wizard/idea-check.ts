@@ -138,7 +138,7 @@ export const noteOf = (memory: Memory, root: string, idea: Idea, l: z.infer<type
 
 // ---- ideas that are there already ----
 // An old one, or one changed by hand, may miss a part. It is told apart, so that one can't close the whole list.
-export const isWhole = ({ idea: i }: KeptIdea): boolean =>
+export const isWhole = ({ idea: i }: Pick<KeptIdea, "idea">): boolean =>
   [i?.title, i?.hook, i?.now?.why].every((s) => typeof s === "string" && !!s.trim()) && Array.isArray(i.questions) && i.questions.every((q) => typeof q === "string")
   && Array.isArray(i.sources) && i.sources.every((s) => typeof s?.claim === "string" && typeof s.url === "string" && URL.canParse(s.url)) && !!i.scores && typeof i.scores === "object"
   && (i.kind === undefined || KINDS.includes(i.kind)) && (i.language === undefined || (isSpoken(i.language) && (i.language as Spoken) !== "en"));

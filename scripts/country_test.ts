@@ -35,8 +35,8 @@ test("names are short, as people type them", () => {
 test("a list is split at its commas, said once each, and one wrong name refuses it all", () => {
   assert.deepEqual(codesIn("India, Sri Lanka,Trinidad and Tobago"), ["IN", "LK", "TT"]);
   assert.deepEqual(codesIn("UK, Great Britain, India,"), ["GB", "IN"]);
-  assert.throws(() => codesIn("India, Atlantis, Narnia"), /"Atlantis", "Narnia"/);
-  assert.throws(() => codesIn(" , "), /name at least one country/);
+  assert.throws(() => codesIn("India, Atlantis, Narnia"), /^Error: Unknown country: “Atlantis”, “Narnia”\. Use English names separated by commas, for example: Japan, Sri Lanka$/);
+  assert.throws(() => codesIn(" , "), /^Error: Enter at least one country$/);
 });
 
 const india = { for: ["IN"], about: [] as string[] };

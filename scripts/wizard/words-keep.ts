@@ -13,9 +13,9 @@ import { type Alone, judge, putAll, putOne, RESULT, type Result, searchesIn, typ
 export const FILE = { story: "story.ts", carousel: "carousel.ts" } as const;
 export const loadWords = async ({ root, memory }: { root: string; memory: Memory }, slug: string): Promise<{ w: Words; version: string }> => {
   const kind = wizardKind(root, slug), version = versionIn(root, slug, FILE[kind]);
-  if (!version) throw new Refused("The words of this post are not there any more");
+  if (!version) throw new Refused("The text of this post could not be found");
   const w: Words = kind === "story" ? { kind, it: await loadStory(root, slug) } : { kind, it: await loadCarousel(root, slug), ...(lookOf(memory, root, slug) === "photos" ? { photos: true } : {}) };
-  if (versionIn(root, slug, FILE[kind]) !== version) throw new Refused("The words are being changed right now: try again");
+  if (versionIn(root, slug, FILE[kind]) !== version) throw new Refused("The text is being changed right now. Try again in a moment");
   return { w, version };
 };
 // News is read again each time, and so is anything with a last day.
@@ -70,10 +70,10 @@ export const resultOf = (j: JobRecord): Result | undefined => {
 export type Offer = { next: Words; errors: string[]; whys: Why; searches?: StoredAll["searches"] | StoredOne["searches"] };
 export const putIn = (w: Words, version: string, r: Exclude<Result, { cannot: string }>, printNow: (n: number) => string): Offer => {
   if (r.part === "one") {
-    if (printNow(r.n) !== r.print) return { next: w, errors: ["It has changed since this was written, so ask for the change again"], whys: [] };
+    if (printNow(r.n) !== r.print) return { next: w, errors: ["The text has changed since then. Ask for this change again"], whys: [] };
     return { ...putOne(w, r), whys: [...(r.given.noSource ?? []), ...(r.given.own ?? [])] };
   }
-  if (r.version !== version) return { next: w, errors: ["The words have changed since this was written, so ask for it again"], whys: [] };
+  if (r.version !== version) return { next: w, errors: ["The text has changed since then. Ask for this change again"], whys: [] };
   return { ...putAll(w, r.given), whys: [...r.given.noSource, ...(r.given.own ?? [])] };
 };
 

@@ -2,22 +2,25 @@
 //   npm run voice <slug>          records it (uses ElevenLabs credits)
 //   npm run voice <slug> again    records a new take even if the words didn't change
 // The screen adds as=<print>: what the person said yes to. A recording can stand in line, so it is held
-// against the file once more here, and nothing is recorded if the words or the narrator changed meanwhile.
+// against the file once more here, and nothing is recorded if the words or the voice changed meanwhile.
 // It also adds over=<hash>, the take that a new one was asked for in place of, so that a run that is started
 // afresh does not pay for one more, and `kept`: use what was paid for, and never charge.
 // Writes public/<slug>/voice.mp3 and topics/<slug>/voice.json. Unchanged words are never
 // charged twice, and what was paid for is saved before anything else is done with it (wizard/takes.ts).
 // Letter times are matched to the pauses heard in the recording (needs ffmpeg).
 // A script that fails `npm run script <slug>` is not recorded. Needs ELEVENLABS_API_KEY in .env.
+// Right before it is charged, ElevenLabs is asked which plan it is: nothing is recorded on a free one (voice-plan.ts).
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Story } from "../src/story/schema";
 import { type Alignment, type LineTime, lineTimes, matchSound, spokenText } from "../src/story/timing";
 import { pausesIn } from "./audio";
-import { sayNext } from "./next-step";
+import { Memory } from "./memory";
+import { dayOf, sayNext } from "./next-step";
 import { type HandPost, tooOld } from "./post-rules";
 import { checkScript } from "./script-rules";
+import { mayRecord, type PlanChoices, planWhy, readPlan, seen } from "./voice-plan";
 import { toRecord } from "./voice-print";
 import { bringHome, heardIn, inPlace, keepPaid, mend, type Paid, paidFor, putInPlace, putWhole, recordAlone, soundPrint, takeRoom, takesDir } from "./wizard/takes";
 
@@ -38,6 +41,23 @@ const use = (story: Story, slug: string, paid: Paid) => {
   const { lines, text } = timesOf(story, take, heard, paid.model, { recorded: paid.recorded, mp3 });
   putInPlace(".", slug, paid, mp3, text);
   sayTimes(story, lines);
+};
+// The free plan has no licence for posts, and the plan can have changed since somebody said yes.
+const askPlan = async (key: string, today: string) => {
+  const none = "Nothing was recorded or charged", plan = await readPlan(key).catch((e) => { throw new Error(`${(e as Error).message}. ${none}`); });
+  let now: PlanChoices;
+  try {
+    const memory = new Memory(".");
+    try {
+      memory.choose(seen(memory.choices(), plan, today)); // unsaved, the recording would count as one from no paid plan
+      now = memory.choices();
+    } finally {
+      memory.close();
+    }
+  } catch (e) {
+    throw new Error(`Your ElevenLabs plan could not be saved: ${inOneLine(e)}. ${none}`);
+  }
+  if (!mayRecord(now, today)) throw new Error(`${planWhy(now) ?? "You did not say today that your ElevenLabs plan is paid"}. ${none}. Open Settings in Jauntcut, under ElevenLabs`);
 };
 const inOneLine = (e: unknown) => (e as Error).message.trim().replace(/\s*\n\s*/g, "; "); // the screen shows the last line of what a command said
 // From the moment it is asked for it is charged for, so a Stop waits for the answer and for it to be saved. Not for
@@ -71,7 +91,7 @@ const holdingStop = async <T>(what: () => Promise<T>): Promise<T> => {
   const [slug, ...rest] = process.argv.slice(2), again = rest.includes("again"), given = (name: string) => rest.find((r) => r.startsWith(name))?.slice(name.length), agreed = given("as="), over = given("over=");
   if (!slug || rest.some((r) => !/^(again|kept|as=.*|over=.*)$/.test(r))) throw new Error("usage: npm run voice <slug> [again]");
   const { story } = (await import(pathToFileURL(resolve("topics", slug, "story.ts")).href)) as { story: Story };
-  if (agreed !== undefined && agreed !== toRecord(story)) throw new Error("the words or the narrator changed after you said yes, so nothing was recorded or charged");
+  if (agreed !== undefined && agreed !== toRecord(story)) throw new Error("the words or the voice changed after you said yes, so nothing was recorded or charged");
   for (const s of [process.stdout, process.stderr]) s.on("error", () => undefined); // whoever started this may be gone, and it still has to finish
   recordAlone(".", slug);
   const print = toRecord(story);
@@ -109,15 +129,17 @@ const holdingStop = async <T>(what: () => Promise<T>): Promise<T> => {
   if (problems.length) throw new Error(`the script is not ready, so nothing was recorded or charged:\n${problems.map((p) => `  ${p}`).join("\n")}`);
   const post = join("topics", slug, "post.ts"), today = new Date();
   const words: HandPost = existsSync(post) ? ((await import(pathToFileURL(resolve(post)).href)).post ?? {}) : {};
-  const old = tooOld(words, [today.getFullYear(), today.getMonth() + 1, today.getDate()].map((n) => String(n).padStart(2, "0")).join("-"));
+  const old = tooOld(words, dayOf(today));
   if (old.length) throw new Error(`nothing was recorded or charged: ${old[0]}`);
   const key = process.env.ELEVENLABS_API_KEY;
   if (!key) throw new Error("ELEVENLABS_API_KEY is missing: add it to .env");
   const letGo = takeRoom(".", slug, text.length);
   process.on("exit", letGo);
+  await askPlan(key, dayOf(today));
   const got = await holdingStop(async (): Promise<Paid> => {
     const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${story.voice.id}/with-timestamps?output_format=mp3_44100_128`, {
       method: "POST",
+      redirect: "error", // the key goes to no other address
       headers: { "xi-api-key": key, "Content-Type": "application/json" },
       body: JSON.stringify({ text, model_id: MODEL, ...(story.language ? { language_code: story.language } : {}), voice_settings: { stability: 0.5, similarity_boost: 0.75 } }),
     });

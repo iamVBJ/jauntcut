@@ -10,9 +10,10 @@ import { createReadStream, existsSync, readFileSync, realpathSync, statSync } fr
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cards, detail, filedIn, ideaList, ideasOrWhy, learnedFrom, picturesOf, slugsIn, videoOf } from "./app-data";
-import { detailPage, ideasPage, postsPage, resultsPage, settingsPage, sorryPage, learnPage, stylesPage, withNow, wizardPage } from "./app-pages";
-import { connected } from "./assistant";
+import { cards, detail, filedIn, ideasOrWhy, learnedFrom, noResults, picturesOf, slugsIn, videoOf } from "./app-data";
+import { detailPage, ideasPage, postsPage, resultsPage, seriesPage, settingsPage, sorryPage, learnPage, stylesPage, withNow, wizardPage } from "./app-pages";
+import { connected, DETAILS } from "./assistant";
+import { LATER } from "./later";
 import { makeLive } from "./live";
 import { Memory } from "./memory";
 import { moveIn, sayMoved } from "./move-in";
@@ -21,11 +22,14 @@ import { standings } from "./result-rules";
 import { readResults } from "./results";
 import { makeRunner } from "./runner";
 import { settings, type SettingsStep } from "./wizard/settings";
+import { seriesStep } from "./wizard/series";
 import { stylesStep } from "./wizard/styles-page";
 import { DRAFTS, isDraft, slidesOf, sweepDrafts } from "./wizard/study-files";
 import { type StudyStep, studyStep } from "./wizard/study-page";
-import { learnActions, learnStart, videoPage, watchPage } from "./wizard/learn";
+import { learnActions, learnStart, startPage, videoPage, watchPage } from "./wizard/learn";
 import { stillsOf } from "./wizard/learn-files";
+import { exampleOf } from "./wizard/style-picture";
+import { thumbOf, THUMBS } from "./wizard/style-thumb";
 import { loadCarousel, loadStory } from "./wizard/files";
 import { postedActions, postedPart } from "./wizard/posted";
 import { stateOf } from "./wizard/state";
@@ -48,16 +52,13 @@ const really = (root: string, file: string, ...folders: string[]): string | unde
     return undefined; // it isn't there
   }
 };
-const find = async (root: string, url: URL, now: Date, memory: Memory): Promise<Found | undefined> => {
+const find = async (root: string, url: URL, now: Date, memory: Memory, views: boolean): Promise<Found | undefined> => {
   const [what = "", slug = "", n, ...more] = url.pathname.split("/").slice(1);
   if (more.length) return undefined;
   if (!slug && n === undefined) {
-    if (what === "") return { html: postsPage(await cards(root, now, memory), ideasOrWhy(root, now, memory), filedIn(root), dayOf(now)) };
-    if (what === "ideas") {
-      const day = url.searchParams.get("list") ?? undefined, list = ideaList(root, day, now, memory);
-      return day && !list ? undefined : { html: ideasPage(list, url.searchParams.get("kind") ?? undefined) };
-    }
-    if (what === "results") return { html: resultsPage(standings(readResults(root, now, memory)), learnedFrom(root, now, memory)) };
+    if (what === "") return { html: postsPage(await cards(root, now, memory), ideasOrWhy(root, now, memory), filedIn(root), dayOf(now), url.searchParams.get("show") ?? "", views) };
+    if (what === "results" && !views) return { to: "/" }; // put away: later.ts
+    if (what === "results") return { html: resultsPage(standings(readResults(root, now, memory)), learnedFrom(root, now, memory), new Map((await cards(root, now, memory)).map((c) => [c.slug, c.title])), filedIn(root), noResults(memory), dayOf(now)) };
     return undefined;
   }
   if (!slugsIn(root).includes(slug)) return undefined; // so a name is always one folder in topics/
@@ -67,7 +68,7 @@ const find = async (root: string, url: URL, now: Date, memory: Memory): Promise<
     return real ? { file: real, type: file.endsWith(".png") ? "image/png" : "image/jpeg" } : undefined;
   }
   if (n !== undefined) return undefined;
-  if (what === "post") return { html: detailPage(await detail(slug, root, now, memory), postedPart({ root, now, memory }, slug)) };
+  if (what === "post") return { html: detailPage(await detail(slug, root, now, memory), postedPart({ root, now, memory }, slug, "step", views), views) };
   if (what === "video") {
     const file = really(root, join(root, videoOf(slug)), join("out", "instagram"));
     return file ? { file, type: "video/mp4" } : undefined;
@@ -77,8 +78,8 @@ const find = async (root: string, url: URL, now: Date, memory: Memory): Promise<
 };
 
 // ---- the wizard ----
-export type AppOptions = { memory?: Memory; runner?: Runner & { close?(): Promise<void> }; connected?: () => Promise<Connected>; modules?: Record<StepName, StepModule>; settings?: SettingsStep; styles?: StepModule; live?: ReturnType<typeof makeLive> };
-type Parts = { modules: Record<StepName, StepModule>; settings: SettingsStep; styles: StepModule; study: StudyStep };
+export type AppOptions = { memory?: Memory; runner?: Runner & { close?(): Promise<void> }; connected?: () => Promise<Connected>; modules?: Record<StepName, StepModule>; settings?: SettingsStep; styles?: StepModule; series?: StepModule; views?: boolean; live?: ReturnType<typeof makeLive> };
+type Parts = { modules: Record<StepName, StepModule>; settings: SettingsStep; styles: StepModule; series: StepModule; study: StudyStep };
 const isStep = (s: string): s is StepName => (STEPS as readonly string[]).includes(s);
 const makes = (root: string, slug: string) => ["story", "carousel"].includes(kindIn(join(root, "topics", slug)) ?? "");
 const standing = async ({ root, memory }: Ctx, slug: string) => {
@@ -97,24 +98,30 @@ const nameIn = (part = "") => {
 };
 // What spends credits or starts a video has a button with its own question, on its own page. Going on from here asks nothing.
 const ASKED_FIRST = ["voice", "render"];
-const asksFirst = ({ kind, input, result }: JobRecord) => {
-  if (kind !== "run") return false;
+const toDo = ({ kind, input, result }: JobRecord): unknown[][] => {
+  if (kind !== "run") return [];
   const did = (result as { did?: unknown } | null | undefined)?.did, steps = Array.isArray(input.steps) ? (input.steps as unknown[]) : [];
-  return steps.slice(Number.isInteger(did) && (did as number) > 0 ? (did as number) : 0).some((s) => Array.isArray(s) && ASKED_FIRST.includes(s[0]));
+  return steps.slice(Number.isInteger(did) && (did as number) > 0 ? (did as number) : 0).filter((s) => Array.isArray(s));
 };
-const findInWizard = async (ctx: Ctx, url: URL, { modules, settings, styles, study }: Parts): Promise<Found | undefined> => {
+const asksFirst = (j: JobRecord) => toDo(j).some((s) => ASKED_FIRST.includes(s[0] as string));
+const costs = (j: JobRecord) => toDo(j).some((s) => s[0] === "voice" && !s.includes("kept")); // `kept` uses what is paid for already
+const findInWizard = async (ctx: Ctx, url: URL, { modules, settings, styles, series, study }: Parts): Promise<Found | undefined> => {
   const [what, a, b, c, d, ...more] = url.pathname.split("/").slice(1), { root, memory } = ctx, query = url.searchParams;
   if (more.length) return undefined;
   if (what === "job") {
     const j = b === undefined && /^[1-9]\d*$/.test(a ?? "") ? memory.job(Number(a)) : undefined;
-    return j && { json: { id: j.id, state: j.state, what: j.what, said: j.said, why: j.why, until: j.until, goOn: !j.settled && !asksFirst(j) } };
+    return j && { json: { id: j.id, state: j.state, what: j.what, said: j.said, why: j.why, until: j.until, goOn: !j.settled && !asksFirst(j), ...(costs(j) ? { paid: true } : {}) } };
   }
   if (what === "settings") {
     if (a === undefined) return { html: settingsPage(await settings.page(ctx, { query })) };
     return a === "sample" && b && c && d === undefined ? settings.sample(ctx, b, c) : undefined;
   }
+  if (what === "ideas") return a === undefined ? (query.has("list") ? { to: "/ideas" } : { html: ideasPage(await modules.idea.page(ctx, { query, name: "Ideas" })) }) : undefined; // list: from when each search had a page of its own
+  if (what === "series") return a === undefined ? { html: seriesPage(await series.page(ctx, { query })) } : undefined;
   if (what === "styles") {
-    if (a === undefined) return query.get("for") === "carousels" ? { html: learnPage(await study.page(ctx, { query })) } : { html: stylesPage(await styles.page(ctx, { query })) };
+    // Where the topics of what was learned stood before that had its own page.
+    if (a === undefined) return query.has("shelf") ? { to: `/styles/learned?shelf=${encodeURIComponent(query.get("shelf")!)}` } : { html: stylesPage(await styles.page(ctx, { query })) };
+    if (a === "learned" && b === undefined) return { html: learnPage(await study.page(ctx, { query })) };
     if (a === "slide" && isDraft(b) && /^[1-9]\d?$/.test(c ?? "") && d === undefined) {
       const real = really(root, slidesOf(root, b)[Number(c) - 1] ?? "", join(DRAFTS, b));
       return real ? { file: real, type: "image/jpeg" } : undefined;
@@ -123,9 +130,16 @@ const findInWizard = async (ctx: Ctx, url: URL, { modules, settings, styles, stu
       const real = really(root, stillsOf(root, b).find((s) => s.n === Number(c))?.file ?? "", join(DRAFTS, b));
       return real ? { file: real, type: "image/jpeg" } : undefined;
     }
+    if (a === "example" && b && c === undefined) { // one that comes with the app, from its own folder
+      const file = exampleOf(b);
+      return file ? { file, type: "image/jpeg" } : undefined;
+    }
+    if (a === "thumb" && b && (c === undefined || c === "mine" || c === "drawn") && d === undefined && memory.style(b)) {
+      const real = really(root, thumbOf(root, b, c) ?? "", THUMBS);
+      return real ? { file: real, type: "image/jpeg" } : undefined;
+    }
     if (a !== "learn" || c !== undefined) return undefined;
-    if (b === undefined) return { html: learnPage(learnStart()) };
-    const shown = b === "carousel" ? await study.add(ctx, { query }) : b === "video" ? videoPage(ctx, { query }) : b === "watch" ? watchPage(ctx, { query }) : undefined;
+    const shown = b === undefined ? learnStart({ query }) : b === "from-video" ? startPage("video", { query }) : b === "from-carousel" ? startPage("carousel", { query }) : b === "carousel" ? await study.add(ctx, { query }) : b === "video" ? videoPage(ctx, { query }) : b === "watch" ? watchPage(ctx, { query }) : undefined;
     return shown && ("to" in shown ? { to: shown.to } : { html: learnPage(shown), ...("frame" in shown && typeof shown.frame === "string" ? { frame: shown.frame } : {}), ...(b === "video" ? { film: true } : {}) });
   }
   if (what !== "create") return undefined;
@@ -154,7 +168,7 @@ const findInWizard = async (ctx: Ctx, url: URL, { modules, settings, styles, stu
   }
   if (!state.open.includes(b)) return { to: at };
   const shown = await modules[b].page(ctx, { slug: a, query }), wrong = styleWrong(root, a);
-  return { html: wizardPage(b, wrong ? { ...shown, body: `${note(safe(wrong), "warn")}${shown.body}` } : shown, await standing(ctx, a)) };
+  return { html: wizardPage(b, wrong ? { ...shown, body: `${note(`${safe(wrong)}.`, "warn")}${shown.body}` } : shown, await standing(ctx, a)) };
 };
 
 // ---- what a button asks ----
@@ -163,9 +177,9 @@ class No extends Error { constructor(readonly status: number, why: string, reado
 const same = (a: string, b: string) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
 const mayAsk = (req: IncomingMessage, secret: string) => {
   const { host = "", origin, "content-type": type = "", "x-jauntcut": given } = req.headers;
-  if (![`127.0.0.1:${req.socket.localPort}`, `localhost:${req.socket.localPort}`].includes(host) || origin !== `http://${host}`) throw new No(403, "Only this screen’s own pages can ask for that");
-  if (!/^application\/json(; ?charset=utf-8)?$/i.test(type)) throw new No(403, "This was not sent the way this screen sends it");
-  if (typeof given !== "string" || !same(given, secret)) throw new No(403, "Load this page again, then press it once more", true);
+  if (![`127.0.0.1:${req.socket.localPort}`, `localhost:${req.socket.localPort}`].includes(host) || origin !== `http://${host}`) throw new No(403, "This request did not come from Jauntcut. Reload the page");
+  if (!/^application\/json(; ?charset=utf-8)?$/i.test(type)) throw new No(403, "This request did not come from Jauntcut. Reload the page");
+  if (typeof given !== "string" || !same(given, secret)) throw new No(403, "Reload the page and try again", true);
 };
 // Who is still sending when it is refused would find the line cut and never see why: so the rest is let go by, for a while.
 const PASSING = 2000; // ms
@@ -177,7 +191,7 @@ const letBy = (req: IncomingMessage) => new Promise<void>((ok) => {
 const bodyOf = async (req: IncomingMessage): Promise<Body> => {
   const parts: Buffer[] = [];
   let size = 0;
-  const much = () => new No(413, "That is too much text for one go");
+  const much = () => new No(413, "This text is too long");
   if (Number(req.headers["content-length"] ?? 0) > MOST) throw much();
   // Leaving a loop over the request itself would cut the line before the answer is out.
   for await (const part of req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
@@ -188,39 +202,40 @@ const bodyOf = async (req: IncomingMessage): Promise<Body> => {
     const body: unknown = JSON.parse(Buffer.concat(parts).toString("utf8"));
     if (body && typeof body === "object" && !Array.isArray(body)) return body as Body;
   } catch { /* said below */ }
-  throw new No(400, "What was sent can’t be read");
+  throw new No(400, "Something went wrong. Reload the page and try again");
 };
 const jobActions: Record<string, Action> = {
   stop: async ({ runner, memory }, b) => {
-    if (!memory.job(number(b, "id"))) throw new Refused("This job isn’t there any more");
+    if (!memory.job(number(b, "id"))) throw new Refused("This job no longer exists");
     await runner.stop(number(b, "id"));
     return {};
   },
   "go-on": async ({ runner, memory }, b) => {
     const j = memory.job(number(b, "id"));
-    if (!j || !["paused", "stopped", "failed"].includes(j.state)) throw new Refused("There is nothing left to continue here. Load the page again");
-    if (j.settled) throw new Refused(`${j.why ?? "This was decided about already"}. Load the page again`);
-    if (asksFirst(j)) throw new Refused("Open the post and press the button there: it says what it costs");
+    if (!j || !["paused", "stopped", "failed"].includes(j.state)) throw new Refused("This job can’t be continued. Reload the page");
+    // A step that closed one says why, and leaves it stopped. Why another failed stands in its box already.
+    if (j.settled) throw new Refused(`${(j.state === "stopped" && j.why?.split(DETAILS)[0]) || "This is already finished"}. Reload the page`);
+    if (asksFirst(j)) throw new Refused("Continue this from the post. You see the cost there first");
     return { job: runner.goOn(j.id) };
   },
 };
-const actionFor = (path: string, { modules, settings, styles, study }: Parts): { step: string; run: Action } => {
+const actionFor = (path: string, { modules, settings, styles, series, study }: Parts): { step: string; run: Action } => {
   const [, step = "", name = "", ...more] = path.split("/").slice(1);
-  const actions = more.length ? undefined : step === "job" ? jobActions : step === "settings" ? settings.actions : step === "styles" ? styles.actions : step === "study" ? study.actions : step === "learn" ? learnActions : isStep(step) ? modules[step].actions : undefined;
-  if (!actions || !Object.hasOwn(actions, name)) throw new No(404, "This button does nothing yet");
+  const actions = more.length ? undefined : step === "job" ? jobActions : step === "settings" ? settings.actions : step === "styles" ? styles.actions : step === "series" ? series.actions : step === "study" ? study.actions : step === "learn" ? learnActions : isStep(step) ? modules[step].actions : undefined;
+  if (!actions || !Object.hasOwn(actions, name)) throw new No(404, "This does not work. Reload the page");
   return { step, run: actions[name] };
 };
 // What is asked of a post that is there, at a step that is open.
 const checkStep = async (ctx: Ctx, step: string, slug: unknown): Promise<string> => {
   if (!isStep(step) || step === "idea" || step === "directions") return typeof slug === "string" && slugsIn(ctx.root).includes(slug) ? slug : step;
-  if (typeof slug !== "string" || !slugsIn(ctx.root).includes(slug)) throw new No(404, "This post isn’t there, or it was filed away");
+  if (typeof slug !== "string" || !slugsIn(ctx.root).includes(slug)) throw new No(404, "This post does not exist or was archived");
   return slug;
 };
-const NOTED = Object.values(postedActions); // what was done outside waits for no approval
+const NOTED = [...Object.values(postedActions), MODULES.finish.actions.show]; // what was done outside, and a folder that is there, wait for no approval
 const answer = async (ctx: Ctx, step: string, run: Action, body: Body): Promise<Reply> => {
   if (!NOTED.includes(run) && isStep(step) && step !== "idea" && step !== "directions") {
     const { open } = await stateOf(ctx.memory, ctx.root, body.slug as string);
-    if (!open.includes(step)) throw new No(409, "This step isn’t open yet: approve the one before it first");
+    if (!open.includes(step)) throw new No(409, "Approve the previous step first");
     const wrong = styleWrong(ctx.root, body.slug as string);
     if (wrong) throw new Refused(wrong); // nothing goes on in a style nobody can read
   }
@@ -268,7 +283,7 @@ const remembering = (root: string, now: Date) => {
 const FRESH = 30_000; // how long the assistant's state is taken as it was: asking it starts a program
 export const appServer = (root: string, clock = () => new Date(), given: AppOptions = {}): Server & { finish(): Promise<void> } => {
   const memory = given.memory ?? remembering(root, clock()), runner = given.runner ?? makeRunner(memory, root, clock);
-  const parts: Parts = { modules: given.modules ?? MODULES, settings: given.settings ?? settings, styles: given.styles ?? stylesStep, study: studyStep }, secret = randomBytes(32).toString("base64url");
+  const parts: Parts = { modules: given.modules ?? MODULES, settings: given.settings ?? settings, styles: given.styles ?? stylesStep, series: given.series ?? seriesStep, study: studyStep }, secret = randomBytes(32).toString("base64url");
   // Screenshots of a post nobody finished learning from: at the start, each time Styles is opened, and every hour.
   const sweep = () => {
     try {
@@ -305,7 +320,7 @@ export const appServer = (root: string, clock = () => new Date(), given: AppOpti
       if (status === 500) console.error(e);
       await letBy(req);
       if (!req.complete) res.setHeader("Connection", "close"); // too slow: the rest of it is not read
-      if (!res.headersSent) sendJson(res, status, { why: (e as Error).message || "That did not work", ...(e instanceof No && e.old ? { old: true } : {}) });
+      if (!res.headersSent) sendJson(res, status, { why: (e as Error).message || "That did not work. Reload the page and check before you try again", ...(e instanceof Refused && e.see ? { see: e.see } : {}), ...(e instanceof No && e.old ? { old: true } : {}) });
     }
   };
   const server = createServer(async (req, res) => {
@@ -319,8 +334,8 @@ export const appServer = (root: string, clock = () => new Date(), given: AppOpti
     try {
       const url = URL.canParse(req.url ?? "", "http://localhost") ? new URL(req.url!, "http://localhost") : undefined;
       const part = url?.pathname.split("/")[1] ?? "";
-      const found = url && (["create", "settings", "styles", "job"].includes(part) ? await findInWizard(part === "job" ? { root, now: clock(), memory, runner, assistant: "missing" } : await context(part === "settings"), url, parts) : await find(root, url, clock(), memory));
-      if (!found) return show(404, sorryPage("Nothing here", "This post or page isn’t there, or it was filed away."));
+      const found = url && (["create", "ideas", "settings", "styles", "series", "job"].includes(part) ? await findInWizard(part === "job" ? { root, now: clock(), memory, runner, assistant: "missing" } : await context(part === "settings"), url, parts) : await find(root, url, clock(), memory, given.views ?? LATER.views));
+      if (!found) return show(404, sorryPage("This page doesn’t exist", "The post may have been renamed or archived. Posts shows all you have."));
       if ("html" in found) return show(200, found.html, found.frame, found.film);
       if ("to" in found) return void res.writeHead(302, { ...PLAIN, Location: found.to }).end();
       if ("json" in found) return void sendJson(res, 200, found.json);
@@ -333,7 +348,7 @@ export const appServer = (root: string, clock = () => new Date(), given: AppOpti
     } catch (e) {
       if (!(e instanceof Refused)) console.error(e);
       if (res.headersSent) return void res.destroy();
-      show(e instanceof Refused ? 404 : 500, sorryPage("This page can’t be shown", (e as Error).message));
+      show(e instanceof Refused ? 404 : 500, sorryPage("This page can’t be opened", (e as Error).message));
     }
   });
   // The jobs are stopped first, so that each is listed as stopped and none goes on alone.

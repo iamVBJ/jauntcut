@@ -7,13 +7,14 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
 import { DEVANAGARI, languageProblems } from "../src/language";
-import { ideasPage } from "./app-pages";
 import { type Choice, newsAbout, questionsFor, sayChoice } from "./country-rules";
 import { asksIf, countryIn, editionsFor, headlinesUrl, languagesIn, languagesOf, NEWS_IN, newsUrl, STARTS_IN, suggestUrl } from "./idea-languages";
 import { checkShortlist, type KnowledgeIdea, missingLanguages, postingDays, rankJumps } from "./idea-rules";
 import { sayKnowledge } from "./knowledge";
 import { NEWS_ON, STARTS } from "./knowledge-rules";
 import { Memory } from "./memory";
+import { ideaStep } from "./wizard/idea";
+import { setUp } from "./wizard/testing";
 
 const roots: string[] = [];
 after(() => roots.forEach((r) => rmSync(r, { recursive: true, force: true })));
@@ -25,7 +26,7 @@ test("languages are chosen by name, once each, and one wrong name refuses them a
   assert.deepEqual(languagesIn("English, Hindi, english"), ["en", "hi"]);
   assert.deepEqual(languagesIn("हिन्दी, हिंदी, मराठी"), ["hi", "mr"]);
   assert.throws(() => languagesIn("Hindi, Tamil"), /"Tamil".*English, Hindi, Marathi/);
-  assert.throws(() => languagesIn(" , "), /name at least one language/);
+  assert.throws(() => languagesIn(" , "), /^Error: Choose at least one language$/);
 });
 test("until languages are chosen it is English, and the choice is said", () => {
   assert.deepEqual(languagesOf(india), ["en"]);
@@ -117,11 +118,12 @@ test("a list gathered in Hindi and Marathi needs an idea in each", () => {
   assert.deepEqual(missingLanguages([hindi, marathi], ["hi", "mr"]), []);
   assert.deepEqual(missingLanguages([], ["en"]), []);
 });
-test("the screen says which language an idea is in", () => {
-  const html = ideasPage({ date: TODAY, dates: [TODAY], newest: true, ideas: [{ number: 1, idea: hindi }, { number: 2, idea: { ...hindi, language: undefined, hook: "What if?" } }] });
-  assert.equal(html.match(/What if, in Hindi: No Moon/g)?.length, 1);
-  assert.match(html, /What if: No Moon/);
-  assert.match(html, /<h2 lang="hi">अगर/);
+test("the screen says which language an idea is in", async () => {
+  const u = setUp(), other = { ...hindi, language: undefined, hook: "What if?", questions: ["Why?"] } as unknown as KnowledgeIdea, [id, plain] = u.memory.addIdeas([hindi, other], { list: TODAY, from: "list" });
+  const html = (await ideaStep.page(u.ctx, { query: new URLSearchParams() })).body, pane = (n: number) => html.split(`<div id="the-idea-${n}" data-panel`)[1].split('<div id="the-idea-')[0];
+  assert.match(pane(id), /<span class="tag grey">In Hindi<\/span>[^]*<h2 class="s" lang="hi">अगर/);
+  assert.ok(!pane(plain).includes("In Hindi") && !pane(plain).includes("lang="));
+  assert.equal(html.match(/<span class="say" lang="hi">अगर/g)?.length, 1, "read out in its own language in the list too");
 });
 
 // ---- the commands ----

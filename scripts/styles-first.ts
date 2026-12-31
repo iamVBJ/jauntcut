@@ -19,7 +19,7 @@ export const FIRST: { id: string; style: Style; seen?: string }[] = [ // seen: t
   {
     id: "red-line", seen: "lost-wave-photos",
     style: {
-      name: "Red line photos", says: "Real photos, and one red line that means something else in each",
+      name: "Red line photos", says: "Real photos, and one red line that means something different in each",
       holds: "One red line is in every picture and changes what it means: a level, a trace, a mark for a year",
       told: ["the end of the story as a riddle, in one sentence", "what happened, where and when", "the detail that does not fit", "the other half of it, somewhere else", "what each half knows and lacks", "how somebody put the two together", "what that proves", "the two halves side by side, in a line that closes it"],
       pictures: "photos", shown: "Real photos and old prints in their own colours, some split in two. Each says what it really shows",

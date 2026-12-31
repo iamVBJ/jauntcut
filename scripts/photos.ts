@@ -69,7 +69,7 @@ const ask = async (url: string, headers: Record<string, string> = {}): Promise<o
       if (res.status === 429 || res.status === 503) throw slowBy(res, url);
       if (res.ok && !body.startsWith('{"error"')) return JSON.parse(body) as object;
       const { code, info } = res.ok ? (JSON.parse(body) as { error: { code?: string; info?: string } }).error : {};
-      if (code === "cirrussearch-too-busy-error") throw new Slow("Wikimedia", 0, "Wikimedia’s search has too much to do");
+      if (code === "cirrussearch-too-busy-error") throw new Slow("Wikimedia", 0, "Wikimedia’s search is busy");
       said = res.ok ? (info ?? "an error") : `HTTP ${res.status}`;
       if (res.status === 401 || res.status === 403) break;
     } catch (e) {

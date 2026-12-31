@@ -36,29 +36,34 @@ const only = <T extends string>(found: T[], given: T | undefined, whose: string,
   return all[0];
 };
 
-const note = (memory: Memory, post: string, where: string, rest: string[]) => {
-  const today = dayOf(new Date());
-  const given: Record<string, string> = {};
-  for (const r of rest) {
-    const [, name, value] = /^([a-z]+)=(.*)$/.exec(r) ?? [];
-    if (!name || !GIVEN.includes(name)) throw new Error(`"${name ?? r}" is not one of ${GIVEN.map((g) => `${g}=`).join(" ")}`);
-    given[name] = value;
-  }
+// Which kinds of idea a post can be of: that of its idea, or else what its results said before. None or several: it has to be asked.
+const ideasOf = (memory: Memory, post: string) => memory.ideas().filter((i) => i.posts.includes(post) || i.idea.topic === post).map((i) => i.idea.kind ?? "story");
+export const kindsOf = (memory: Memory, post: string): Reading["kind"][] => {
+  const ideas = ideasOf(memory, post);
+  return [...new Set(ideas.length ? ideas : memory.results().filter((r) => r.post === post).map((r) => r.kind))];
+};
+// An account goes by the name it had with the first result on it, or its posts would be counted as of two.
+export const nameOf = (all: Reading[], where: string) => all.some((r) => r.where === where) ? where : (all.find((r) => r.where.toLowerCase() === where.toLowerCase())?.where ?? where);
+
+// Holds the numbers of a post against all that is known of it, and keeps them. For the command and for the page.
+// `given`: as typed, by the names in GIVEN.
+export const noteResult = (memory: Memory, root: string, now: Date, post: string, place: string, given: Record<string, string>): { made: Reading; old?: Reading } => {
+  const today = dayOf(now);
   if (given.views === undefined) throw new Error("say how many views it had: views=12.4K");
   if (given.kind !== undefined && !KINDS.includes(given.kind as Reading["kind"])) throw new Error(`"${given.kind}" is not a kind of idea: ${KINDS.join(", ")}`);
   if (given.format !== undefined && !Object.hasOwn(MAIN, given.format)) throw new Error(`"${given.format}" is not a format: ${Object.keys(MAIN).join(", ")}`);
-  const earlier = readResults(".", new Date(), memory).filter((r) => r.post === post);
+  const all = readResults(root, now, memory), where = nameOf(all, place), earlier = all.filter((r) => r.post === post);
 
-  const dir = [join("topics", post), join("posted", post, "topic")].find((d) => existsSync(d));
+  const dir = [join("topics", post), join("posted", post, "topic")].find((d) => existsSync(join(root, d)));
   if (!dir && !earlier.length) throw new Error(`no post called ${post} in topics/ or posted/`);
-  const formats = dir ? (Object.keys(MAIN) as Format[]).filter((k) => existsSync(join(dir, MAIN[k]))) : [];
-  const ideas = memory.ideas().filter((i) => i.posts.includes(post) || i.idea.topic === post).map((i) => i.idea);
-  const posted = given.posted ?? earlier.find((r) => r.where === where)?.posted ?? memory.posted().find((p) => p.post === post && p.where === where)?.day;
+  const formats = dir ? (Object.keys(MAIN) as Format[]).filter((k) => existsSync(join(root, dir, MAIN[k]))) : [];
+  const ideas = ideasOf(memory, post);
+  const posted = given.posted ?? earlier.find((r) => r.where === where)?.posted ?? memory.posted().find((p) => p.post === post && p.where === place)?.day;
   if (!posted) throw new Error(`say when it went out on ${where}: posted=2027-01-10`);
 
   const made: Reading = {
     post, where,
-    kind: only([...ideas.map((i) => i.kind ?? "story"), ...(ideas.length ? [] : earlier.map((r) => r.kind))], given.kind as Reading["kind"], ideas.length ? "its idea" : "", `say what kind of idea it was: kind=${KINDS.slice(0, -1).join(", ")} or ${KINDS.at(-1)}. Or say which idea it was made from: npm run ideas -- made <number> ${post}`),
+    kind: only(kindsOf(memory, post), given.kind as Reading["kind"], ideas.length ? "its idea" : "", `say what kind of idea it was: kind=${KINDS.slice(0, -1).join(", ")} or ${KINDS.at(-1)}. Or say which idea it was made from: npm run ideas -- made <number> ${post}`),
     format: only(formats.length ? formats : earlier.map((r) => r.format), given.format as Format, formats.length ? dir! : "", `say which it was: format=${formats.join(" or format=") || "reel, story or carousel"}`),
     posted, read: given.read ?? today,
     views: count(given.views),
@@ -66,8 +71,17 @@ const note = (memory: Memory, post: string, where: string, rest: string[]) => {
   };
   const wrong = wrongWith(made, today);
   if (wrong) throw new Error(wrong);
-  const old = memory.noteResult(made);
-  console.log(`${post} on ${where}: ${made.views} views on ${made.read}${old ? `, instead of ${old.views} views` : ""}. A ${made.kind} idea, as a ${made.format}\nWhat your posts teach so far: npm run results`);
+  return { made, old: memory.noteResult(made) };
+};
+const note = (memory: Memory, post: string, where: string, rest: string[]) => {
+  const given: Record<string, string> = {};
+  for (const r of rest) {
+    const [, name, value] = /^([a-z]+)=(.*)$/.exec(r) ?? [];
+    if (!name || !GIVEN.includes(name)) throw new Error(`"${name ?? r}" is not one of ${GIVEN.map((g) => `${g}=`).join(" ")}`);
+    given[name] = value;
+  }
+  const { made, old } = noteResult(memory, ".", new Date(), post, where, given);
+  console.log(`${post} on ${made.where}: ${made.views} views on ${made.read}${old ? `, instead of ${old.views} views` : ""}. A ${made.kind} idea, as a ${made.format}\nWhat your posts teach so far: npm run results`);
 };
 
 export const tell = (all: Learned[], points = true) => all.map((l) => `  ${l.name}: ${postCount(l.posts)}, ${l.why}${points && l.points ? `. Ideas like it get ${l.points > 0 ? "+1" : "-1"}` : ""}`);

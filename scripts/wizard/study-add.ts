@@ -1,5 +1,5 @@
 // Learning from a carousel: its slides and where it is from, then what the assistant saw in it, for the person to put
-// right. Nothing counts before Save the style, and nothing of it stays on this Mac after Throw away.
+// right. Nothing counts before Save the style, and nothing of it stays on this Mac after Don’t save. After Save a small collage stays (style-thumb.ts).
 import { statSync } from "node:fs";
 import { MOST_SLIDES } from "../../src/carousel/schema";
 import { ASSISTANT } from "../assistant";
@@ -9,64 +9,67 @@ import { accountOf, type Answer, isShelf, linkOf, type Notes, numberIn, type Pat
 import { notReady, sayDay } from "./idea-view";
 import { dropDraft, dropSlide, isDraft, isOver, LEAST_SLIDES, moveSlide, MOST_BYTES, newDraft, putSlide, slidesOf } from "./study-files";
 import { type AskedOf, askedOf, deckOf, type Seen, seenIn } from "./study-jobs";
-import { linkedPost } from "./learn-files";
+import { fromSlides, LEARN_FROM, linkedPost, refuseVideo } from "./learn-files";
+import { KEEPS, keepThumb, saidSaved, tryCollage } from "./style-thumb";
 import { said as typed, styleFields, styleIn } from "./style-form";
-import { HALF } from "./styles-top";
+import { crumb, happens, PANE } from "./learn";
+import { HALF, LEARNED, toStyle } from "./styles-top";
 import { type Action, type At, type Body, type Ctx, type JobRecord, number, Refused, type StepPage } from "./types";
-import { act, choose, field, group, jobBox, more, note, panels, picks, safe, tick } from "./ui";
+import { icon } from "../look/icons";
+import { act, choose, field, group, head, jobBox, more, note, panels, picks, safe, split, tick, toLink, workNote } from "./ui";
 
 export const SAYS: Record<Said, string> = { yes: "Yes", no: "No", unsure: "Can’t tell" };
-export const toShelf = (shelf: Shelf) => `${HALF.carousels}&shelf=${shelf}`, toAdd = (shelf: Shelf) => `/styles/learn/carousel?shelf=${shelf}`;
+export const toShelf = (shelf: Shelf) => `${LEARNED}?shelf=${shelf}`, toAdd = fromSlides;
 const toJob = (id: number) => `/styles/learn/carousel?job=${id}`;
 const open = (memory: Memory) => memory.jobs({ kind: "study" }).filter((j) => !j.settled);
 // Whether it is counted with the others. Not without a link, as nothing would tell that it is the same post, and never twice.
 const already = (memory: Memory, link: string) => (link ? memory.studied().find((p) => p.link === link) : undefined);
 const isGoing = (j: JobRecord) => j.state === "going" || j.state === "waiting";
 // On the Styles page: those that wait to be read, or were not finished.
-export const waiting = (memory: Memory) => open(memory).map((j) => note(`${isGoing(j) ? "Jauntcut is learning from a carousel" : seenIn(j) && j.state === "done" ? "A style learned from a carousel is ready for you to read. Save it, or throw it away" : "Learning from a carousel was not finished"}. <a href="${toJob(j.id)}">${j.state === "done" ? "Read it" : "See it"}</a>`)).join("");
+export const waiting = (memory: Memory) => open(memory).map((j) => { const done = j.state === "done" && seenIn(j); return note(`${isGoing(j) ? "Jauntcut is learning from a carousel" : done ? "A new style is ready. Check it, then save it or not" : "Learning from a carousel was not finished"}. <a class="next" href="${toJob(j.id)}">${done ? "Check the style" : "Open it"}</a>`); }).join("");
 
 // ---- the slides ----
 const slideAt = (root: string, draft: string) => slidesOf(root, draft).map((f, i) => `/styles/slide/${draft}/${i + 1}?${Math.round(statSync(f).mtimeMs)}-${statSync(f).size}`);
 const small = (label: string, says: string, does: string, given: object) => `<button type="button" class="b q" data-do="${does}" data-with="${safe(JSON.stringify(given))}" aria-label="${safe(says)}">${label}</button>`;
 const dropHtml = (root: string, draft: string) => {
   const all = slideAt(root, draft), room = MOST_SLIDES - all.length;
-  return `<div class="slides-in"><h2>Its slides, in order</h2><p class="soft">Screenshots of ${LEAST_SLIDES} to ${MOST_SLIDES} slides. Crop away comments and names that aren’t part of the post. They are made smaller here first, which also takes out the place and time stored in them.</p>
-${all.length ? `<ol class="slides">${all.map((src, i) => `<li><img src="${src}" alt="Slide ${i + 1}"><div><b>${i + 1}</b>${i ? small("‹", `Move slide ${i + 1} earlier`, "study/move", { draft, n: i + 1, to: i }) : ""}${i < all.length - 1 ? small("›", `Move slide ${i + 1} later`, "study/move", { draft, n: i + 1, to: i + 2 }) : ""}${small("×", `Take out slide ${i + 1}`, "study/out", { draft, n: i + 1 })}</div></li>`).join("")}</ol>` : ""}
-${room ? `<div class="drop" data-drop="study/slide" data-with="${safe(JSON.stringify({ draft }))}" data-most="${MOST_BYTES}"><label><input type="file" accept="image/*" multiple><span><b>${all.length ? "Add more slides" : "Drop the slides here"}</b> or choose them. They are put in order by their names.</span></label><p role="status"></p></div>` : `<p class="soft">That is as many as a post can have.</p>`}</div>`;
+  return `<div class="slides-in"><h2>Slides, in order</h2><p class="soft">Add ${LEAST_SLIDES} to ${MOST_SLIDES} screenshots. Cut off comments and names. Jauntcut makes them smaller and removes the location and time saved in them.</p>
+${all.length ? `<ol class="slides">${all.map((src, i) => `<li><img src="${src}" alt="Slide ${i + 1}"><div><b>${i + 1}</b>${i ? small("‹", `Move slide ${i + 1} earlier`, "study/move", { draft, n: i + 1, to: i }) : ""}${i < all.length - 1 ? small("›", `Move slide ${i + 1} later`, "study/move", { draft, n: i + 1, to: i + 2 }) : ""}${small("×", `Remove slide ${i + 1}`, "study/out", { draft, n: i + 1 })}</div></li>`).join("")}</ol>` : ""}
+${room ? `<div class="drop" data-drop="study/slide" data-with="${safe(JSON.stringify({ draft }))}" data-most="${MOST_BYTES}"><label>${icon("upload")}<span><b>Drop screenshots here, or</b> <span class="b q">Add screenshots</span><small>They are sorted by file name.</small></span><input type="file" accept="image/*" multiple></label><p role="status"></p></div>` : `<p class="soft">You have reached the maximum of ${MOST_SLIDES} slides.</p>`}</div>`;
 };
-const addForm = (ctx: Ctx, draft: string, shelf: Shelf): StepPage => {
+const addForm = (ctx: Ctx, draft: string, shelf: Shelf | undefined): StepPage => {
   const n = slidesOf(ctx.root, draft).length, off = notReady(ctx) ?? (n < LEAST_SLIDES ? `Add at least ${LEAST_SLIDES} slides` : undefined);
-  return { title: "Learn from a carousel", body: `<p class="lead">A carousel that made you stop, whoever made it. Jauntcut takes how it is told, never its words or pictures. You save that as a style, or throw it away.</p>
+  return { title: LEARN_FROM.carousel, body: split(`${crumb(toAdd(shelf), LEARN_FROM.carousel)}${head("Learn from screenshots", { lead: "Add a carousel you like, from any account. Jauntcut learns how it is built, never its text or pictures. You see the style first, then you save it or not." })}
 ${dropHtml(ctx.root, draft)}
-${group(`${tick("whole", [{ value: "yes", label: "These are all its slides", note: "Else its last slide and its length can’t be told" }], ["yes"])}
-${field("link", "Link to the post, if you have it", { value: linkedPost(ctx.root, draft)?.url, hint: "https://www.instagram.com/p/…" })}<p class="soft">Without a link the style is saved, but the post isn’t counted with the others.</p>${choose("shelf", Object.entries(SHELVES).map(([value, label]) => ({ value, label })), shelf, "What it is about")}
-${more("How did it do? You can leave this out", `<p class="soft">With these Jauntcut works out how many times the account’s usual it had. Twice or more says that it did well. Without them it counts as one you like.</p>${field("likes", "Likes of this post", { hint: "12.4K" })}<div class="four">${[1, 2, 3, 4].map((i) => field(`other${i}`, i === 1 ? "Likes of four others there" : `Other ${i}`)).join("")}</div>`)}
-<p class="soft">Learning sends these slides to ${ASSISTANT.name}, under your own plan, with what you kept about earlier posts of this kind. The link and the likes you type are not sent. The pictures are deleted once you save the style or throw it away, or after a day.</p>
-<div class="acts">${act("Learn from this post", "study/start", { draft }, { off })}${n ? act("Throw away", "study/throw", { draft }, { quiet: true, ask: "Throw these slides away?" }) : `<a class="b q" href="${toShelf(shelf)}">Back</a>`}</div>`, "add")}` };
+${group(`${tick("whole", [{ value: "yes", label: "These are all the slides", note: "Take the tick away if some are missing" }], ["yes"])}
+${field("link", "Link to the post (optional)", { value: linkedPost(ctx.root, draft)?.url, hint: "https://www.instagram.com/p/…" })}<p class="soft">Without a link you still get the style, but the post is not counted in what Jauntcut has learned from carousels.</p>${choose("shelf", Object.entries(SHELVES).map(([value, label]) => ({ value, label })), shelf, "Topic")}
+${more("Likes (optional)", `<p class="soft">Fill in all five or none. Jauntcut compares the likes with four other posts of the same account. At least twice as many counts as a success.</p>${field("likes", "Likes on this post", { hint: "12.4K" })}<div class="four">${[1, 2, 3, 4].map((i) => field(`other${i}`, i === 1 ? "Likes on another post (1)" : `Another post (${i})`)).join("")}</div>`)}
+<div class="acts">${act("Create the style", "study/start", { draft }, { off })}${n ? act("Delete these slides", "study/throw", { draft }, { look: "tint", bad: true, icon: "bin", ask: "Delete these slides?" }) : ""}</div>${workNote()}`, "add")}`, happens("carousel", false, `<p class="soft fine">The slides are sent to ${ASSISTANT.name}, through your own account, with your notes on earlier posts about this topic. The link and the likes are not sent. ${KEEPS}</p>`), PANE) };
 };
 
 // ---- what it saw ----
+const LABEL = { promise: "What the first slide promises, or leaves unfinished", second: "What the second slide gives straight away", rule: "What stays the same on every slide", ask: "What the last slide asks for", fresh: "In words that fit any carousel" };
 const said = (name: string, value: Said, label: string) => choose(name, SAID.map((s) => ({ value: s, label: SAYS[s] })), value, label);
 const answerRow = (p: Pattern, a: { said: Said; slide: number | null } | undefined, whole: boolean) =>
   `<li class="answer">${p.whole && !whole ? `<p>${safe(p.says)}</p><p class="soft">Can’t tell, as not all slides are here</p>` : `${said(`say-${p.id}`, a?.said ?? "unsure", p.says)}${field(`at-${p.id}`, "Slide", { value: a?.slide ? String(a.slide) : "" })}`}</li>`;
 const readForm = ({ root, memory }: Ctx, j: JobRecord, { draft, shelf, slides, whole, account, link }: AskedOf, seen: Seen): StepPage => {
   const there = already(memory, link), counts = !!link && !there;
   const patterns = memory.patterns(shelf), earlier = memory.studied(shelf), src = slideAt(root, draft), { notes } = seen;
-  const fresh = seen.fresh.map((f, i) => `<li>${choose(`keep-${i}`, [{ value: "yes", label: "Add it" }, { value: "no", label: "Leave it out" }], "yes", `Something new it does: ${f.says}`)}${field(`says-${i}`, "In words that can be asked of any carousel", { value: f.says, rows: 2 })}${field(`slide-${i}`, "Slide", { value: f.slide ? String(f.slide) : "" })}
+  const fresh = seen.fresh.map((f, i) => `<li>${choose(`keep-${i}`, [{ value: "yes", label: "Add" }, { value: "no", label: "Skip" }], "yes", `New: ${f.says}`)}${field(`says-${i}`, LABEL.fresh, { value: f.says, rows: 2 })}${field(`slide-${i}`, "Slide", { value: f.slide ? String(f.slide) : "" })}
 ${earlier.length ? more(`What the ${earlier.length === 1 ? "earlier post does" : `${earlier.length} earlier posts do`}`, earlier.map((p) => f.whole && !p.whole ? `<p class="soft">@${safe(p.account)}, ${sayDay(p.day)}: can’t tell, as not all its slides were there</p>` : said(`was-${i}-${p.id}`, f.before.find((b) => b.post === p.id)?.said ?? "unsure", `@${p.account}, ${sayDay(p.day)}`)).join("")) : ""}</li>`);
-  const saw = `${field("promise", "What the first slide promises, or leaves unfinished", { value: notes.promise, rows: 2 })}${field("second", "What the second slide gives straight away", { value: notes.second, rows: 2 })}${field("rule", "What holds the slides together", { value: notes.rule, rows: 2 })}
-${field("gives", `What each slide gives, one line for each of the ${slides}`, { value: notes.gives.map((g) => g.replace(/\s+/g, " ")).join("\n"), rows: Math.min(slides + 1, 14) })}${whole ? field("ask", "What the last slide asks for", { value: notes.ask, rows: 2 }) : `<p class="soft">What the last slide asks for can’t be told, as not all slides are here.</p>`}
-${patterns.length ? `<h2>Does it do this?</h2><p class="soft">“Can’t tell” counts neither way.</p><ul class="rows">${patterns.map((p) => answerRow(p, seen.answers.find((a) => a.pattern === p.id), whole)).join("")}</ul>` : ""}${fresh.length ? `<h2>New in this post</h2><ul class="rows">${fresh.join("")}</ul>` : ""}`;
-  const form = group(`${styleFields(deckOf(seen, slides, whole), true, true)}${account || !counts ? "" : field("account", "Whose post it is", { value: seen.account ?? "", hint: "@name" })}
-${counts ? more("What it saw, slide by slide, and what it has in common with others", saw) : ""}
+  const saw = `${field("promise", LABEL.promise, { value: notes.promise, rows: 2 })}${field("second", LABEL.second, { value: notes.second, rows: 2 })}${field("rule", LABEL.rule, { value: notes.rule, rows: 2 })}
+${field("gives", `What each slide gives (${slides} lines, one per slide)`, { value: notes.gives.map((g) => g.replace(/\s+/g, " ")).join("\n"), rows: Math.min(slides + 1, 14) })}${whole ? field("ask", LABEL.ask, { value: notes.ask, rows: 2 }) : `<p class="soft">What the last slide asks for can’t be told, as not all slides are here.</p>`}
+${patterns.length ? `<h2>Does this carousel do this?</h2><p class="soft">“Can’t tell” is not counted.</p><ul class="rows">${patterns.map((p) => answerRow(p, seen.answers.find((a) => a.pattern === p.id), whole)).join("")}</ul>` : ""}${fresh.length ? `<h2>New things it does</h2><ul class="rows">${fresh.join("")}</ul>` : ""}`;
+  const form = group(`${styleFields(deckOf(seen, slides, whole), true, true)}${account || !counts ? "" : field("account", "Account", { value: seen.account ?? "", hint: "@name" })}
+${counts ? more("What each slide does", saw) : ""}
 <div class="acts">${act("Save the style", "study/keep", { job: j.id })}${throwAway(j)}</div>`, `read-${j.id}`);
-  const beside = src.length ? `<div class="big-slide">${panels("slide", src.map((s, i) => ({ key: i + 1, html: `<img src="${s}" alt="Slide ${i + 1}">` })))}${picks("slide", src.map((s, i) => ({ key: i + 1, html: `<img src="${s}" alt="" loading="lazy">${i + 1}`, label: `Slide ${i + 1}` })), undefined, { row: true })}</div>` : `<p class="soft">Its slides are gone: they are kept for a day. You can still save the style.</p>`;
-  return { title: "What it learned", body: `<p class="lead">${account ? `From the post of @${safe(account)}. ` : ""}Put right what is wrong and give it a name you will know again. ${counts ? `Saving also counts it with the other carousels about ${SHELVES[shelf].toLowerCase()}` : there ? "The post is counted already, so only the style is saved" : "Without a link the post isn’t counted with others, so only the style is saved"}. This is how one carousel is told, and no proof that it works.</p><div class="read">${form}${beside}</div>` };
+  const beside = src.length ? `<div class="big-slide">${panels("slide", src.map((s, i) => ({ key: i + 1, html: `<img src="${s}" alt="Slide ${i + 1}">` })))}${picks("slide", src.map((s, i) => ({ key: i + 1, html: `<img src="${s}" alt="" loading="lazy">${i + 1}`, label: `Slide ${i + 1}` })), undefined, { row: true })}</div>` : `<p class="soft">The screenshots were deleted after one day. You can still save the style. Its thumbnail is then a cover made from its name.</p>`;
+  return { title: "Check the new style", body: `<h1>Check the new style</h1><p class="lead">${account ? `From the post of @${safe(account)}. ` : ""}Correct anything that is wrong and give it a clear name. ${counts ? `Saving also adds the post to what Jauntcut has learned about ${SHELVES[shelf].toLowerCase()}` : there ? "The post is already counted, so only the style is saved" : "Without a link the post is not counted, so only the style is saved"}. This comes from one post, so it may not work every time.</p><div class="read">${form}${beside}</div>` };
 };
-const throwAway = (j: JobRecord) => act("Throw away", "study/throw", { job: j.id }, { quiet: true, ask: "Throw this style away? Its slides and what was learned from them are deleted. This can’t be undone." });
+const throwAway = (j: JobRecord) => act("Don’t save", "study/throw", { job: j.id }, { quiet: true, bad: true, ask: "Don’t save this style? Its slides and what was learned are deleted. You can’t undo this.", no: "Go back" });
 
 export const addPage = async (ctx: Ctx, { query }: At): Promise<StepPage | { to: string }> => {
-  const id = query.get("job"), draft = query.get("draft"), asked = query.get("shelf"), shelf: Shelf = isShelf(asked) ? asked : "go";
+  const id = query.get("job"), draft = query.get("draft"), asked = query.get("shelf"), shelf = isShelf(asked) ? asked : undefined; // none is chosen beforehand
   if (id !== null) {
     const j = /^[1-9]\d*$/.test(id) ? ctx.memory.job(Number(id)) : undefined;
     if (j?.kind !== "study") throw new Refused("This isn’t there any more");
@@ -74,44 +77,44 @@ export const addPage = async (ctx: Ctx, { query }: At): Promise<StepPage | { to:
     const a = askedOf(j), seen = seenIn(j);
     if (a && seen && j.state === "done") return readForm(ctx, j, a, seen);
     const src = a ? slideAt(ctx.root, a.draft) : [];
-    return { title: "Learning from a carousel", body: `${jobBox(j)}${src.length ? `<ol class="slides">${src.map((s, i) => `<li><img src="${s}" alt="Slide ${i + 1}"></li>`).join("")}</ol>` : ""}<p class="soft">Its conversation is not saved on your Mac, so after a break it starts from the first slide again.</p><div class="acts">${throwAway(j)}<a class="b q" href="${toShelf(a?.shelf ?? "go")}">Back to Styles</a></div>` };
+    return { title: "Learning from a carousel", body: `${jobBox(j)}${src.length ? `<ol class="slides">${src.map((s, i) => `<li><img src="${s}" alt="Slide ${i + 1}"></li>`).join("")}</ol>` : ""}<p class="soft">If this is interrupted, it starts again from the first slide.</p><div class="acts">${throwAway(j)}${toLink(HALF.carousels, "Back to Styles", { look: "tint" })}</div>` };
   }
-  if (!isDraft(draft) || isOver(ctx.root, draft)) return { to: `${toAdd(shelf)}&draft=${newDraft()}` };
-  const begun = open(ctx.memory).find((j) => askedOf(j)?.draft === draft);
-  return begun ? { to: toJob(begun.id) } : addForm(ctx, draft, shelf);
+  if (!isDraft(draft) || isOver(ctx.root, draft)) return { to: `/styles/learn/carousel?${shelf ? `shelf=${shelf}&` : ""}draft=${newDraft()}` };
+  const begun = open(ctx.memory).find((j) => askedOf(j)?.draft === draft), post = linkedPost(ctx.root, draft);
+  return begun ? { to: toJob(begun.id) } : post?.as === "video" ? { to: `/styles/learn/video?draft=${draft}` } : addForm(ctx, draft, shelf ?? post?.shelf);
 };
 
 // ---- what the buttons do ----
 const draftIn = (b: Body): string => {
-  if (!isDraft(b.draft)) throw new Refused("This isn’t there any more. Add the post again");
+  if (!isDraft(b.draft)) throw new Refused("These slides are no longer here. Add the post again");
   return b.draft;
 };
 // Of a post that is not studied yet. Afterwards what was seen would speak of other slides than those that are there.
 const freeDraft = ({ memory }: Ctx, b: Body): string => {
   const draft = draftIn(b);
-  if (open(memory).some((j) => askedOf(j)?.draft === draft)) throw new Refused("Jauntcut is learning from this post already, so its slides stay as they are");
+  if (open(memory).some((j) => askedOf(j)?.draft === draft)) throw new Refused("Jauntcut is already learning from this post. You can’t change the slides now");
   return draft;
 };
 const timesIn = (b: Body): number | undefined => {
   const all = ["likes", "other1", "other2", "other3", "other4"].map((n) => typed(b, n));
   if (all.every((s) => !s)) return undefined;
-  if (all.some((s) => !s)) throw new Refused("Give the likes of this post and of four others there, or leave all five empty");
+  if (all.some((s) => !s)) throw new Refused("Enter all five numbers or leave all five empty");
   const [likes, ...others] = all.map((s) => {
     const n = numberIn(s);
-    if (n === undefined) throw new Refused(`“${s.slice(0, 40)}” is not a number of likes. Write 1234 or 12.4K`);
+    if (n === undefined) throw new Refused(`“${s.slice(0, 40)}” is not a number. Write 1234 or 12.4K`);
     return n;
   });
   return timesUsual(likes, others);
 };
 const theStudy = ({ memory }: Ctx, b: Body): JobRecord => {
   const j = memory.job(number(b, "job"));
-  if (j?.kind !== "study" || j.settled) throw new Refused("This isn’t there any more: it was saved or thrown away");
+  if (j?.kind !== "study" || j.settled) throw new Refused("This style was already saved or deleted");
   return j;
 };
-const line = (b: Body, name: string, what: string, most = 300) => {
+const line = (b: Body, name: string, label: string, most = 300) => {
   const s = typed(b, name);
-  if (!s) throw new Refused(`Say ${what}`);
-  if (s.length > most) throw new Refused(`Too long: say ${what} in ${most} letters at most`);
+  if (!s) throw new Refused(`Fill in “${label}”`);
+  if (s.length > most) throw new Refused(`Use ${most} characters or fewer for “${label}”`);
   return s;
 };
 const saidIn = (b: Body, name: string): Said => {
@@ -148,47 +151,50 @@ export const addActions: Record<string, Action> = {
     if (off) throw new Refused(off);
     if (slides < LEAST_SLIDES) throw new Refused(`Add at least ${LEAST_SLIDES} slides`);
     const link = typed(b, "link") ? linkOf(typed(b, "link")) : "", account = typed(b, "account") ? accountOf(typed(b, "account")) : "", { shelf } = b;
-    if (!isShelf(shelf)) throw new Refused("Choose the kind of topic it is about");
+    if (link) refuseVideo(link);
+    if (!isShelf(shelf)) throw new Refused("Choose a topic");
     const there = already(memory, link), begun = open(memory).find((j) => { const a = askedOf(j); return (!!link && a?.link === link) || a?.draft === draft; });
-    if (there && memory.styles().some((s) => s.from?.url === link)) return { go: `${toShelf(there.shelf)}#post-${there.id}`, say: `Jauntcut learned from this post already, on ${sayDay(there.day)}` };
-    if (begun) return { go: toJob(begun.id), say: "This post is there already, and waits for you" };
+    if (there && memory.styles().some((s) => s.from?.url === link)) return { go: `${toShelf(there.shelf)}#post-${there.id}`, say: `You already added this post on ${sayDay(there.day)}` };
+    if (begun) return { go: toJob(begun.id), say: "You already added this post. Check it here" };
     const times = timesIn(b), job = runner.think("study", { what: "Learning from a carousel", input: { draft, shelf, slides, whole: Array.isArray(b.whole) && b.whole.includes("yes"), link, account, ...(times === undefined ? {} : { times }) } satisfies AskedOf });
     return { go: toJob(job), job };
   },
   async keep(ctx, b) {
     const { memory, root, now } = ctx, j = theStudy(ctx, b), a = askedOf(j), seen = seenIn(j);
-    if (!a || !seen || j.state !== "done") throw new Refused("This isn’t finished");
+    if (!a || !seen || j.state !== "done") throw new Refused("This is not finished yet");
     const { slides, whole, shelf, link } = a, there = already(memory, link), style = styleIn(b, true), from = (by: string) => ({ ...(link ? { url: link } : {}), ...(by ? { by: `@${by}` } : {}), day: dayOf(now) });
-    const saved = () => { dropDraft(root, a.draft); return { go: toShelf(shelf), say: `“${style.name}” is saved. Press Use it for your next carousel` }; };
+    const collage = () => tryCollage(slidesOf(root, a.draft).map((file, i) => ({ file, at: i + 1 })), "carousel"); // before the slides go
+    const saved = (id: string, jpeg: Buffer | undefined) => { const thumb = keepThumb(root, id, jpeg); dropDraft(root, a.draft); return { go: toStyle(id, true), say: saidSaved(style.name, "carousel", thumb) }; };
     if (!link || there) {
-      memory.together(() => { memory.addStyle(style, from(there?.account ?? a.account)); memory.emptyJob(j.id); });
-      return saved();
+      const jpeg = await collage();
+      return saved(memory.together(() => { const id = memory.addStyle(style, from(there?.account ?? a.account)); memory.emptyJob(j.id); return id; }), jpeg);
     }
     const gives = typed(b, "gives").split("\n").map((l) => l.trim()).filter(Boolean);
-    if (gives.length !== slides) throw new Refused(`Say what each of the ${slides} slides gives, one line for each. There ${gives.length === 1 ? "is 1 line" : `are ${gives.length} lines`}`);
-    const notes: Notes = { promise: line(b, "promise", "what the first slide promises"), second: line(b, "second", "what the second slide gives"), rule: line(b, "rule", "what holds the slides together"), gives, ask: whole ? line(b, "ask", "what the last slide asks for, or that it asks for nothing") : "" };
+    if (gives.length !== slides) throw new Refused(`Write ${slides} lines, one per slide. You have ${gives.length}`);
+    const notes: Notes = { promise: line(b, "promise", LABEL.promise), second: line(b, "second", LABEL.second), rule: line(b, "rule", LABEL.rule), gives, ask: whole ? line(b, "ask", LABEL.ask) : "" };
     const answers = Object.fromEntries(memory.patterns(shelf).map((p): [string, Answer] => [p.id, p.whole && !whole ? { said: "unsure" } : answerIn(b, `say-${p.id}`, `at-${p.id}`, slides)]));
     const fresh = seen.fresh.flatMap((f, i) => (b[`keep-${i}`] !== "yes" ? [] : [{
-      says: line(b, `says-${i}`, "what is new in one sentence, or leave it out", 160), ...(f.whole ? { whole: true } : {}), said: f.said, slide: slideIn(b, `slide-${i}`, slides),
+      says: line(b, `says-${i}`, LABEL.fresh, 160), ...(f.whole ? { whole: true } : {}), said: f.said, slide: slideIn(b, `slide-${i}`, slides),
       before: Object.fromEntries(memory.studied(shelf).map((p) => [p.id, saidIn(b, `was-${i}-${p.id}`)])),
     }]));
-    const { times } = a, account = a.account || accountOf(typed(b, "account"));
-    memory.together(() => {
-      memory.addStyle(style, from(account));
+    const { times } = a, account = a.account || accountOf(typed(b, "account")), jpeg = await collage();
+    return saved(memory.together(() => {
+      const id = memory.addStyle(style, from(account));
       memory.keepStudy({ link, account, shelf, day: dayOf(now), slides, whole, ...(times === undefined ? {} : { times }), notes }, answers, fresh);
       memory.emptyJob(j.id);
-    });
-    return saved();
+      return id;
+    }), jpeg);
   },
   async throw(ctx, b) {
     if (b.job === undefined) {
-      dropDraft(ctx.root, freeDraft(ctx, b));
-      return { go: "/styles/learn" };
+      const draft = freeDraft(ctx, b), go = toAdd(linkedPost(ctx.root, draft)?.shelf);
+      dropDraft(ctx.root, draft);
+      return { go };
     }
     const j = theStudy(ctx, b), a = askedOf(j);
     if (isGoing(j)) await ctx.runner.stop(j.id);
     if (a) dropDraft(ctx.root, a.draft);
     ctx.memory.emptyJob(j.id);
-    return { go: toShelf(a?.shelf ?? "go"), say: "Thrown away. Nothing of it is left" };
+    return { go: HALF.carousels, say: "Not saved" };
   },
 };

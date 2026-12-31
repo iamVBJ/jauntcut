@@ -11,7 +11,7 @@ import { loadCarousel, loadPost, loadStory, saveCarousel, savePost, saveStory, t
 import { keepPicked, type Picked } from "./directions-plan";
 import { freeName, shortName } from "./short-name";
 import { keepStyle, type PostStyle } from "./style-keep";
-import { type Ctx, type KeptIdea, type Look, Refused } from "./types";
+import { BUSY, type Ctx, ELSEWHERE, type KeptIdea, type Look, Refused } from "./types";
 
 // series: the one of the memory the post goes into, which gives it its number.
 export type Format = { kind: "story" | "carousel"; look: Look; language: Language | "en"; style?: PostStyle; series?: number };
@@ -25,15 +25,15 @@ export const settled = async (memory: Memory, root: string, slug: string) => {
   return { kind, language: said.language ?? ("en" as const), words: words || design || !!memory.approval(slug, "words"), design };
 };
 export const refuseIfUsed = (memory: Memory, slug: string) => {
-  if (memory.jobs({ slug, states: ["waiting", "going", "paused"] })[0]) throw new Refused("A job is working on this post. Wait for it, or stop it first");
-  if (memory.usedBy(slug)) throw new Refused("A connected app is working on this post. Wait for it, or stop it there first");
+  if (memory.jobs({ slug, states: ["waiting", "going", "paused"] })[0]) throw new Refused(BUSY);
+  if (memory.usedBy(slug)) throw new Refused(ELSEWHERE);
 };
 
 // `was`: the series it was in before it was started over. In the same one it keeps its number.
 const build = async ({ root, memory, now }: Ctx, k: KeptIdea, slug: string, { kind, look, language, style, series }: Format, picked?: Picked, was?: Series) => {
-  if (kind === "carousel" && series !== undefined) throw new Refused("A series is made of videos, not of carousels");
-  if (style && isDeck(style.style) !== (kind === "carousel")) throw new Refused(`${style.style.name} is a style for ${isDeck(style.style) ? "carousels" : "videos"}`);
-  if (look !== (style?.style.pictures ?? (look === "both" ? undefined : look))) throw new Refused("Photos and drawings come together only in a style that asks for both");
+  if (kind === "carousel" && series !== undefined) throw new Refused("Only videos can be part of a series");
+  if (style && isDeck(style.style) !== (kind === "carousel")) throw new Refused(`The style ${style.style.name} works only for ${isDeck(style.style) ? "carousels" : "videos"}`);
+  if (look !== (style?.style.pictures ?? (look === "both" ? undefined : look))) throw new Refused("This style can’t mix photos and drawings");
   const dir = join(root, "topics", slug), { language: _, ...idea } = k.idea;
   mkdirSync(dirname(dir), { recursive: true });
   mkdirSync(dir); // fails if it is there, so what is cleared away below is always ours
@@ -42,8 +42,7 @@ const build = async ({ root, memory, now }: Ctx, k: KeptIdea, slug: string, { ki
     await startTopic(slug, kind, { idea: { ...idea, ...(language === "en" ? {} : { language }) } as KeptIdea["idea"], list: k.list }, root);
     if (kind === "story") {
       const { voice: __, language: ___, ...s } = await loadStory(root, slug);
-      // With no narrator chosen it names none, so that nothing can be recorded by the wrong one.
-      const story = { ...s, ...(language === "en" ? {} : { language }), voice: memory.choices().narrators[language] ?? { id: "", name: "" }, ...(style && !isDeck(style.style) ? { seconds: style.style.seconds } : {}) };
+      const story = { ...s, ...(language === "en" ? {} : { language }), voice: memory.choices().narrators[language], ...(style && !isDeck(style.style) ? { seconds: style.style.seconds } : {}) };
       saveStory(root, slug, story);
       if (series !== undefined) last = () => {
         const it = memory.series().find((x) => x.id === series);
@@ -70,7 +69,7 @@ const nameFor = (ctx: Ctx, { idea }: KeptIdea) => freeName(ctx.memory, ctx.root,
 
 // News carries its last day with it, whatever it becomes.
 const noNewsWithoutDay = ({ idea }: KeptIdea) => {
-  if (idea.kind === "news" && dayNumber(idea.now.date ?? "") === undefined) throw new Refused("This news idea has no day to post it by. Look into it again first");
+  if (idea.kind === "news" && dayNumber(idea.now.date ?? "") === undefined) throw new Refused("This news idea has no “post by” date. Research it again first");
 };
 export const startPost = async (ctx: Ctx, k: KeptIdea, f: Format, picked?: Picked): Promise<string> => {
   noNewsWithoutDay(k);
@@ -83,7 +82,7 @@ export const startPost = async (ctx: Ctx, k: KeptIdea, f: Format, picked?: Picke
 export const restartPost = async (ctx: Ctx, slug: string, k: KeptIdea, f: Format, picked?: Picked): Promise<string> => {
   const { root, memory, now } = ctx, dir = topicDir(root, slug), was = memory.post(slug);
   refuseIfUsed(memory, slug);
-  if ((await settled(memory, root, slug)).words) throw new Refused("This post has words already, so its idea, kind and language stay as they are");
+  if ((await settled(memory, root, slug)).words) throw new Refused("The text of this post is already written, so you can’t change its idea, format or language");
   noNewsWithoutDay(k);
   const before = wizardKind(root, slug) === "story" ? (await loadStory(root, slug)).series : undefined;
   const to = was?.idea === k.id ? slug : nameFor(ctx, k), kept = join(root, ".cache", "mcp", slug);

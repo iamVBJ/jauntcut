@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { MOST_SLIDES } from "../src/carousel/schema";
 import { checkPost, type Ready } from "./post-rules";
 import { gather, passed, videoFacts } from "./post-files";
 
@@ -60,9 +61,10 @@ test("video limits, YouTube's only if it goes there", () => {
   finds(reel({ video: undefined }), /could not be measured/);
 });
 
-test("a carousel needs 2 to 10 described pictures", () => {
-  finds(slides(1), /1 slide/);
-  finds(slides(11), /11 slides/);
+test("a carousel needs 2 to 20 described pictures, as many as a carousel may have", () => {
+  finds(slides(1), /1 slide, needs 2 to 20/);
+  for (const n of [2, 11, MOST_SLIDES]) assert.deepEqual(checkPost(slides(n)), [], `${n} slides`);
+  finds(slides(21), /21 slides, needs 2 to 20/);
   const undescribed = slides(3);
   delete undescribed.media[1].alt;
   finds(undescribed, /slide 2.*description/);

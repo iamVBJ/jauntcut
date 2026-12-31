@@ -10,7 +10,8 @@ import { appServer } from "./app";
 import { FIRST_NINE, type Said, type Studied } from "./study-rules";
 import type { Deck } from "./styles";
 import { dropDraft, DRAFTS, MOST_BYTES, newDraft, putSlide, slidesOf, sweepDrafts } from "./wizard/study-files";
-import { setUp } from "./wizard/testing";
+import { THUMBS } from "./wizard/style-thumb";
+import { jpegOf, setUp } from "./wizard/testing";
 
 const servers: Server[] = [];
 after(() => servers.forEach((s) => s.close()));
@@ -30,40 +31,47 @@ const world = async ({ before, ...o }: Parameters<typeof setUp>[0] & { before?: 
     });
     r.on("error", no).end(body);
   });
-  const get = (path: string) => send("GET", path), page = async (query = "") => (await get(query.startsWith("/add") ? `/styles/learn/carousel${query.slice(4)}` : `/styles?for=carousels${query.replace("?", "&")}`)).body;
+  const get = (path: string) => send("GET", path), page = async (query = "") => (await get(query.startsWith("/add") ? `/styles/learn/carousel${query.slice(4)}` : `/styles/learned${query}`)).body, shelf = async () => (await get("/styles?for=carousels")).body;
   const secret = /name="jauntcut" content="([^"]+)"/.exec(await page())![1];
   const press = async (name: string, given: object = {}, headers: Record<string, string> = {}) => {
     const { status, body } = await send("POST", `/do/study/${name}`, { origin: `http://${at}`, "content-type": "application/json", "x-jauntcut": secret, ...headers }, JSON.stringify(given));
     return { status, ...(JSON.parse(body) as { go?: string; say?: string; why?: string; job?: number }) };
   };
-  return { ...w, send, get, page, press };
+  return { ...w, send, get, page, shelf, press };
 };
 const refused = (r: { status: number; why?: string }, why: RegExp) => (assert.equal(r.status, 400, r.why ?? "it gave no reason"), assert.match(r.why ?? "", why));
 const post = (n: number, more: Partial<Studied> = {}): Omit<Studied, "id"> => ({ link: `https://instagram.com/p/a${n}`, account: `account${n}`, shelf: "go", day: "2026-12-30", slides: 3, whole: true, notes: { promise: `Promise ${n}`, second: "s", rule: "r", gives: ["a", "b", "c"], ask: "k" }, ...more });
 const yes = (slide = 1) => ({ said: "yes" as Said, slide });
 
 // ---- what was learned ----
-test("the carousels half of Styles has its four topics and the first nine as what most of them do", async () => {
+test("what carousels have in common has its four topics and the first nine as what most of them do, and one quiet link leads to it", async () => {
   const w = await world(), html = await w.page();
-  assert.match(html, /<a href="\/styles" aria-current="page">Styles<\/a><a href="\/results"/);
-  for (const t of ["A place to go", "History and places", "How things work, facts", "News"]) assert.ok(html.includes(t), t);
+  assert.match(html, /<a href="\/styles" aria-current="page"><svg [^>]*>[^]*?<\/svg><span>Styles<\/span><\/a><a href="\/settings"/);
+  for (const t of ["Places to visit", "History and places", "Facts and how things work", "News"]) assert.ok(html.includes(t), t);
   for (const p of FIRST_NINE) assert.ok(html.includes(p.says) && html.includes(`${p.first!.seen} of ${p.first!.of}`), p.says);
-  assert.equal(html.match(/data-do="study\/off"/g)?.length, 9);
-  assert.match(html, /only their totals were kept/i);
-  assert.match(html, /href="\/styles\/learn\/carousel\?shelf=go"/);
+  assert.equal(html.match(/<input type="checkbox" role="switch" class="sw" checked data-switch="study\/use" data-name="on"/g)?.length, 9);
+  assert.match(html, /<h1>What good carousels have in common<\/h1>[^]*<h2>What most of them do<\/h2>/);
+  const shelf = await w.shelf();
+  assert.equal(shelf.split('href="/styles/learned"').length - 1, 1);
+  for (const t of ["study/use", "study/forget", FIRST_NINE[0].says, "What most of them do"]) assert.ok(!shelf.includes(t), `the shelf shows styles alone, not ${t}`);
+  assert.ok(!(await w.get("/styles")).body.includes("/styles/learned"));
+  assert.deepEqual([(await w.get("/styles?for=carousels&shelf=news")).to, (await w.get("/styles?shelf=nobody")).to], ["/styles/learned?shelf=news", "/styles/learned?shelf=nobody"], "where a topic was before");
+  assert.match(html, /checked on 30 December 2026\. Only the totals were saved\./);
+  assert.match(html, /href="\/styles\/learn\/from-carousel\?shelf=go"/);
   assert.equal((await w.get("/styles/learn/nobody")).status, 404);
-  assert.equal((await w.get("/styles?for=carousels&shelf=nobody")).status, 200, "a shelf that isn't there is the first one");
+  assert.equal((await w.get("/styles/learned?shelf=nobody")).status, 200, "a shelf that isn't there is the first one");
+  assert.equal(html.match(/<h1/g)?.length, 1);
 });
 test("an empty shelf says so and has the button", async () => {
   const w = await world(), html = await w.page("?shelf=news");
-  assert.match(html, /Nothing here yet/);
-  assert.match(html, /href="\/styles\/learn\/carousel\?shelf=news"/);
-  assert.doesNotMatch(html, /study\/off/);
+  assert.match(html, /Nothing learned for this topic yet/);
+  assert.match(html, /href="\/styles\/learn\/from-carousel\?shelf=news"/);
+  assert.doesNotMatch(html, /study\/use/);
 });
 test("hunches and rules stand apart, and each says what it rests on", async () => {
   const w = await world(), a = w.memory.keepStudy(post(1, { times: 3.24 }), { first: yes(1), people: { said: "no" }, words: { said: "unsure" } }, [{ says: "A price on the second slide", said: "yes", slide: 2, before: {} }]);
   w.memory.keepStudy(post(2, { times: 1.2 }), { first: yes(2) }, []);
-  const html = await w.page(), of = (says: string) => new RegExp(`<li class="idea-row"(?:(?!<li class="idea-row")[^])*${says}(?:(?!<li class="idea-row")[^])*`).exec(html)![0];
+  const html = await w.page(), of = (says: string) => new RegExp(`<li>(?:(?!<li>)[^])*${says}(?:(?!<li>)[^])*`).exec(html)![0];
   const first = of(FIRST_NINE.find((p) => p.id === "first")!.says), own = of("A price on the second slide");
   assert.match(first, /9 of 11/);
   assert.match(first, /8 got far more likes than their accounts usually get/);
@@ -73,29 +81,30 @@ test("hunches and rules stand apart, and each says what it rests on", async () =
   assert.match(of(FIRST_NINE.find((p) => p.id === "words")!.says), /Can’t tell[^]*account1[^]*account2/);
   assert.match(own, /1 of 1/);
   assert.match(own, /Can’t tell[^]*account2/);
-  assert.ok(html.indexOf("Some of them do this") < html.indexOf("A price on the second slide") && html.indexOf("Some of them do this") > html.indexOf(FIRST_NINE[0].says));
+  assert.ok(html.indexOf("What some of them do") < html.indexOf("A price on the second slide") && html.indexOf("What some of them do") > html.indexOf(FIRST_NINE[0].says));
   assert.match(html, /3\.2 times the likes its account usually gets/);
   assert.match(html, /Promise 1/);
   assert.ok(html.includes(`href="https://instagram.com/p/a1"`) && a);
 });
 test("a pattern can be turned off and on, and a post taken away, which asks first", async () => {
   const w = await world(), id = w.memory.keepStudy(post(1), { first: yes() }, []);
-  assert.equal((await w.press("off", { id: "bright" })).status, 200);
+  assert.equal((await w.press("use", { id: "bright", on: false })).status, 200);
   assert.ok(w.memory.patterns("go").find((p) => p.id === "bright")!.off);
   const html = await w.page();
-  assert.equal(html.match(/data-do="study\/on"/g)?.length, 1);
-  assert.match(html, /Turned off/);
-  await w.press("on", { id: "bright" });
+  const off = html.split("<li>").filter((r) => /role="switch" class="sw" data-switch/.test(r));
+  assert.deepEqual([off.length, off[0].includes(FIRST_NINE.find((p) => p.id === "bright")!.says)], [1, true], "its switch is off, and only its own");
+  for (const on of [undefined, "false", 0, null]) refused(await w.press("use", { id: "bright", on }), /^Something is missing\. Reload the page and try again$/);
+  await w.press("use", { id: "bright", on: true });
   assert.ok(!w.memory.patterns("go").some((p) => p.off));
-  assert.match(html, /data-do="study\/forget"[^>]*data-ask="/);
+  assert.match(html, /data-do="study\/forget"[^>]*data-ask="Remove the post by @account1\? [^"]*" data-bad/);
   await w.press("forget", { id });
   assert.deepEqual(w.memory.studied(), []);
   refused(await w.press("forget", { id }), /isn’t there/);
-  refused(await w.press("off", { id: "nobody" }), /isn’t there/);
+  refused(await w.press("use", { id: "nobody", on: false }), /isn’t there/);
 });
 test("nobody without the page's secret can press anything", async () => {
   const w = await world(), id = w.memory.keepStudy(post(1), {}, []);
-  for (const [name, b] of [["off", { id: "first" }], ["forget", { id }], ["start", {}], ["slide", {}], ["keep", {}], ["throw", {}]] as [string, object][]) {
+  for (const [name, b] of [["use", { id: "first", on: false }], ["forget", { id }], ["start", {}], ["slide", {}], ["keep", {}], ["throw", {}]] as [string, object][]) {
     assert.equal((await w.press(name, b, { "x-jauntcut": "wrong" })).status, 403, name);
     assert.equal((await w.press(name, b, { origin: "https://evil.example" })).status, 403, name);
   }
@@ -118,11 +127,11 @@ const DRAFT = "abcd0123abcd0123";
 test("only a real picture is taken, by what is in it, and only into a draft's own folder", () => {
   const { root } = setUp(), take = (n: number, b: Buffer, draft = DRAFT) => putSlide(root, draft, n, b);
   take(1, jpeg("one"));
-  for (const bad of [Buffer.from("<svg onload=alert(1)>".repeat(20)), Buffer.from("\x89PNG".padEnd(300), "latin1"), Buffer.alloc(0), jpeg("cut").subarray(0, 250)]) assert.throws(() => take(2, bad), /isn’t a picture/);
+  for (const bad of [Buffer.from("<svg onload=alert(1)>".repeat(20)), Buffer.from("\x89PNG".padEnd(300), "latin1"), Buffer.alloc(0), jpeg("cut").subarray(0, 250)]) assert.throws(() => take(2, bad), /not a usable picture/);
   assert.throws(() => take(2, jpeg("x", MOST_BYTES + 1)), /too large/);
   take(2, jpeg("two", MOST_BYTES));
   for (const n of [21, 0, 1.5, -1]) assert.throws(() => take(n, jpeg("x")), /20 slides at most/);
-  for (const bad of ["../x", "", "ABCD0123ABCD0123", "abcd0123abcd012", `${DRAFT}/..`]) assert.throws(() => take(1, jpeg("x"), bad), /isn’t there/, bad);
+  for (const bad of ["../x", "", "ABCD0123ABCD0123", "abcd0123abcd012", `${DRAFT}/..`]) assert.throws(() => take(1, jpeg("x"), bad), /no longer here\. Add the post again/, bad);
   assert.deepEqual([marks(root, DRAFT), readdirSync(join(root, ".cache"))], [["one", "two"], ["study"]]);
   assert.notEqual(newDraft(), newDraft());
   assert.match(newDraft(), /^[a-z0-9]{16}$/);
@@ -187,10 +196,10 @@ test("pictures come in one by one, can be moved and taken out, and are shown fro
   assert.deepEqual(marks(w.root, DRAFT), ["c", "a", "b", "d"]);
   await w.press("out", { draft: DRAFT, n: 2 });
   assert.deepEqual(marks(w.root, DRAFT), ["c", "b", "d"]);
-  refused(await w.press("move", { draft: DRAFT, n: 3, to: 4 }), /isn’t there/);
-  refused(await w.press("out", { draft: DRAFT, n: 9 }), /isn’t there/);
-  refused(await w.press("slide", { draft: "../x", jpeg: jpeg("a").toString("base64") }), /isn’t there/);
-  refused(await w.press("slide", { draft: DRAFT, jpeg: "not a picture" }), /isn’t a picture/);
+  refused(await w.press("move", { draft: DRAFT, n: 3, to: 4 }), /This slide was already removed\. Reload the page/);
+  refused(await w.press("out", { draft: DRAFT, n: 9 }), /This slide was already removed/);
+  refused(await w.press("slide", { draft: "../x", jpeg: jpeg("a").toString("base64") }), /no longer here/);
+  refused(await w.press("slide", { draft: DRAFT, jpeg: "not a picture" }), /not a usable picture/);
   const one = await w.get(`/styles/slide/${DRAFT}/1`);
   assert.deepEqual([one.status, one.type, one.data.includes("c")], [200, "image/jpeg", true]);
   for (const bad of [`${DRAFT}/4`, `${DRAFT}/0`, `${DRAFT}/1.jpg`, "ffff0000ffff0000/1", "..%2f..%2f/1", `${DRAFT}/1/2`]) assert.equal((await w.get(`/styles/slide/${bad}`)).status, 404, bad);
@@ -204,9 +213,9 @@ const filled = (more: object = {}) => ({ draft: DRAFT, link: LINK, account: "@Lo
 const STYLE = { name: "One place a slide", says: "A list with one place on each slide", holds: "The same line of words under each photo", told: ["A promise", "One place a slide", "What to do now"], shown: "Wide photos, one to a slide", good: ["Places to go"], never: ["News"], avoid: ["A map on the cover"], pictures: "photos", place: "fixed", how: "Large and white, low on the photo", tone: "serious" };
 const SEEN = { style: STYLE, account: null as string | null, notes: { promise: "Four places", second: "The first of them", rule: "One a slide", gives: ["a promise", "a place", "a place"], ask: "To save it" }, answers: FIRST_NINE.map((p) => ({ pattern: p.id, said: p.id === "first" ? "yes" : "unsure", slide: p.id === "first" ? 1 : null })), fresh: [{ says: "The third slide is a surprise", whole: false, said: "yes", slide: 3, before: [] as { post: number; said: Said }[] }] };
 type World = Awaited<ReturnType<typeof world>>;
-const slides = async (w: World, n = 3) => { for (let i = 1; i <= n; i++) await w.press("slide", { draft: DRAFT, jpeg: jpeg(`s${i}`).toString("base64") }); };
-const studied = async (w: World, more: object = {}, seen: object = {}) => {
-  await slides(w);
+const slides = async (w: World, n = 3, of: (i: number) => Buffer = (i) => jpeg(`s${i}`)) => { for (let i = 1; i <= n; i++) await w.press("slide", { draft: DRAFT, jpeg: of(i).toString("base64") }); };
+const studied = async (w: World, more: object = {}, seen: object = {}, of?: (i: number) => Buffer) => {
+  await slides(w, 3, of);
   const { job, why } = await w.press("start", filled(more));
   assert.ok(job, why ?? "it gave no reason");
   w.memory.sayInJob(job!, "Looks at slides 1 to 3");
@@ -229,9 +238,11 @@ test("the page to add one has a draft of its own, and says where the slides go b
   assert.ok(!existsSync(join(w.root, DRAFTS)), "looking makes nothing");
   const html = await w.page(`/add?shelf=news&draft=${DRAFT}`);
   assert.match(html, /name="shelf" value="news" checked/);
-  assert.match(html, /crop away/i);
-  assert.match(html, /under your own plan/);
-  assert.match(html, /data-do="study\/start"[^>]* disabled>[^<]*<\/button><small>[^<]*at least 3 slides/);
+  assert.match(html, /Cut off comments and names/);
+  assert.match(html, /name="whole" value="yes" checked><span><b>These are all the slides<\/b><small>Take the tick away if some are missing</);
+  assert.match(html, /through your own account/);
+  assert.match(html, /When you save, up to four of them stay as the thumbnail of the style\. All others are deleted when you save the style or not, and at the latest after one day\./);
+  assert.match(html, /data-do="study\/start"[^>]* disabled aria-describedby="([^"]+)">Create the style<\/button><small id="\1">[^<]*at least 3 slides/);
   await slides(w);
   const ready = await w.page(`/add?draft=${DRAFT}`);
   assert.equal(ready.match(new RegExp(`<img src="/styles/slide/${DRAFT}/`, "g"))?.length, 3);
@@ -240,20 +251,32 @@ test("the page to add one has a draft of its own, and says where the slides go b
   const [slidesPart, rest] = ready.split('data-group="add"');
   assert.deepEqual([/study\/(move|out)|data-drop/.test(rest), slidesPart.match(/data-do="study\/out"/g)?.length, /name="link"/.test(rest)], [false, 3, true]);
 });
+test("no topic is chosen beforehand unless the address says it, and the way back is one page", async () => {
+  const w = await world(), to = (await w.get("/styles/learn/carousel")).to!;
+  assert.match(to, /^\/styles\/learn\/carousel\?draft=[a-z0-9]{16}$/);
+  const plain = await w.page(`/add?draft=${DRAFT}`), said = await w.page(`/add?shelf=how&draft=${DRAFT}`);
+  assert.equal(plain.match(/name="shelf"/g)?.length, 4);
+  assert.doesNotMatch(plain, /name="shelf"[^>]* checked/);
+  assert.match(plain, /<p class="crumb"><a href="\/styles\/learn\/from-carousel"><svg/);
+  assert.match(said, /name="shelf" value="how" checked/);
+  assert.match(said, /<p class="crumb"><a href="\/styles\/learn\/from-carousel\?shelf=how"><svg/);
+  assert.match(plain, /<label>(?:(?!<\/label>)[^])*<span class="b q">Add screenshots<\/span>(?:(?!<\/label>)[^])*<input type="file"[^>]*><\/label>/);
+});
 test("two slides, three of four likes, and what is no link, account or shelf are refused, and nothing is started", async () => {
   const w = await world();
   await slides(w, 2);
   refused(await w.press("start", filled()), /at least 3 slides/);
   await slides(w, 1);
-  refused(await w.press("start", filled({ likes: "900", other1: "1", other2: "2", other3: "3" })), /four others/);
-  refused(await w.press("start", filled({ other1: "1" })), /four others/);
-  refused(await w.press("start", filled({ likes: "lots", other1: "1", other2: "2", other3: "3", other4: "4" })), /number/);
-  refused(await w.press("start", filled({ likes: "9", other1: "0", other2: "0", other3: "0", other4: "0" })), /no usual/);
-  refused(await w.press("start", filled({ link: "somewhere" })), /Give the link to the post itself/);
-  refused(await w.press("start", filled({ link: "https://www.instagram.com/share/p/BAxyz12345" })), /made for sharing/);
-  refused(await w.press("start", filled({ account: "not an account!" })), /account/);
-  refused(await w.press("start", filled({ shelf: "toString" })), /kind of topic/);
-  refused(await w.press("start", filled({ draft: "../x" })), /isn’t there/);
+  refused(await w.press("start", filled({ likes: "900", other1: "1", other2: "2", other3: "3" })), /Enter all five numbers or leave all five empty/);
+  refused(await w.press("start", filled({ other1: "1" })), /Enter all five numbers or leave all five empty/);
+  refused(await w.press("start", filled({ likes: "lots", other1: "1", other2: "2", other3: "3", other4: "4" })), /“lots” is not a number\. Write 1234 or 12\.4K/);
+  refused(await w.press("start", filled({ likes: "9", other1: "0", other2: "0", other3: "0", other4: "0" })), /have no likes, so there is nothing to compare with/);
+  refused(await w.press("start", filled({ link: "somewhere" })), /Paste the link to one post/);
+  for (const link of ["https://www.instagram.com/reel/Xyz9abc/", "https://youtu.be/71Iau3a2L6w"]) refused(await w.press("start", filled({ link })), /^This link leads to a video, not to a carousel$/);
+  refused(await w.press("start", filled({ link: "https://www.instagram.com/share/p/BAxyz12345" })), /This is a share link/);
+  refused(await w.press("start", filled({ account: "not an account!" })), /Enter the account name, like @name/);
+  for (const shelf of ["toString", undefined, ""]) refused(await w.press("start", filled({ shelf })), /^Choose a topic$/);
+  refused(await w.press("start", filled({ draft: "../x" })), /no longer here/);
   assert.deepEqual(w.asked, []);
   const v = await world({ assistant: "signedout" });
   await slides(v);
@@ -268,7 +291,7 @@ test("a study is given only what it needs, with the likes worked out", async () 
   assert.doesNotMatch(String(w.asked[0].about.what), /lost|xyz/i);
   assert.match(await w.page(`/add?job=${job}`), new RegExp(`data-job="${job}"`));
   assert.equal((await w.get(`/styles/learn/carousel?draft=${DRAFT}`)).to, `/styles/learn/carousel?job=${job}`, "going back leads to it");
-  assert.match(await w.page(), /is learning from a carousel/);
+  for (const html of [await w.page(), await w.shelf()]) assert.match(html, /is learning from a carousel/);
   assert.match((await w.get("/")).body, new RegExp(`href="/styles/learn/carousel\\?job=${job}"`), "and every page leads to it");
 });
 test("once it is studied its slides stay as they are, and a late one doesn't bring a thrown away post back", async () => {
@@ -277,17 +300,17 @@ test("once it is studied its slides stay as they are, and a late one doesn't bri
   const { job } = await w.press("start", filled());
   for (const state of ["going", "stopped", "done"] as const) {
     w.memory.changeJob(job!, { state });
-    for (const [name, b] of [["slide", late], ["move", { draft: DRAFT, n: 1, to: 2 }], ["out", { draft: DRAFT, n: 1 }], ["throw", { draft: DRAFT }]] as [string, object][]) refused(await w.press(name, b), /is learning from this post already/);
+    for (const [name, b] of [["slide", late], ["move", { draft: DRAFT, n: 1, to: 2 }], ["out", { draft: DRAFT, n: 1 }], ["throw", { draft: DRAFT }]] as [string, object][]) refused(await w.press(name, b), /already learning from this post/);
   }
   assert.deepEqual(marks(w.root, DRAFT), ["s1", "s2", "s3"]);
   await w.press("throw", { job });
-  refused(await w.press("slide", late), /isn’t there/);
+  refused(await w.press("slide", late), /no longer here/);
   assert.ok(!existsSync(join(w.root, DRAFTS, DRAFT)));
   assert.match((await w.get(`/styles/learn/carousel?draft=${DRAFT}`)).to!, new RegExp(`draft=(?!${DRAFT})`), "going back leads to a new one");
   const v = await world();
   await slides(v);
   await v.press("throw", { draft: DRAFT });
-  refused(await v.press("slide", late), /isn’t there/);
+  refused(await v.press("slide", late), /no longer here/);
   assert.ok(!existsSync(join(v.root, DRAFTS, DRAFT)));
 });
 test("the same link with other slides, or the same slides with another link, leads to the study that has begun", async () => {
@@ -303,7 +326,7 @@ test("a link that is there already leads to it before anything is studied", asyn
   w.memory.addStyle({ for: "carousel", ...REST, words: { place: PLACE, how: HOW }, slides: [5, 7] } as Deck, { url: "https://instagram.com/p/Xyz9", day: "2026-12-30" });
   await slides(w);
   const r = await w.press("start", filled());
-  assert.deepEqual([r.go, w.asked], [`/styles?for=carousels&shelf=how#post-${id}`, []]);
+  assert.deepEqual([r.go, w.asked], [`/styles/learned?shelf=how#post-${id}`, []]);
   assert.match(r.say!, /30 December 2026/);
   assert.match(await w.page("?shelf=how"), new RegExp(`id="post-${id}"`));
 });
@@ -318,15 +341,15 @@ test("a style that was deleted can be learned again, and its post is not counted
   assert.ok(job, why ?? "it gave no reason");
   w.memory.changeJob(job!, { state: "done", result: { ...SEEN, fresh: [] } });
   const html = await w.page(`/add?job=${job}`);
-  assert.match(html, /counted already/);
-  assert.doesNotMatch(html, /Saving also counts it|name="promise"|name="account"/);
+  assert.match(html, /already counted, so only the style is saved/);
+  assert.doesNotMatch(html, /Saving also adds|name="promise"|name="account"/);
   assert.equal((await w.press("keep", { ...form(job!), promise: "", gives: "", name: "Again" })).status, 200);
   assert.deepEqual([w.memory.studied(), w.memory.patterns("go")], before);
   assert.deepEqual(w.memory.styles().filter((s) => s.own).map((s) => [s.style.name, s.from]), [["Again", { url: "https://instagram.com/p/Xyz9", by: "@lost.places", day: "2026-12-30" }]]);
 });
 test("without a link only the style is saved, and nothing is counted", async () => {
   const w = await world(), add = await w.page(`/add?draft=${DRAFT}`);
-  assert.match(add, /Without a link the style is saved, but the post isn’t counted/);
+  assert.match(add, /Without a link you still get the style, but the post is not counted in what Jauntcut has learned from carousels/);
   for (const link of ["", undefined]) {
     await slides(w);
     const draft = link === "" ? DRAFT : "ffff0000ffff0000";
@@ -336,8 +359,8 @@ test("without a link only the style is saved, and nothing is counted", async () 
     assert.equal(w.asked.length, link === "" ? 1 : 2, "two without a link are not the same post");
     w.memory.changeJob(job!, { state: "done", result: SEEN });
     const html = await w.page(`/add?job=${job}`);
-    assert.match(html, /isn’t counted/);
-    assert.doesNotMatch(html, /Saving also counts it|name="promise"|name="account"/);
+    assert.match(html, /Without a link the post is not counted/);
+    assert.doesNotMatch(html, /Saving also adds|name="promise"|name="account"/);
     if (link === undefined) assert.equal((await w.press("keep", form(job!, { account: "", name: "Two" }))).status, 200);
   }
   assert.deepEqual([w.memory.studied(), w.memory.patterns("go").length], [[], 9]);
@@ -349,13 +372,13 @@ test("what it saw stands beside the slides and can be changed, and what you chan
   assert.equal(html.match(new RegExp(`/styles/slide/${DRAFT}/`, "g"))?.length, 6);
   for (const t of ["Four places", "To save it", "The third slide is a surprise", 'name="say-first" value="yes" checked', 'name="say-people" value="unsure" checked', `name="was-0-${earlier}" value="unsure" checked`]) assert.ok(html.includes(t), t);
   const r = await w.press("keep", form(job, { promise: "A game", "say-first": "no", "say-people": "yes", "at-people": "2", "says-0": "The third slide turns it round", [`was-0-${earlier}`]: "yes" }));
-  assert.deepEqual([r.status, r.go], [200, "/styles?for=carousels&shelf=go"]);
+  assert.deepEqual([r.status, r.go], [200, `/styles?for=carousels&style=${w.memory.styles().at(-1)!.id}`]);
   const [mine] = w.memory.studied(), said = w.memory.answersOf(mine.id), own = w.memory.patterns("go").find((p) => p.says === "The third slide turns it round")!;
   assert.deepEqual([mine.link, mine.account, mine.slides, mine.whole, mine.times, mine.notes.promise], ["https://instagram.com/p/Xyz9", "lost.places", 3, true, undefined, "A game"]);
   assert.deepEqual([said.first, said.people, own.seen, own.of], [{ said: "no" }, { said: "yes", slide: 2 }, 2, 2]);
   const style = w.memory.styles().at(-1)!;
   assert.deepEqual([style.style, style.from], [{ for: "carousel", ...REST, words: { place: PLACE, how: HOW }, slides: [5, 7] }, { url: "https://instagram.com/p/Xyz9", by: "@lost.places", day: "2026-12-30" }]);
-  assert.match(await w.page(), /<h2>One place a slide<\/h2>/, "and it stands with the carousel styles");
+  assert.match(await w.shelf(), /<h2 class="s">One place a slide<\/h2>/, "and it stands with the carousel styles");
   nothingLeft(w, job);
   assert.equal((await w.press("keep", form(job))).status, 400);
   assert.equal(w.memory.studied().length, 2, "pressed twice keeps one");
@@ -363,10 +386,21 @@ test("what it saw stands beside the slides and can be changed, and what you chan
 });
 test("what can't be kept says why and leaves all as it was", async () => {
   const w = await world(), job = await studied(w);
-  for (const [more, why] of [[{ promise: " " }, /first slide/], [{ gives: "one\ntwo" }, /3 slides.*2 lines/], [{ "at-first": "4" }, /slide.*1 to 3/], [{ "at-first": "x" }, /slide.*1 to 3/], [{ "say-first": "maybe" }, /answer/], [{ "says-0": "" }, /what is new in one sentence/], [{ "says-0": FIRST_NINE[0].says }, /already/], [{ promise: "x".repeat(301) }, /^Too long/], [{ name: "" }, /name is empty/i], [{ least: "2" }, /5 to 20 are possible/], [{ pictures: "both" }, /pictures/i]] as [object, RegExp][]) refused(await w.press("keep", form(job, more)), why);
+  for (const [more, why] of [[{ promise: " " }, /^Fill in “What the first slide promises, or leaves unfinished”$/], [{ gives: "one\ntwo" }, /^Write 3 lines, one per slide\. You have 2$/], [{ "at-first": "4" }, /slide.*1 to 3/], [{ "at-first": "x" }, /slide.*1 to 3/], [{ "say-first": "maybe" }, /answer/], [{ "says-0": "" }, /^Fill in “In words that fit any carousel”/], [{ "says-0": FIRST_NINE[0].says }, /already/], [{ promise: "x".repeat(301) }, /^Use 300 characters or fewer for “What the first/], [{ name: "" }, /name is empty/i], [{ least: "2" }, /Use 5 to 20/], [{ pictures: "both" }, /pictures/i]] as [object, RegExp][]) refused(await w.press("keep", form(job, more)), why);
   assert.deepEqual([w.memory.studied(), w.memory.patterns("go").length, w.memory.job(job)!.settled, slidesOf(w.root, DRAFT).length, w.memory.styles().filter((s) => s.own)], [[], 9, false, 3, []], "neither half is kept without the other");
   await w.press("keep", form(job, { "keep-0": "no" }));
   assert.equal(w.memory.patterns("go").length, 9, "a new pattern can be left out");
+});
+test("no two of its fields have one name, so that what is refused can be found", async () => {
+  const w = await world(), job = await studied(w), html = await w.page(`/add?job=${job}`), named = (name: string) => new RegExp(`<span>([^<]*)</span><(?:input|textarea) name="${name}"`).exec(html)?.[1];
+  const names = [...html.matchAll(/<span>([^<]*)<\/span><(?:input|textarea) name="([\w-]+)"/g)].filter(([, , name]) => !/^(at|slide)-/.test(name)).map(([, label]) => label); // the slide of an answer stands beside what it is of
+  assert.ok(names.length > 12, String(names.length));
+  assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), []);
+  assert.notEqual(named("holds"), named("rule"));
+  for (const name of ["promise", "second", "rule", "ask"]) {
+    const { status, why } = await w.press("keep", form(job, { [name]: "" }));
+    assert.deepEqual([status, why], [400, `Fill in “${named(name)}”`]);
+  }
 });
 test("without an account typed, the one Instagram shows is proposed, and one is needed to save", async () => {
   const w = await world(), job = await studied(w, { account: "" }, { account: "lost.places" });
@@ -379,7 +413,7 @@ test("only a study that is done can be kept, and a new pattern keeps that it spe
   const w = await world(), job = await studied(w, {}, { fresh: [{ ...SEEN.fresh[0], whole: true }] });
   for (const state of ["stopped", "paused", "failed", "going"] as const) {
     w.memory.changeJob(job, { state });
-    refused(await w.press("keep", form(job)), /isn’t finished/);
+    refused(await w.press("keep", form(job)), /not finished yet/);
   }
   assert.deepEqual(w.memory.studied(), []);
   w.memory.changeJob(job, { state: "done" });
@@ -398,7 +432,7 @@ test("a line break in what a slide gives doesn't make two lines of it, and 1.96 
   const w = await world(), job = await studied(w, {}, { notes: { ...SEEN.notes, gives: ["a\npromise", "a place", "a place"] } });
   assert.match(await w.page(`/add?job=${job}`), /a promise\na place\na place<\/textarea>/);
   w.memory.keepStudy(post(1, { times: 1.96 }), {}, []);
-  assert.match(await w.page(), /1\.9 times the likes its account usually gets, so it counts as one you like/);
+  assert.match(await w.page(), /1\.9 times the likes its account usually gets, so it is listed as one you like/);
 });
 test("without all slides the last one and the length can't be told, whatever is sent", async () => {
   const w = await world(), job = await studied(w, { whole: [] }), html = await w.page(`/add?job=${job}`);
@@ -414,28 +448,56 @@ test("thrown away, nothing of it is left, whether it is done, stopped, paused or
     const html = await w.page(`/add?job=${job}`);
     assert.match(html, /data-do="study\/throw"[^>]*data-ask=/, state);
     if (state !== "done") assert.match(html, new RegExp(`data-job="${job}"`), "so that it can go on");
-    assert.equal((await w.press("throw", { job })).go, "/styles?for=carousels&shelf=go");
+    assert.equal((await w.press("throw", { job })).go, "/styles?for=carousels");
     nothingLeft(w, job);
     assert.deepEqual(w.memory.studied(), []);
   }
   const w = await world();
   await slides(w);
-  await w.press("throw", { draft: DRAFT });
-  assert.ok(!existsSync(join(w.root, DRAFTS, DRAFT)));
+  assert.equal((await w.press("throw", { draft: DRAFT })).go, "/styles/learn/from-carousel");
+  assert.ok(!existsSync(join(w.root, DRAFTS, DRAFT)) && !existsSync(join(w.root, THUMBS)));
 });
 test("a finished study waits on the Study page also once its pictures were swept, and another job is none", async () => {
   const w = await world(), job = await studied(w);
   dropDraft(w.root, DRAFT);
-  assert.match(await w.page(), /ready for you to read/);
+  assert.match(await w.page(), /A new style is ready\. Check it, then save it or not\. <a class="next" href="[^"]+">Check the style<\/a>/);
   const html = await w.page(`/add?job=${job}`);
-  assert.match(html, /slides are gone/);
+  assert.match(html, /screenshots were deleted after one day/);
   assert.equal((await w.press("keep", form(job))).status, 200);
   const other = w.memory.addJob({ kind: "ideas", what: "x" }, w.ctx.now);
   assert.equal((await w.get(`/styles/learn/carousel?job=${other}`)).status, 404);
-  refused(await w.press("throw", { job: other }), /isn’t there/);
+  refused(await w.press("throw", { job: other }), /already saved or deleted/);
   assert.equal(w.memory.job(other)!.state, "waiting");
 });
 test("what the assistant or a stranger wrote is text on the page to read it", async () => {
   const bad = "</textarea><script>alert(1)</script>", w = await world(), job = await studied(w, {}, { notes: { promise: bad, second: bad, rule: bad, gives: [bad, bad, bad], ask: bad }, fresh: [{ ...SEEN.fresh[0], says: bad }] });
   assert.doesNotMatch(await w.page(`/add?job=${job}`), /<script>alert/);
+});
+
+// ---- the thumbnail ----
+const colour = (i: number) => jpegOf(["red", "green", "blue"][i - 1]);
+test("a saved carousel style keeps one small collage of its slides, with a link and without one", async () => {
+  for (const link of [LINK, ""]) {
+    const w = await world(), job = await studied(w, { link }, {}, colour), r = await w.press("keep", form(job));
+    assert.equal(r.say, "“One place a slide” is saved. Press “Use for my next carousel” to use it");
+    const { id } = w.memory.styles().find((s) => s.own)!, shown = await w.get(`/styles/thumb/${id}`);
+    assert.deepEqual([readdirSync(join(w.root, THUMBS)), existsSync(join(w.root, DRAFTS, DRAFT)), shown.status, shown.type], [[`${id}.jpg`], false, 200, "image/jpeg"]);
+    const page = await w.shelf();
+    assert.ok(page.includes(`<img src="/styles/thumb/${id}"`));
+    assert.match(page, /Pictures from the post this style was learned from\./);
+    assert.doesNotMatch(page, /never copies text or pictures/, "a small copy stands on this very page");
+  }
+});
+test("a carousel whose pictures don’t open is saved without a thumbnail, and says so", async (t) => {
+  t.mock.method(console, "error", () => undefined);
+  const w = await world(), job = await studied(w), r = await w.press("keep", form(job));
+  assert.deepEqual([r.status, r.say], [200, "“One place a slide” is saved. Its picture is a cover made from its name. Press “Use for my next carousel” to use it"]);
+  assert.equal(w.memory.studied().length, 1);
+  assert.match(await w.shelf(), /<span class="face cover deck [^"]*"[^]*One place a slide/);
+});
+test("pressed twice, a carousel is saved and counted once", async () => {
+  for (const link of [LINK, ""]) {
+    const w = await world(), job = await studied(w, { link }, {}, colour), both = await Promise.all([w.press("keep", form(job)), w.press("keep", form(job, { name: "Another name" }))]);
+    assert.deepEqual([both.map((r) => r.status).sort(), w.memory.styles().filter((s) => s.own).length, w.memory.studied().length, readdirSync(join(w.root, THUMBS)).length], [[200, 400], 1, link ? 1 : 0, 1], link);
+  }
 });

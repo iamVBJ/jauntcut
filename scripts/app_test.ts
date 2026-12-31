@@ -10,11 +10,15 @@ import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
 import { Script } from "node:vm";
 import { CLIENT } from "./app-client";
-import { cards, detail, ideaList, picturesOf } from "./app-data";
+import { type Card, cards, detail, ideaList, picturesOf, videoOf } from "./app-data";
 import { type AppOptions, appServer } from "./app";
-import { plainly } from "./app-pages";
+import { detailPage, plainly, postsPage } from "./app-pages";
+import { ASSISTANT, DETAILS } from "./assistant";
 import { Memory } from "./memory";
 import { pack } from "./pack";
+import { passed } from "./post-files";
+import { ideaStep } from "./wizard/idea";
+import { finder } from "./wizard/finish";
 import { approve, stateOf } from "./wizard/state";
 import { setUp } from "./wizard/testing";
 import { type Body, type Ctx, Refused, type StepModule, type StepName, STEPS } from "./wizard/types";
@@ -45,6 +49,12 @@ const folder = () => {
 };
 const story = (slug: string, more: object = {}) =>
   `export const story = ${JSON.stringify({ slug, title: "The <b>tide</b> that waits", voice: { id: "v", name: "V" }, lines: [{ caption: "This tide comes in once a day." }, { caption: "It has done so for 300 years." }], sources: [], ...more })};`;
+
+// One that every check of a text lets pass.
+const sound = (slug: string) => {
+  const parts = ["Nobody", "Trees", "Old books", "A priest", "Then"].map((w) => ({ caption: `${w} ${"the sea kept rising over the quiet land ".repeat(5)}` })), answers = ["The sea rose", "Nobody", "Trees", "Old books", "A priest"];
+  return story(slug, { title: "The wave", lines: [{ caption: "The sea rose at midnight." }, ...parts], questions: answers.map((answer, i) => ({ ask: `Question ${"abcde"[i]}?`, answer })) });
+};
 
 // Asks as a browser would, with any address in the Host line.
 const ask = (server: Server, path: string, { method = "GET", host, headers = {}, body }: { method?: string; host?: string; headers?: Record<string, string>; body?: string } = {}) =>
@@ -94,12 +104,23 @@ test("what to fix names the line, and stills that failed count only until someth
   const d = await detail("tide", root, NOW);
   assert.deepEqual(d.card.pictures.map((p) => p.file.split("/").at(-1)), ["1.png", "2.png"]);
   assert.deepEqual(d.fixes.filter((f) => f.about === "Pictures"), [{ about: "Pictures", at: 2, text: '"300 years" can\'t be read' }, { about: "Pictures", at: undefined, text: 'a source shows "9", which no line draws' }]);
-  assert.ok(d.fixes.some((f) => f.about === "Words" && f.at === 2 && /number without a source/.test(f.text)));
+  assert.ok(d.fixes.some((f) => f.about === "Text" && f.at === 2 && /number without a source/.test(f.text)));
   assert.deepEqual(d.steps.find((s) => s.name === "Pictures"), { name: "Pictures", state: "fix", says: "2 things to fix" });
   put({ "topics/tide/scenes.tsx": "export { }" });
   const later = await detail("tide", root, NOW);
   assert.ok(!later.fixes.some((f) => f.about === "Pictures"));
-  assert.match(later.steps.find((s) => s.name === "Pictures")!.says, /not passed since/i);
+  assert.match(later.steps.find((s) => s.name === "Pictures")!.says, /^Changed since the automatic check$/);
+  rmSync(join(root, "out/stories/tide/failed.txt")); // as if only some of them were ever drawn
+  assert.equal((await detail("tide", root, NOW)).steps.find((s) => s.name === "Pictures")!.says, "Automatic check not done yet");
+});
+
+test("a video that was not checked to the end is not said to have a problem, only that it has not passed", async () => {
+  const { root, put } = folder(), said = async () => { const d = await detail("tide", root, NOW); return [d.steps.find((s) => s.name === "Video")!.says, plainly(d.card.stage)]; };
+  put({ "topics/tide/story.ts": story("tide"), "topics/tide/scenes.tsx": "export {}" });
+  put({ [videoOf("tide")]: "film" });
+  assert.deepEqual(await said(), ["Made, but it has not passed the automatic check", "The finished video has not passed the automatic check"]);
+  passed(root, "tide");
+  assert.equal((await said())[0], "Ready");
 });
 
 test("ideas are numbered as `npm run ideas -- start` takes them, and only the newest list can be started from", () => {
@@ -115,8 +136,8 @@ test("ideas are numbered as `npm run ideas -- start` takes them, and only the ne
 test("the pages write out what is in the files, never run it", async () => {
   const { root, put } = folder();
   put({ "topics/tide/story.ts": story("tide"), "ideas/2026-12-25/shortlist.json": [{ title: "<script>x</script>", place: "x", hook: "h", turn: "t", questions: [], now: { why: "w" }, sources: [{ claim: "c", url: "javascript:alert(1)" }], scores: {} }] });
-  const s = await serve(root);
-  for (const path of ["/", "/post/tide", "/ideas", "/results"]) {
+  const s = await serve(root, undefined, { views: true });
+  for (const path of ["/", "/post/tide", "/ideas", "/results", "/series"]) {
     const { status, body, headers } = await ask(s, path), page = body.toString();
     assert.equal(status, 200, path);
     assert.ok(!/<b>tide|<script>x|href="javascript/.test(page), path);
@@ -155,27 +176,31 @@ test("only a post's own pictures and video are handed over", async () => {
 });
 
 test("where a post stands is said without file names", () => {
-  assert.equal(plainly("topics/a-b/scenes.tsx and topics/a-b/map.json changed after the video was made"), "Its scenes and its map changed after the video was made");
+  assert.equal(plainly("topics/a-b/scenes.tsx and topics/a-b/map.json changed after the video was made"), "Out of date: its design and its map changed after the video was made");
+  assert.equal(plainly("topics/a-b/carousel.ts changed after the slides were exported"), "Out of date: its text changed after the slides were made");
   assert.equal(plainly("topics/a-b/raw.zip changed"), "Topics/a-b/raw.zip changed");
 });
 
 test("two posts with one title are told apart, and an idea that is a post already is not a date to come", async () => {
-  const { root, put } = folder(), idea = (title: string) => ({ title, place: "x", hook: "h", turn: "t", questions: [], now: { why: "w", date: "2027-01-08" }, sources: [], scores: {} });
+  const { root, put } = folder(), idea = (title: string) => ({ title, place: "x", hook: title === "Tide" ? "Tide comes" : "h", turn: "t", questions: [], now: { why: "w", date: "2027-01-08" }, sources: [], scores: {} });
   put({ "topics/tide/story.ts": story("tide", { title: "Tide" }), "topics/tide-two/story.ts": story("tide-two", { title: "Tide" }), "ideas/2026-12-25/shortlist.json": [idea("Tide"), idea("Monk")] });
   const page = (await ask(await serve(root), "/")).body.toString();
-  assert.match(page, /<br>Folder: tide<\/p>/);
-  assert.match(page, /<br>Folder: tide-two<\/p>/);
-  assert.deepEqual([...page.matchAll(/<li><b>8 Jan<\/b><span>(\w+)/g)].map((m) => m[1]), ["Monk"]);
+  assert.deepEqual([...page.matchAll(/<span>(Folder: [^<]+)<\/span>/g)].map((m) => m[1]).sort(), ["Folder: tide", "Folder: tide-two"]);
+  assert.deepEqual([...page.matchAll(/<li><div><a href="\/ideas\?idea=\d+">(\w+)<\/a><small>.*?Good to post around 8 January<\/small>/g)].map((m) => m[1]), ["h"]);
+  assert.match(page, /aria-label="Use this idea: h"/);
+  assert.doesNotMatch(/<section class="soon".*?<\/section>/s.exec(page)![0], /Tide/);
 });
 
 const plain = (html: string) => html.replace(/<br>/g, ", ").replace(/<[^>]+>/g, "|").replace(/\|[|\s]*/g, "|");
 const cardsOn = (html: string) => Object.fromEntries([...html.matchAll(/<article class="m">.*?<\/article>/gs)].map(([c]) => [/href="\/post\/([^"]+)"/.exec(c)![1], c]));
+// The one next step of a card, or of the page of a post: where it leads, and what its button says.
+const nextIn = (html = "") => { const m = /<p class="does"><a class="b(?: q)?" href="([^"]+)"[^>]*>(?:<svg.*?<\/svg>)?<span>([^<]+)/s.exec(html); return m ? [m[1], m[2]] : undefined; };
 
 test("posts with one title are told apart in words where the files tell, and by their folder only where they don't", async () => {
   const { root, put } = folder(), one = (slug: string, more: object = {}) => ({ [`topics/${slug}/story.ts`]: story(slug, { title: "Tide", ...more }) }), long = { lines: [1, 2, 3].map((n) => ({ caption: `Line ${"abc"[n - 1]} is here.` })) };
   put({ ...one("drawn"), "topics/drawn/scenes.tsx": "export {}", ...one("photos"), "topics/photos/scenes.tsx": "export {}", "topics/photos/photos.json": {}, ...one("longer", long), "topics/longer/photos.json": {}, ...one("bare") });
-  const on = cardsOn((await ask(await serve(root), "/")).body.toString()), says = (slug: string) => plain(/<p class="soft">.*?<\/p>/s.exec(on[slug])![0]);
-  assert.deepEqual(["drawn", "photos", "longer", "bare"].map(says), ["|Narrated video, drawn|", "|Narrated video, with photos, 2 lines|", "|Narrated video, with photos, 3 lines|", "|Narrated video|"]); // bare: nothing says yet how it will look
+  const on = cardsOn((await ask(await serve(root), "/")).body.toString()), says = (slug: string) => plain(/<ul class="facts">.*?<\/ul>/s.exec(on[slug])![0]);
+  assert.deepEqual(["drawn", "photos", "longer", "bare"].map(says), ["|Video|Drawings|", "|Video|Real photos|2 lines|", "|Video|Real photos|3 lines|", "|Video|"]); // bare: nothing says yet how it will look
 });
 
 test("each post says what is next, where the wizard opens or where it is posted, and work comes before dates", async () => {
@@ -183,16 +208,31 @@ test("each post says what is next, where the wizard opens or where it is posted,
   put({ "topics/empty/story.ts": story("empty", { lines: [] }), "topics/calm/story.ts": story("calm", clean), "topics/broken/story.ts": "export const story = {", "topics/coast/reel.ts": 'export const reel = { slug: "coast", clips: [] };' });
   w.memory.addIdeas([{ title: "Monk", hook: "h", turn: "t", questions: [], now: { why: "w", date: "2027-01-08" }, sources: [], scores: { surprise: 1, map: 1, now: 1, fresh: 1 } } as never], { list: "2026-12-29", from: "list" });
   await approved(w, "calm", "words");
-  const { html } = await page("/"), on = cardsOn(html), next = (slug: string) => /<a class="next" href="([^"]+)">([^<]+)/.exec(on[slug])?.slice(1);
-  assert.deepEqual(next("tide"), ["/create/tide", "Next: put the words right"]);
-  assert.deepEqual(next("empty"), ["/create/empty", "Next: write the words"]);
-  assert.deepEqual(next("visa"), ["/create/visa", "Next: write the words"]);
-  assert.deepEqual(next("calm"), ["/create/calm", "Next: choose the look"]);
+  const { html } = await page("/"), on = cardsOn(html), next = (slug: string) => nextIn(on[slug]);
+  assert.deepEqual(next("tide"), ["/create/tide/words", "Fix text"]);
+  assert.deepEqual(next("empty"), ["/create/empty/words", "Write text"]);
+  assert.deepEqual(next("visa"), ["/create/visa/words", "Write text"]);
+  assert.deepEqual(next("calm"), ["/create/calm/words", "Fix text"]); // approved, and too short all the same
+  put({ "topics/calm/story.ts": sound("calm") });
+  await approved(w, "calm", "words");
+  assert.deepEqual(nextIn(cardsOn((await page("/")).html).calm), ["/create/calm", "Make design"]);
   assert.equal((await page("/create/calm")).headers.location, "/create/calm/look"); // the same step
-  assert.deepEqual(next("coast"), ["/post/coast", "Next: see what it needs"]); // a reel has no wizard
-  assert.deepEqual(next("broken"), ["/post/broken", "Next: see what is wrong"]);
-  assert.match((await page("/post/tide")).html, /href="\/create\/tide">Put the words right/);
-  assert.ok(html.lastIndexOf('<article class="m">') < html.indexOf('<aside class="dates">'));
+  assert.deepEqual(next("coast"), ["/post/coast", "Open post"]); // a reel has no wizard
+  assert.match(html, /<section class="lost".*?<a class="card" href="\/post\/broken">.*?<p class="fix">This post can’t be read/s);
+  assert.match((await page("/post/tide")).html, /href="\/create\/tide\/words">(<svg.*?<\/svg>)<span>Fix text/);
+  assert.ok(html.lastIndexOf('<article class="m">') < html.indexOf('<section class="soon"'));
+});
+
+test("a post that was only begun has its opening line, and is not said to have things to fix in a text nobody wrote", async () => {
+  const w = await wizard(), { put, page } = w, opening = "The sea took a town in one night.";
+  put({ "topics/calm/story.ts": story("calm", { lines: [{ caption: opening }] }), "topics/town/carousel.ts": `export const carousel = ${JSON.stringify({ slug: "town", title: "The town", type: "tips", slides: [{ kind: "cover", alt: "", words: { title: opening } }], caption: "", facts: [{ backs: [], url: "https://a.org/1", checked: "" }], own: [] })};` });
+  const on = cardsOn((await page("/")).html);
+  for (const slug of ["calm", "town"]) {
+    const { html } = await page(`/post/${slug}`);
+    assert.deepEqual([nextIn(on[slug]), /No text yet/.test(on[slug]), /to fix/.test(on[slug])], [[`/create/${slug}/words`, "Write text"], true, false], slug);
+    assert.match(html, /<b>Text<\/b><span>Not written yet<\/span>/, slug);
+    assert.doesNotMatch(html, /class="todo"|to fix/, slug);
+  }
 });
 
 test("a finished video can be played where there are stills too, and the stills are still there", async () => {
@@ -200,15 +240,15 @@ test("a finished video can be played where there are stills too, and the stills 
   put({ "topics/tide/story.ts": story("tide"), "topics/tide/scenes.tsx": "export {}", "topics/none/story.ts": story("none") });
   put({ "out/stories/tide/1.png": "p", "out/stories/tide/2.png": "p", "out/stories/none/1.png": "p", "out/instagram/tide.mp4": "0123456789" });
   const s = await serve(root), page = async (path: string) => (await ask(s, path)).body.toString(), html = await page("/post/tide");
-  const [, src] = /<video src="(\/video\/tide\?\d+)" controls playsinline preload="metadata"><\/video>/.exec(html)!;
+  const [, src] = /<video src="(\/video\/tide\?\d+)" controls playsinline preload="metadata" aria-label="The video: The &lt;b&gt;tide&lt;\/b&gt; that waits"><\/video>/.exec(html)!;
   const film = await ask(s, src);
   assert.deepEqual([film.status, film.headers["content-type"], film.headers["accept-ranges"], film.body.toString()], [200, "video/mp4", "bytes", "0123456789"]);
-  assert.match(html, /<img src="\/picture\/tide\/2\?\d+" alt="Picture 2" hidden>/); // the first with something to fix, shown once it is asked for
+  assert.match(html, /<img src="\/picture\/tide\/2\?\d+" alt="It has done so for 300 years\." hidden>/); // the first with something to fix, shown once it is asked for
   assert.deepEqual([...html.matchAll(/<button type="button" data-n="(\w+)" aria-pressed="(\w+)"/g)].map((m) => `${m[1]} ${m[2]}`), ["video true", "1 false", "2 false"]);
-  assert.doesNotMatch(html, /from before the last changes/);
+  assert.doesNotMatch(html, /is out of date/);
   assert.doesNotMatch(await page("/post/none"), /<video|data-n="video"/);
   const on = cardsOn(await page("/"));
-  assert.deepEqual([on.tide, on.none].map((c) => c.includes('<span class="mark">Video</span>')), [true, false]);
+  assert.deepEqual([on.tide, on.none].map((c) => c.includes('<span class="mark"><span class="hid">The video is made</span></span>')), [true, false]);
 });
 
 test("a video that is older than the post says so, and what changed", async () => {
@@ -218,8 +258,8 @@ test("a video that is older than the post says so, and what changed", async () =
   const s = await serve(root), note = async () => plain(/<p class="note warn">.*?<\/p>/s.exec((await ask(s, "/post/tide")).body.toString())?.[0] ?? "");
   assert.equal(await note(), "");
   put({ "topics/tide/scenes.tsx": "export { }", "public/tide/voice.mp3": "voice" });
-  assert.equal(await note(), "|This video is from before the last changes.|Its scenes and its recording changed after it was made.|");
-  assert.equal((await detail("tide", root, NOW)).steps.find((x) => x.name === "Video")!.says, "Made before the last changes");
+  assert.equal(await note(), "|This video is out of date.|Its design and its recording changed after it was made.|");
+  assert.equal((await detail("tide", root, NOW)).steps.find((x) => x.name === "Video")!.says, "Out of date");
   put({ "out/instagram/tide.mp4": "new" });
   assert.equal(await note(), "");
 });
@@ -257,8 +297,8 @@ test("a picture keeps the number of its line, and one of a line that is gone is 
   const numbers = async (slug: string) => (await detail(slug, root, NOW)).card.pictures.map((p) => p.n);
   assert.deepEqual([await numbers("long"), await numbers("cut"), await numbers("one")], [[1, 2, 10, 11], [1, 2], [2]]);
   const s = await serve(root), page = (await ask(s, "/post/one")).body.toString();
-  assert.match(page, /src="\/picture\/one\/2[?"][^>]*alt="Picture 2"/);
-  assert.doesNotMatch(page, /Picture 1|picture\/one\/1/);
+  assert.match(page, /src="\/picture\/one\/2[?"][^>]*alt="It has done so for 300 years\."/);
+  assert.doesNotMatch(page, /Picture 1|alt="Line 1 is here|picture\/one\/1/);
   assert.equal((await ask(s, "/picture/one/2")).body.toString(), "second");
   assert.equal((await ask(s, "/picture/one/1")).status, 404);
   assert.doesNotMatch((await ask(s, "/post/cut")).body.toString(), /picture\/cut\/3/);
@@ -297,24 +337,40 @@ test("ideas or results that can't be read leave the posts on the screen, and say
     put({ "topics/tide/story.ts": story("tide"), ...files });
     const { status, body } = await ask(await serve(root), "/"), page = body.toString();
     assert.equal(status, 200, String(why));
-    assert.match(page, /that waits<\/h2>/);
-    assert.match(/<aside class="dates">.*?<\/aside>/s.exec(page)?.[0] ?? "", why);
+    assert.match(page, /that waits<\/h3>/);
+    assert.match(/<section class="soon".*?<\/section>/s.exec(page)?.[0] ?? "", why);
   }
 });
 
-test("an idea of a kind that is misspelt is shown with the kind as it is written", async () => {
+test("an idea of a kind that is misspelt is named with the kind as it is written, so that it can be put right", async () => {
   const { root, put } = folder();
   put({ "ideas/2026-12-25/shortlist.json": [{ title: "Tejas", kind: "defense", hook: "h", turn: "t", questions: [], now: { why: "w" }, sources: [], scores: {} }] });
   const { status, body } = await ask(await serve(root), "/ideas");
   assert.equal(status, 200);
-  assert.match(body.toString(), /Defense: Tejas/);
+  assert.match(bodyOf(body.toString()), /1 idea could not be opened and is not shown: “Tejas” \(its topic “defense” is not known\)\./);
+});
+
+test("an idea with a part missing does not take the other ideas off the page with the posts", async () => {
+  const w = await wizard(), idea = (title: string, more: object = {}) => ({ title, hook: `${title} hook`, turn: "t", questions: [], now: { why: "w", date: "2027-01-08" }, sources: [], scores: {}, ...more }) as never;
+  w.memory.addIdeas([idea("Monk"), { title: "Half" } as never], { list: "2026-12-29", from: "list" });
+  const { html } = await w.page("/"), soon = /<section[^>]*class="soon".*?<\/section>/s.exec(html)![0];
+  assert.match(soon, /Monk hook/);
+  assert.doesNotMatch(soon, /Half|undefined|Cannot read/);
+});
+
+test("when the ideas can't be read at all, the page with the posts says so in plain words", async () => {
+  const w = await wizard();
+  w.memory.ideas = () => { throw new TypeError("Cannot read properties of undefined (reading 'map')"); };
+  const { html } = await w.page("/"), soon = /<section[^>]*class="soon".*?<\/section>/s.exec(html)![0];
+  assert.match(soon, /<p class="fix">Your ideas could not be opened\.<\/p>/);
+  assert.doesNotMatch(soon, /Cannot read/);
 });
 
 test("a screen left open overnight takes a result noted the next day", async () => {
   const { root, put } = folder();
   let now = new Date(2099, 0, 1, 12);
   put({ "topics/tide/story.ts": story("tide"), "ideas/2026-12-25/shortlist.json": [], "results.json": [{ post: "tide", where: "insta", kind: "story", format: "story", posted: "2098-12-25", read: "2099-01-02", views: 100 }] });
-  const s = await serve(root, () => now), get = async (path: string) => (await ask(s, path)).status;
+  const s = await serve(root, () => now, { views: true }), get = async (path: string) => (await ask(s, path)).status;
   assert.equal(await get("/results"), 500); // a day too early
   now = new Date(2099, 0, 2, 12);
   assert.deepEqual([await get("/"), await get("/ideas"), await get("/results")], [200, 200, 200]);
@@ -431,9 +487,10 @@ test("what goes wrong comes back in words, never with where in the code it was",
   const log = t.mock.method(console, "error", () => undefined);
   const { send, page } = await wizard({ words: {
     page: async () => { throw new Error("The page broke"); },
-    actions: { refuse: async () => { throw new Refused("Approve the words first"); }, break: async () => { throw new Error("The disk is full"); }, away: async () => ({ go: "//evil.example" }), back: async () => ({ go: "/\\\\evil.example" }), more: async () => ({ say: "Yes", stack: "secret" }) as object },
+    actions: { refuse: async () => { throw new Refused("Approve the words first"); }, lead: async () => { throw new Refused("Not here", { go: "/there", label: "Go there" }); }, break: async () => { throw new Error("The disk is full"); }, away: async () => ({ go: "//evil.example" }), back: async () => ({ go: "/\\\\evil.example" }), more: async () => ({ say: "Yes", stack: "secret" }) as object },
   } });
   assert.deepEqual(await send("words/refuse", { slug: "tide" }), { status: 400, said: { why: "Approve the words first" } });
+  assert.deepEqual(await send("words/lead", { slug: "tide" }), { status: 400, said: { why: "Not here", see: { go: "/there", label: "Go there" } } });
   assert.equal(log.mock.callCount(), 0);
   assert.deepEqual(await send("words/break", { slug: "tide" }), { status: 500, said: { why: "The disk is full" } });
   assert.equal(log.mock.callCount(), 1);
@@ -514,27 +571,28 @@ test("the pictures of a direction come from that idea's own folder, and only as 
 test("the steps say which are done, which one this is and which are not open yet", async () => {
   const w = await wizard(), { page } = w;
   await approved(w, "tide", "words");
-  const way = async (path: string) => [...(await page(path)).html.matchAll(/<li class="(done)?"( aria-current="step")?>(<a href="([^"]+)">)?(?:<span>)?(\w+)<\/(?:a|span)><span class="hid">([^<]*)/g)].map((m) => `${m[5]}${m[2] ? "*" : ""}${m[6]}${m[4] ? ` ${m[4]}` : ""}`);
-  assert.deepEqual(await way("/create"), ["Idea*", "Directions, not open yet", "Words, not open yet", "Look, not open yet", "Voice, not open yet", "Preview, not open yet", "Finish, not open yet"]);
-  assert.deepEqual(await way("/create/tide/words"), ["Idea, done", "Directions, done", "Words*", "Look /create/tide/look", "Voice, not open yet", "Preview, not open yet", "Finish, not open yet"]);
-  assert.deepEqual(await way("/create/tide/look"), ["Idea, done", "Directions, done", "Words, done /create/tide/words", "Look*", "Voice, not open yet", "Preview, not open yet", "Finish, not open yet"]);
-  assert.deepEqual(await way("/create/visa/words"), ["Idea, done", "Directions, done", "Words*", "Look, not open yet", "Preview, not open yet", "Finish, not open yet"]); // a carousel has no voice
+  // Its icon and the line at the step that is open are drawings, and stand beside its name.
+  const way = async (path: string) => [...(await page(path)).html.replace(/<svg.*?<\/svg>/gs, "").matchAll(/<li class="(done)?"( aria-current="step")?>(?:<a href="([^"]+)">|<span class="at">)<span>([\w ]+)<\/span><\/(?:a|span)><span class="hid">([^<]*)/g)].map((m) => `${m[4]}${m[2] ? "*" : ""}${m[5]}${m[3] ? ` ${m[3]}` : ""}`);
+  assert.deepEqual(await way("/create"), ["Idea*", "Outline, not open yet", "Research, not open yet", "Design, not open yet", "Voice, not open yet", "Preview, not open yet", "Final files, not open yet"]);
+  assert.deepEqual(await way("/create/tide/words"), ["Idea, done", "Outline, done", "Research*", "Design /create/tide/look", "Voice, not open yet", "Preview, not open yet", "Final files, not open yet"]);
+  assert.deepEqual(await way("/create/tide/look"), ["Idea, done", "Outline, done", "Research, done /create/tide/words", "Design*", "Voice, not open yet", "Preview, not open yet", "Final files, not open yet"]);
+  assert.deepEqual(await way("/create/visa/words"), ["Idea, done", "Outline, done", "Research*", "Design, not open yet", "Preview, not open yet", "Final files, not open yet"]); // a carousel has no voice
   // Known which idea it came from: that one and its directions can be gone back to, with the post's own steps on top.
   const [id, other] = w.memory.addIdeas([{ title: "x" }, { title: "y" }] as never[], { list: "2026-12-29", from: "list" });
   w.memory.keepPost({ slug: "tide", idea: id, started: NOW.toISOString() });
-  const idea = "Idea, done /create?post=tide", direction = `Directions, done /create/directions/${id}?post=tide`, rest = ["Words, done /create/tide/words", "Look /create/tide/look", "Voice, not open yet", "Preview, not open yet", "Finish, not open yet"];
+  const idea = "Idea, done /create?post=tide", direction = `Outline, done /create/directions/${id}?post=tide`, rest = ["Research, done /create/tide/words", "Design /create/tide/look", "Voice, not open yet", "Preview, not open yet", "Final files, not open yet"];
   assert.deepEqual((await way("/create/tide/words")).slice(0, 2), [idea, direction]);
-  assert.deepEqual((await way("/create/visa/words")).slice(0, 2), ["Idea, done", "Directions, done"]);
+  assert.deepEqual((await way("/create/visa/words")).slice(0, 2), ["Idea, done", "Outline, done"]);
   assert.deepEqual(await way("/create?post=tide"), ["Idea*", direction, ...rest]);
-  assert.deepEqual(await way(`/create/directions/${id}?post=tide`), [idea, "Directions*", ...rest]);
-  for (const path of ["/create?post=visa", "/create?post=none", "/create?post=../tide", "/create?post=coast"]) assert.equal((await way(path))[1], "Directions, not open yet", path); // as for a new one
-  assert.equal((await way(`/create/directions/${other}?post=tide`))[2], "Words, not open yet"); // not the idea of that post
+  assert.deepEqual(await way(`/create/directions/${id}?post=tide`), [idea, "Outline*", ...rest]);
+  for (const path of ["/create?post=visa", "/create?post=none", "/create?post=../tide", "/create?post=coast"]) assert.equal((await way(path))[1], "Outline, not open yet", path); // as for a new one
+  assert.equal((await way(`/create/directions/${other}?post=tide`))[2], "Research, not open yet"); // not the idea of that post
   // With a design, Preview can be opened though the steps before it wait to be approved. It is not one of those that are done.
   w.put({ "topics/tide/scenes.tsx": "// a design" });
-  assert.deepEqual((await way("/create/tide/look")).slice(2), ["Words, done /create/tide/words", "Look*", "Voice, not open yet", "Preview /create/tide/preview", "Finish, not open yet"]);
-  assert.match((await page("/")).html, /href="\/create">Create post/);
-  assert.match((await page("/post/tide")).html, /class="b" href="\/create\/tide">/);
-  assert.match((await page("/post/visa")).html, /class="b" href="\/create\/visa">/);
+  assert.deepEqual((await way("/create/tide/look")).slice(2), ["Research, done /create/tide/words", "Design*", "Voice, not open yet", "Preview /create/tide/preview", "Final files, not open yet"]);
+  assert.match((await page("/")).html, /<a class="b create" href="\/create"><svg [^>]*>[^]*?<\/svg><span>Create post<\/span>/);
+  assert.match((await page("/post/tide")).html, /class="b" href="\/create\/tide\/words">/);
+  assert.match((await page("/post/visa")).html, /class="b" href="\/create\/visa\/words">/);
   assert.doesNotMatch((await page("/post/coast")).html, /href="\/create\/coast/);
 });
 
@@ -553,6 +611,11 @@ test("a title can't run as code, or take the place of what the server puts in th
 
 test("the script of the pages can be read by a browser", () => {
   assert.doesNotThrow(() => new Script(`{${CLIENT}}`));
+});
+test("all of the script on a page can be read by a browser, and it finds the line that is read out", async () => {
+  const html = (await ask(await serve(folder().root), "/")).body.toString();
+  assert.doesNotThrow(() => new Script(/<script[^>]*>(.*?)<\/script>/s.exec(html)![1]));
+  assert.equal(html.match(/<p class="hid" role="status" id="spoken">/g)?.length, 1);
 });
 
 test("a job is followed without what it handed in, and is shown on every page with Stop", async () => {
@@ -576,7 +639,10 @@ test("a job is followed without what it handed in, and is shown on every page wi
   assert.equal(await boxes("/"), 0);
   memory.changeJob(id, { settled: true, why: "Closed, as you approved the look meanwhile" });
   assert.equal(JSON.parse((await page(`/job/${id}`)).html).goOn, false);
-  assert.deepEqual(await send("job/go-on", { id }), { status: 400, said: { why: "Closed, as you approved the look meanwhile. Load the page again" } });
+  assert.deepEqual(await send("job/go-on", { id }), { status: 400, said: { why: "Closed, as you approved the look meanwhile. Reload the page" } });
+  // One that failed says why in its box already, so neither that nor what a command said comes again beside the button.
+  memory.changeJob(id, { state: "failed", why: `It stopped unexpectedly. Try again${DETAILS}exit 3: raw` });
+  assert.deepEqual(await send("job/go-on", { id }), { status: 400, said: { why: "This is already finished. Reload the page" } });
   memory.changeJob(id, { settled: false, why: undefined });
   assert.deepEqual(await send("job/go-on", { id }), { status: 200, said: { job: id } });
   memory.changeJob(id, { state: "done" });
@@ -592,14 +658,14 @@ test("going on never records a voice or starts a video: that has a button which 
     memory.changeJob(id, { state: "stopped", ...(result === undefined ? {} : { result }) });
     return id;
   };
-  const says = async (id: number) => (JSON.parse((await page(`/job/${id}`)).html) as { goOn: boolean }).goOn;
+  const of = async (id: number) => JSON.parse((await page(`/job/${id}`)).html) as { goOn: boolean; paid?: true }, says = async (id: number) => (await of(id)).goOn;
   const voice = [["voice", "tide"], ["sound", "tide"], ["frames", "tide"]], video = [["check", "tide"], ["render", "tide"], ["pack", "tide"]];
   for (const [what, id] of Object.entries({
     voice: job(voice), "voice, none done": job(voice, { did: 0 }), video: job(video), "video, checked": job(video, { did: 1 }), "a second voice": job([["voice", "a"], ["voice", "b"]], { did: 1 }),
     "a count that is none": job(voice, { did: "1" }), "a count below none": job(voice, { did: -1 }), "half a step": job(voice, { did: 0.5 }), "no result to read": job(voice, null),
   })) {
     assert.equal(await says(id), false, what);
-    assert.deepEqual(await send("job/go-on", { id }), { status: 400, said: { why: "Open the post and press the button there: it says what it costs" } }, what);
+    assert.deepEqual(await send("job/go-on", { id }), { status: 400, said: { why: "Continue this from the post. You see the cost there first" } }, what);
   }
   assert.deepEqual(went, []);
   const fine = [job(voice, { did: 1 }), job(video, { did: 2 }), job([["sound", "voice"], ["frames", "render"]]), job(undefined, undefined, "words")];
@@ -608,6 +674,10 @@ test("going on never records a voice or starts a video: that has a button which 
     assert.equal((await send("job/go-on", { id })).status, 200);
   }
   assert.deepEqual(went, fine);
+  // Whether stopping it now may still be charged: only while a recording is to come, and not one that was paid for before.
+  const costs = async (steps: unknown, result?: unknown) => (await of(job(steps, result))).paid;
+  assert.deepEqual([await costs(voice), await costs(voice, { did: 0 }), await costs([["voice", "tide", "again"]])], [true, true, true]);
+  assert.deepEqual([await costs(voice, { did: 1 }), await costs(video), await costs([["voice", "tide", "kept"]]), await costs([["sound", "voice"]])], [undefined, undefined, undefined, undefined]);
 });
 
 test("a step hands over its own pictures and sounds, in parts, and nothing else", async () => {
@@ -674,7 +744,7 @@ test("closing it stops the jobs before the memory is closed", async () => {
 });
 
 // ---- noting that a post is out ----
-test("a packed post is noted as posted on its own page, also one nobody approved step by step", async () => {
+test("a packed post is noted as posted on its own page, also one nobody approved step by step", async (t) => {
   const { root, put } = folder(), slide = (kind: string, what: string) => ({ kind, alt: `The ${what} of the fort`, words: { a: `About the ${what}` } });
   const slides = [slide("cover", "gate"), slide("tip", "tower"), slide("tip", "wall"), slide("tip", "well"), slide("summary", "lighthouse")];
   execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=red:s=1080x1350", "-frames:v", "1", "-update", "1", "-pix_fmt", "yuvj420p", "-bitexact", join(root, "a.jpg")]);
@@ -697,20 +767,252 @@ test("a packed post is noted as posted on its own page, also one nobody approved
     };
     const button = (name: string) => new RegExp(`data-do="finish/${name}"`);
     assert.match(await page("/post/fort"), button("posted"));
+    // Ready: first to the phone, then the caption, what it shows, noting it and its views. The folder can be shown though nothing was approved here.
+    const steps = async (slug: string) => [...(await page(`/post/${slug}`)).matchAll(/<li(?: id="(\w+)")?><b>(\d)<\/b><div>.*?<h3>([^<]+)/gs)].map((m) => `${m[2]} ${m[3]}${m[1] ? ` #${m[1]}` : ""}`);
+    const [phone, words, alts, noting, ...more] = await steps("fort"), THREE = ["1 Send the slides to your phone", "2 Select all slides in Instagram and paste the caption", "3 Add a picture description to each slide"];
+    assert.deepEqual([phone, words, alts, more], [...THREE, []], "views are put away: later.ts");
+    assert.doesNotMatch(await page("/post/fort"), /\bviews\b/i);
+    const s2 = await serve(root, () => NOW, { memory, views: true }), five = [...(await ask(s2, "/post/fort")).body.toString().matchAll(/<li(?: id="\w+")?><b>(\d)<\/b><div>.*?<h3>([^<]+)/gs)].map((m) => `${m[1]} ${m[2]}`);
+    assert.deepEqual([five.length, five.slice(0, 3), five[4]], [5, THREE, "5 A week later, add its views"]);
+    assert.match(noting, /^4 .* #posted$/);
+    assert.match(await page("/post/fort"), /data-do="finish\/show".*<a class="b q text" href="\/steps\/fort" target="_blank"><svg.*?<\/svg><span>How to post it<\/span><\/a>/s);
+    const shown = t.mock.method(finder, "show", async () => undefined);
+    assert.equal((await press("show", { slug: "fort" }))[0], 200, "showing a folder waits for no approval");
+    assert.equal(shown.mock.callCount(), 1);
+    assert.match(await page("/post/wall"), /This post was made outside Create post\. Approve its steps once, then its files can go in one folder\..*<a class="b" href="\/create\/wall"><svg.*?<\/svg><span>Review post<\/span><\/a>/s);
+    assert.match(await page("/post/fort"), /<p class="nth soft" role="status">Slide 1 of 5<\/p>/);
+    assert.match(await page("/post/fort"), /aria-label="Copy: description of slide 2"/);
     assert.doesNotMatch(await page("/post/wall"), button("posted"), "not packed yet");
-    assert.match((await press("posted", { slug: "wall", where: "Instagram", day: "2026-12-28" })).join(" "), /Make the files first/);
+    assert.match((await press("posted", { slug: "wall", where: "Instagram", day: "2026-12-28" })).join(" "), /Save the files first/);
     assert.equal((await press("pack", { slug: "fort" }))[0], 409, "what makes files still waits for the approvals");
     assert.deepEqual(await press("posted", { slug: "fort", where: "Instagram", day: "2026-12-28" }), [200, undefined]);
     assert.deepEqual(memory.posted(), [{ post: "fort", where: "Instagram", day: "2026-12-28" }]);
-    const list = await page("/"), out = list.indexOf("One is out<");
+    const list = await page("/"), out = list.indexOf('<h2>Posted <span class="n">1</span></h2>');
     assert.ok(out > 0 && list.indexOf('href="/post/fort"') > out && list.indexOf('href="/post/wall"') < out, "only the one noted has moved");
+    assert.match(await page("/post/fort"), /<section id="posted">.*<a class="b q text" href="\/steps\/fort" target="_blank"><svg.*?<\/svg><span>How to post it<\/span><\/a>/s);
+    assert.doesNotMatch(await page("/post/fort"), /<h2>What to do next<\/h2>/); // the list says it
     // It can still be put right, noted for another place, or taken back.
     for (const name of ["posted", "put-right", "not-posted"]) assert.match(await page("/post/fort"), button(name), name);
     assert.deepEqual(await press("put-right", { slug: "fort", was: "Instagram", where: "YouTube", day: "2026-12-27" }), [200, undefined]);
     assert.deepEqual(await press("not-posted", { slug: "fort", was: "YouTube" }), [200, undefined]);
-    assert.doesNotMatch(await page("/"), /One is out/);
+    assert.doesNotMatch(await page("/"), /<h2>Posted /);
     assert.match((await press("posted", { slug: "../fort", where: "Instagram", day: "2026-12-28" })).join(" "), /^404 /);
   } finally {
     memory.close();
   }
+});
+
+// ---- what a person reads and can press ----
+const bodyOf = (html: string) => html.replace(/<(script|style)\b.*?<\/\1>/gs, "");
+test("every line about how a post stands has its own plain words, and one that is not known stays as it is", async () => {
+  const code = readFileSync(join(__dirname, "next-step.ts"), "utf8");
+  for (const [line, shown] of [
+    ["only footage, 3 files", "Only clips so far"], ["an empty folder", "Nothing here yet"], ["posted, results noted for insta", "Posted. Results added for insta"], ["posted on instagram, 3 May 2027", "Posted on Instagram, 3 May 2027"],
+    ["it needs its map", "The map is missing"], ["started, no slides written yet", "No text yet"], ["started, no lines written yet", "No text yet"], ["1 problem in the words", "1 thing to fix in the text"], ["12 problems in the script", "12 things to fix in the text"],
+    ["the words are ready", "Text ready, no design yet"], ["the script is ready", "Text ready, no design yet"], ["designed, not looked at yet", "Design ready to check"], ["drawn, not exported yet", "Design ready, slides not made yet"],
+    ["its stills have not passed since it last changed", "The automatic check of the pictures is not done yet"], ["designed, no stills yet", "Design ready, no pictures yet"], ["its stills passed, with estimated times", "Pictures ready, no recording yet"],
+    ["its stills passed, and its voice is for other words or another speaker", "Pictures ready, the recording is not of this text or voice"], ["its voice is recorded, so the times have changed", "Recording ready, the pictures need the automatic check"],
+    ["the sounds it asks for are not mixed for it as it is", "Background sounds not added yet"], ["ready for its video", "Ready to make the video"], ["its clips are chosen", "Clips chosen"], ["no clips chosen yet", "No clips chosen yet"], ["started, no footage yet", "No clips yet"],
+    ["its footage is there, 1 file", "1 clip added"], ["its footage is there, 4 files", "4 clips added"], ["its footage is prepared", "Clips ready to review"], ["its video has not passed its last check", "The finished video has not passed the automatic check"],
+    ["its video is made, and it has no caption yet", "Video ready, caption missing"], ["can't be packed: the caption has 6 hashtags, 5 at most", "Not ready to post: the caption has 6 hashtags. The limit is 5"], ["ready to pack for posting by hand", "Ready to post"], ["packed, and not noted as posted", "All files are in one folder"],
+    ["can't be read: Unexpected end", "This post can’t be read: Unexpected end"], ["a line from tomorrow", "A line from tomorrow"],
+  ]) {
+    assert.equal(plainly(line, true), shown);
+    // Held against the lines as they are written there, so that one that is changed is not shown in its old words unseen.
+    if (!/^(can't be read|a line from|1 problem|12 problems|posted on)/.test(line)) assert.ok(code.includes(line.replace(/, (\d+ files?)$/, ", ").replace(/ noted for insta$/, " noted for ").replace(/: the caption.*$/, ": ")), line);
+  }
+});
+
+test("while views are put away, a post that has some says where it is posted, and /results leads to the posts", async () => {
+  assert.equal(plainly("posted, results noted for instagram, youtube"), "Posted on Instagram, YouTube");
+  const w = await wizard();
+  w.memory.addPosted({ post: "tide", where: "Instagram", day: "2026-12-22" });
+  const { status, headers } = await w.page("/results");
+  assert.deepEqual([status, headers.location], [302, "/"]);
+  assert.equal((await ask(w.s, "/results", { method: "POST" })).status, 405);
+  for (const path of ["/", "/post/tide", "/ideas", "/series", "/settings", "/create"]) assert.doesNotMatch(bodyOf((await w.page(path)).html), /href="\/results"|\bviews\b/i, path);
+});
+
+test("on a card and on the page of a post, how it stands and what is next are about one thing, whatever the stage", () => {
+  const code = readFileSync(join(__dirname, "next-step.ts"), "utf8"), still = [{ n: 1, file: "1.png", made: 1 }];
+  const told = (more: Partial<Card>) => {
+    const c = { slug: "tide", kind: "story", phase: "making", title: "Tide", stage: "ready for its video", next: "", notes: [], pictures: still, older: [], count: 6, todo: "files", ...more } as Card;
+    const card = cardsOn(postsPage([c], undefined, [], "2026-12-30")).tide, side = /<h2>What to do next<\/h2>.*?<\/section>/s.exec(detailPage({ card: c, steps: [], fixes: [], video: false, says: [], packed: false, posted: false }))![0];
+    const stands = (html: string) => /<p class="st[^"]*">.*?<span>([^<]*)<\/span><\/p>/s.exec(html)![1], says = stands(card), [to, next] = nextIn(card)!;
+    assert.equal(stands(side), `${says}.`); // the same on its page
+    assert.deepEqual(nextIn(side), [to, next]);
+    assert.match(side, /<a class="b" /, "the main button there");
+    return [says, next, to.replace("/create/tide", "")];
+  };
+  const FAULTS = "7 problems in the script, though its voice is recorded: npm run script tide", VIDEO = "topics/tide/scenes.tsx changed after the video was made", SLIDES = "topics/tide/slides.tsx changed after the slides were exported";
+  const passed = "its stills have not passed since it last changed", none = "designed, no stills yet", quiet = "its stills passed, with estimated times", other = "its stills passed, and its voice is for other words or another speaker", late = "its voice is recorded, so the times have changed", sounds = "the sounds it asks for are not mixed for it as it is", ready = "ready for its video", faulty = "its video has not passed its last check";
+  for (const [more, says, next, to] of [
+    // the text
+    [{ stage: "started, no lines written yet", count: 0, todo: "words" }, "No text yet", "Write text", "/words"], [{ stage: VIDEO, count: 0, todo: "words" }, "No text yet", "Write text", "/words"],
+    [{ stage: "1 problem in the script", todo: "words" }, "1 thing to fix in the text", "Fix text", "/words"], [{ stage: passed, notes: ["no caption yet: it goes in post.ts", FAULTS] }, "7 things to fix in the text", "Fix text", "/words"],
+    [{ kind: "carousel", stage: "can't be packed: 21 slides, needs 2 to 20" }, "Not ready to post: 21 slides, needs 2 to 20", "Fix slide count", "/words"],
+    ...["the script is ready", none, passed, quiet, late, ready, VIDEO, faulty].map((stage) => [{ stage, todo: "words" }, "Text written, not approved yet", "Review text", ""]),
+    // the photos and the design
+    ...["the script is ready", passed, ready].map((stage) => [{ stage, todo: "photos" }, "Photos not approved yet", "Choose photos", ""]),
+    [{ stage: "the script is ready", todo: "look" }, "Text ready, no design yet", "Make design", ""], [{ kind: "carousel", stage: "the words are ready", todo: "look" }, "Text ready, no design yet", "Make design", ""], [{ stage: "it needs its map", todo: "look" }, "The map is missing", "Review design", "/look"],
+    [{ stage: none, todo: "look", pictures: [] }, "Design ready, no pictures yet", "Make pictures", "/look"], [{ stage: none, pictures: [], unchecked: true }, "Design ready, no pictures yet", "Make pictures", "/look"], [{ stage: passed, todo: "look" }, "The automatic check of the pictures is not done yet", "Check pictures", "/look"],
+    ...["look", "files"].flatMap((todo) => [passed, VIDEO].map((stage) => [{ stage, todo, unchecked: true, failed: true }, "The pictures have problems", "Fix pictures", "/look"])),
+    ...[[], still].map((pictures) => [{ kind: "carousel", stage: "designed, not looked at yet", todo: "look", pictures }, "Design ready to check", "Review design", "/look"]),
+    ...[quiet, other, sounds, ready, VIDEO, faulty].map((stage) => [{ stage, todo: "look" }, "Design not approved yet", "Review design", ""]), [{ kind: "carousel", stage: "drawn, not exported yet", todo: "look" }, "Design not approved yet", "Review design", ""],
+    ...["look", "files"].map((todo) => [{ stage: VIDEO, todo, unchecked: true }, "The pictures need the automatic check", "Check pictures", "/look"]),
+    // the voice
+    [{ stage: quiet, todo: "voice" }, "Pictures ready, no recording yet", "Record voice", "/voice"], [{ stage: other, todo: "voice" }, "Pictures ready, the recording is not of this text or voice", "Record again", "/voice"], [{ stage: late, todo: "voice", unchecked: true }, "Recording ready, the pictures need the automatic check", "Check pictures", "/voice"],
+    ...["voice", "files"].map((todo) => [{ stage: sounds, todo }, "Background sounds not added yet", "Add sounds", "/voice"]), [{ stage: ready, todo: "voice" }, "Voice not approved yet", "Review voice", "/voice"],
+    ...[passed, VIDEO, faulty].map((stage) => [{ stage, todo: "voice", unchecked: true }, "Voice not approved yet", "Review voice", "/voice"]),
+    ...[none, passed, VIDEO].map((stage) => [{ stage, todo: "voice", silent: true }, "No recording yet", "Record voice", "/voice"]), // nothing is there to review
+    // the finished files
+    [{ stage: ready }, "Ready to make the video", "Make video", ""], [{ kind: "carousel", stage: "drawn, not exported yet" }, "Design ready, slides not made yet", "Make slides", ""],
+    [{ stage: VIDEO }, "Out of date: its design changed after the video was made", "Make video again", ""], [{ kind: "carousel", stage: SLIDES }, "Out of date: its design changed after the slides were made", "Make slides again", ""], [{ stage: faulty }, "The finished video has not passed the automatic check", "Make video again", ""],
+    [{ stage: "its video is made, and it has no caption yet" }, "Video ready, caption missing", "Write caption", "/finish"], [{ stage: "can't be packed: no caption" }, "Not ready to post: no caption is written yet", "See problem", "/finish"],
+  ] as [Partial<Card>, string, string, string][]) {
+    assert.deepEqual(told(more), [says, next, to], JSON.stringify(more));
+    assert.ok(next.split(" ").length <= 3 && next.length <= 17, next); // buttons of one width stand under each other
+    if (!/^(1 problem|can't be packed|topics)/.test(more.stage!)) assert.ok(code.includes(more.stage!), more.stage!);
+  }
+});
+
+test("the page of a post says the number of things to fix once, and says each of them with what it is about", () => {
+  const of = (stage: string, about: ("Text" | "Pictures")[]) => /<aside.*<\/aside>/s.exec(detailPage({ card: { slug: "tide", kind: "story", phase: "making", title: "Tide", stage, next: "", notes: [], pictures: [], older: [], count: 6, todo: "words" } as Card, steps: [], fixes: about.map((a, i) => ({ about: a, text: `reason ${"abc"[i]}` })), video: false, says: [], packed: false, posted: false }))![0];
+  const said = (stage: string, about: ("Text" | "Pictures")[]) => { const html = of(stage, about); return [html.match(/things? to fix/g)!.length, ...[...html.matchAll(/<h[23]>([^<]+)|<span>((?:\d+ things? to fix|Reason)[^<]*)<\/span>/g)].map((m) => m[1] ?? m[2])]; };
+  assert.deepEqual(said("2 problems in the script", ["Text", "Text"]), [1, "What to do next", "2 things to fix in the text.", "Text", "Reason a.", "Reason b."]);
+  assert.deepEqual(said("1 problem in the script", ["Text"]), [1, "What to do next", "1 thing to fix in the text.", "Text", "Reason a."]);
+  assert.deepEqual(said("1 problem in the script", ["Text", "Pictures"]), [1, "What to do next", "1 thing to fix in the text.", "Text", "Reason a.", "Pictures", "Reason b."]);
+  assert.deepEqual(said("1 problem in the script", []), [1, "What to do next", "1 thing to fix in the text."]);
+});
+
+test("each step page says which step of how many it is, in the words of the steps", async () => {
+  const w = await wizard(), count = async (path: string) => /<p class="of">.*?<\/p>/s.exec((await w.page(path)).html)![0].replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
+  assert.equal(await count("/create"), "|New post|Idea| Step 1 of 7|");
+  assert.match(await count("/create/tide/words"), /\|Research\| Step 3 of 7\|$/);
+  assert.match(await count("/create/visa/words"), /\|Research\| Step 3 of 6\|$/); // no voice
+  assert.match((await w.page("/create/tide/words")).html, /<title>Research: /);
+});
+
+test("pictures that changed since their check are checked before a video is made, and a post made elsewhere is approved first", async () => {
+  const w = await wizard(), { put, page } = w;
+  put({ "topics/calm/story.ts": sound("calm"), "topics/calm/scenes.tsx": "export {}", "out/stories/calm/1.png": "p" });
+  const next = async (slug: string) => nextIn(cardsOn((await page("/")).html)[slug]);
+  await approved(w, "calm", "words");
+  assert.deepEqual(await next("calm"), ["/create/calm/look", "Check pictures"]);
+  await approved(w, "calm", "look", "voice");
+  assert.deepEqual(await next("calm"), ["/create/calm/look", "Check pictures"]);
+  assert.match((await page("/post/calm")).html, /<a class="b" href="\/create\/calm\/look"><svg.*?<\/svg><span>Check pictures<\/span><\/a>/s);
+  // They were checked as they are and something is wrong: checking them again would only say so again.
+  put({ "out/stories/calm/failed.txt": "2. too dark\n" });
+  assert.deepEqual(await next("calm"), ["/create/calm/look", "Fix pictures"]);
+  const shown = bodyOf((await page("/post/calm")).html);
+  assert.match(shown, /<span>The pictures have problems\.<\/span>.*<a class="b" href="\/create\/calm\/look"><svg.*?<\/svg><span>Fix pictures<\/span><\/a>.*<h3>Pictures<\/h3>.*Too dark/s);
+  assert.doesNotMatch(shown, /Changed since|need the automatic check/);
+  put({ "topics/calm/scenes.tsx": "export {}" }); // saved again since, so what that check said counts no more
+  assert.deepEqual(await next("calm"), ["/create/calm/look", "Check pictures"]);
+  rmSync(join(w.root, "out/stories/calm/failed.txt"));
+  put({ "out/stories/calm/checked.txt": "" });
+  assert.deepEqual(await next("calm"), ["/create/calm/voice", "Record voice"]); // its voice is approved here without a recording, and no video is made of that
+});
+
+test("every job in the bar leads to where it belongs", async () => {
+  const w = await wizard(), { memory, page } = w, at = (kind: string, more: object = {}) => { const id = memory.addJob({ kind, what: `x ${kind}`, input: {}, ...more } as never, NOW); memory.changeJob(id, { state: "going" }); return id; };
+  const [idea] = memory.addIdeas([{ title: "x" } as never], { list: "2026-12-29", from: "list" });
+  const want: [number, string, string][] = [
+    [at("words", { slug: "tide" }), "/create/tide", "Open the post"], [at("directions", { input: { idea } }), `/create/directions/${idea}`, "Open it"], [at("explore", { input: { topic: "x" } }), "/create", "Open it"],
+    [at("angle", { input: { idea } }), "/create", "Open it"], [at("shortlist"), "/create", "Open it"], [at("run"), "/create", "Open it"],
+  ];
+  const study = at("study"), learn = at("learn");
+  want.push([study, `/styles/learn/carousel?job=${study}`, "Open it"], [learn, `/styles/learn/video?job=${learn}`, "Open it"]);
+  const { html } = await page("/settings"), bar = /<aside class="now" aria-label="In progress">.*?<\/aside>/s.exec(html)![0];
+  for (const [id, to, says] of want) assert.ok(new RegExp(`data-job="${id}".*?</div><a href="([^"]+)">([^<]+)`, "s").exec(bar)?.slice(1).join(" ") === `${to} ${says}`, `${id} ${to}`);
+});
+
+test("a page that is not there says so and leads back to the posts", async () => {
+  const { status, html } = await (await wizard()).page("/post/none");
+  assert.equal(status, 404);
+  assert.match(bodyOf(html), /<h1>This page doesn’t exist<\/h1>.*Posts shows all you have\..*<a class="b" href="\/">Go to Posts<\/a>/s);
+});
+
+test("what a button leaves out is said to the person without its name in the code, which goes to the log", async (t) => {
+  const log = t.mock.method(console, "error", () => undefined), { send } = await wizard();
+  assert.deepEqual(await send("job/stop", {}), { status: 400, said: { why: "Something is missing. Reload the page and try again" } });
+  assert.match(String(log.mock.calls[0]?.arguments[0]), /\bid\b/);
+});
+
+test("all ideas are on the page Ideas together, whichever list they are from, and another page leads to one of them", async () => {
+  const w = await wizard({ idea: ideaStep }), idea = (title: string, date?: string) => ({ title, hook: `${title} hook`, turn: "t", questions: [], now: { why: "w", ...(date ? { date } : {}) }, sources: [], scores: { surprise: title === "Weak" ? 1 : 2, map: 1, now: 1, fresh: 1 } }) as never;
+  const [old] = w.memory.addIdeas([idea("Old")], { list: "2026-12-01", from: "list" }), [weak, strong] = w.memory.addIdeas([idea("Weak", "2027-01-09"), idea("Strong", "2027-01-08")], { list: "2026-12-25", from: "list" });
+  const used = async (path: string) => [...bodyOf((await w.page(path)).html).matchAll(/data-do="idea\/pick" data-with="([^"]+)" aria-label="Use this idea: (\w+)"/g)].map((m) => [(JSON.parse(m[1].replaceAll("&quot;", '"')) as { idea: number }).idea, m[2]]);
+  assert.deepEqual((await used("/ideas")).sort(), [[old, "Old"], [strong, "Strong"], [weak, "Weak"]].sort());
+  assert.deepEqual((await used("/ideas")).at(-1), [weak, "Weak"], "best first");
+  const list = await w.page("/ideas?list=2026-12-01");
+  assert.deepEqual([list.status, list.headers.location], [302, "/ideas"], "there are no lists by day any more");
+  const chosen = async (path: string) => /aria-controls="the-idea-(\d+)" aria-pressed="true"/.exec(bodyOf((await w.page(path)).html))?.[1];
+  assert.equal(await chosen(`/ideas?idea=${weak}`), String(weak));
+  assert.match((await w.page("/ideas")).html, /<title>Ideas/);
+  assert.deepEqual([...(await w.page("/")).html.matchAll(/<a href="(\/ideas\?idea=\d+)">(\w+) hook<\/a>/g)].map((m) => [m[1], m[2]]), [[`/ideas?idea=${strong}`, "Strong"], [`/ideas?idea=${weak}`, "Weak"]]);
+});
+
+test("a post ready to be posted says when its facts are to be checked again before what to do, apart from what kind it is", () => {
+  const c = { slug: "visa", kind: "carousel", phase: "ready", title: "Visa", stage: "packed, and not noted as posted", next: "", notes: [], pictures: [{ n: 1, file: "1.jpg", made: 1 }], older: [], count: 1, todo: "files" } as Card;
+  const about = (more: object) => { const html = detailPage({ card: c, steps: [], fixes: [], video: false, says: [], packed: true, posted: false, hand: { caption: "", alts: [], packed: true, ...more } }); return { kind: plain(/<ul class="facts">.*?<\/ul>/s.exec(html)![0]), told: plain(/<h2>What to do next<\/h2>(.*?)<ol class="do">/s.exec(html)![1]) }; };
+  assert.deepEqual(about({}), { kind: "|Carousel of 1 slide|", told: "" });
+  assert.deepEqual(about({ freshUntil: "2027-01-24" }), { kind: "|Carousel of 1 slide|", told: "|Check the facts again if you post after 24 January.|" });
+  assert.match(about({ freshUntil: "2027-01-24", undated: 2 }).told, /^\|Check the facts again if you post after 24 January\. .*2 .*\.\|$/);
+});
+
+test("an idea that was used says so in the list and on its button, and only news has a day there", async () => {
+  const w = await wizard({ idea: ideaStep }), idea = (title: string, more: object = {}) => ({ title, hook: `${title}.`, turn: "t", questions: [], now: { why: "w", date: "2027-01-26" }, sources: [], scores: {}, ...more }) as never;
+  const [used, fresh, news] = w.memory.addIdeas([idea("Used"), idea("New"), idea("News", { kind: "news" })], { list: "2026-12-25", from: "list" });
+  w.memory.setIdea(used, "made");
+  const html = bodyOf((await w.page("/ideas")).html), row = (id: number) => plain(new RegExp(`<button type="button" id="idea-${id}".*?</button>`, "s").exec(html)![0]), pane = (id: number) => html.split(`<div id="the-idea-${id}" data-panel`)[1].split('<div id="the-idea-')[0];
+  assert.deepEqual([row(used), row(fresh), row(news)], ["|Used.|History and places|Used|", "|New.|History and places|", "|News.|News explained|Post by 26 January|"]);
+  assert.match(pane(used), /aria-label="Make another post from this idea: Used"/);
+  assert.doesNotMatch(pane(used), /Save for later|>Remove</, "it is no longer only an idea");
+  assert.match(pane(fresh), /aria-label="Use this idea: New"/);
+});
+
+test("Results lists the posts that have none yet, and says from when they can be added", async () => {
+  const w = await wizard({}, { views: true }), { memory } = w, list = async () => plain(/<ul class="rows ask">.*?<\/ul>/s.exec(bodyOf((await w.page("/results")).html))?.[0] ?? "");
+  assert.equal(await list(), "");
+  memory.addPosted({ post: "tide", where: "Instagram", day: "2026-12-22" });
+  memory.addPosted({ post: "visa", where: "YouTube", day: "2026-12-23" });
+  memory.addPosted({ post: "gone", where: "YouTube", day: "2026-12-01" }); // archived, so there is no page of it
+  memory.addPosted({ post: "tide", where: "youtube", day: "2026-12-23" }); // as a command noted it
+  assert.equal(await list(), "|The &lt;b&gt;tide&lt;/b&gt; that waits|Instagram, posted on 22 December|Add its views|The &lt;b&gt;tide&lt;/b&gt; that waits|YouTube, posted on 23 December|Add its views from 30 December|Visa|YouTube, posted on 23 December|Add its views from 30 December|");
+  assert.match((await w.page("/post/tide")).html, /<section id="posted">.*<b>Instagram<\/b><span>22 December 2026<\/span>.*<b>YouTube<\/b><span>23 December 2026<\/span>/s);
+  assert.match((await w.page("/results")).html, /<a class="next" href="\/post\/tide#posted">Add its views<\/a>/);
+  memory.addResult({ post: "tide", where: "instagram", kind: "story", format: "story", posted: "2026-12-22", read: "2026-12-29", views: 10 } as never);
+  assert.doesNotMatch(await list(), /tide.*Instagram/);
+});
+
+test("on Results posts with one title are told apart by their folder, and others are not", async () => {
+  const w = await wizard({}, { views: true }), { memory, put } = w, page = async () => bodyOf((await w.page("/results")).html);
+  put({ "topics/wave/story.ts": story("wave", { title: "The wave" }), "topics/wave-two/story.ts": story("wave-two", { title: "The wave" }) });
+  for (const post of ["wave", "wave-two", "visa"]) memory.addPosted({ post, where: "Instagram", day: "2026-12-22" });
+  const list = [.../<ul class="rows ask">(.*?)<\/ul>/s.exec(await page())![1].matchAll(/<li>.*?<\/li>/gs)].map(([li]) => `${/href="([^"]+)"/.exec(li)![1]} ${plain(li)}`).sort();
+  assert.deepEqual(list, [
+    "/post/visa#posted |Visa|Instagram, posted on 22 December|Add its views|",
+    "/post/wave#posted |The wave|Instagram, posted on 22 December, Folder: wave|Add its views|",
+    "/post/wave-two#posted |The wave|Instagram, posted on 22 December, Folder: wave-two|Add its views|",
+  ]);
+  for (const [i, post] of ["wave", "wave-two", "visa", "tide"].entries()) memory.addResult({ post, where: "Instagram", kind: "story", format: "story", posted: "2026-12-10", read: "2026-12-29", views: 100 + i } as never);
+  const rows = [...(await page()).matchAll(/<tr><td>.*?<\/td><td>(.*?)<\/td><td>(\d+) on/gs)].map(([, post, views]) => `${views} ${plain(post)}`).sort();
+  assert.deepEqual(rows, ["100 The wave, |History and places, story, Folder: wave|", "101 The wave, |History and places, story, Folder: wave-two|", "102 Visa, |History and places, story|", "103 The &lt;b&gt;tide&lt;/b&gt; that waits, |History and places, story|"]);
+});
+
+test("a post with no page any more is counted and named on Results, so that its views are not forgotten", async () => {
+  const w = await wizard({}, { views: true }), { memory, put } = w, page = async () => bodyOf((await w.page("/results")).html), left = async () => [...(await page()).matchAll(/<p class="soft gone">(.*?)<\/p>/g)].map((m) => m[1]);
+  put({ "posted/fort/topic/story.ts": "", "posted/monk/topic/story.ts": "" });
+  assert.deepEqual(await left(), []);
+  memory.addPosted({ post: "fort", where: "instagram", day: "2026-12-01" });
+  assert.deepEqual(await left(), [`1 archived post has no views yet: fort on Instagram. Ask ${ASSISTANT.name} to add them.`]); // also where no other post waits
+  assert.match(await page(), /<h2>Posts without results<\/h2>/);
+  memory.addPosted({ post: "fort", where: "YouTube", day: "2026-12-01" });
+  memory.addPosted({ post: "monk", where: "YouTube", day: "2026-12-02" });
+  memory.addPosted({ post: "<b>lost", where: "YouTube", day: "2026-12-02" });
+  assert.deepEqual(await left(), [`2 archived posts have no views yet: fort on Instagram, fort on YouTube, monk on YouTube. Ask ${ASSISTANT.name} to add them.`, "1 post is no longer in Jauntcut and has no views: &lt;b&gt;lost on YouTube."]);
+  memory.addResult({ post: "monk", where: "YouTube", kind: "story", format: "story", posted: "2026-12-02", read: "2026-12-29", views: 10 } as never);
+  assert.match((await left())[0], /^1 archived post has no views yet: fort on Instagram, fort on YouTube\./);
 });

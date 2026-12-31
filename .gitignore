@@ -50,3 +50,6 @@ posted
 !site/**/*.mp4
 !site/**/*.jpg
 !site/**/*.png
+
+# The examples of the styles that come with the tool. Where their photos are from is in brand/styles/credits.json
+!brand/styles/*.jpg

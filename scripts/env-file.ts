@@ -26,7 +26,7 @@ const change = (root: string, key: string | undefined) => {
   }
   const now = kept.join(""), before = parseEnv(was), after = parseEnv(now);
   // A value over several lines can hold one that looks like ours. Then nothing is touched.
-  if (rest(before) !== rest(after) || after[VOICE_KEY] !== key) throw new Refused("The file .env is written in a way that can’t be changed safely from here. Change the line for the key by hand");
+  if (rest(before) !== rest(after) || after[VOICE_KEY] !== key) throw new Refused(`The key can’t be ${key === undefined ? "removed" : "saved"} from here, because of how the file .env is written. Open .env in the Jauntcut folder with a text editor (press Command + Shift + Period to see it in Finder) and ${key === undefined ? "delete the line with your key yourself" : `write the key there yourself, on a line of its own: ${VOICE_KEY}=your key`}`);
   const file = at(root), next = `${file}.new`; // .env.new is kept out of git too
   rmSync(next, { force: true });
   try {

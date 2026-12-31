@@ -20,7 +20,6 @@ writing and design behind it. It is for anyone who runs Jauntcut on their own Ma
 
 - Scheduling, sending, or connecting Instagram or YouTube.
 - Reels from your own clips. They are made with the commands.
-- Typing straight into the words. You ask for a change and accept the new version.
 - Windows, a hosted version, or several people on one copy.
 
 **What would make it a failure, even if it works**
@@ -32,7 +31,8 @@ writing and design behind it. It is for anyone who runs Jauntcut on their own Ma
 
 ## The steps
 
-You can go back to any step you have reached, and forward only past what is approved.
+You can go back to any step you have reached, and forward only past what is approved. Some steps have another name on the page than in the code and here:
+Directions is shown as **Outline**, Words as **Research**, Look as **Design** and Finish as **Final files**. Idea is one screen with the page Ideas.
 
 | Step | You | The assistant | Jauntcut |
 | --- | --- | --- | --- |
@@ -40,9 +40,9 @@ You can go back to any step you have reached, and forward only past what is appr
 | 2. Directions | choose a style or leave it open; pick one of three, change one, or ask for others | three rough versions, slide by slide, with real photos | checks them, draws the strips, makes the post's folder |
 | 3. Words | read, ask for changes, approve | writes with sources, rewrites lines | runs the script check |
 | 4. Look | look, comment, approve | designs, looks at its own stills, fixes | draws and checks stills |
-| 5. Voice (video) | confirm the credits, listen | nothing | records, mixes the sounds |
+| 5. Voice (video) | confirm the credits, listen | nothing | looks at the ElevenLabs plan and records nothing on a free one, records, mixes the sounds |
 | 6. Preview | watch it play or swipe through it, change words, a photo or a picture where you stopped, say it is right | nothing, or the change you ask for | plays the post live, checks the changed pictures again |
-| 7. Finish | check the caption, make the files | writes a video's caption | makes the video or slides, packs them |
+| 7. Finish | make the files, check the caption, put all files in one folder | writes a video's caption | makes the video or slides, packs them |
 
 **Idea.** Exploring a topic brings back up to three angles. Each is a full idea and passes the same checks as a fetched one.
 If the sources are too thin for three, it says so. An idea like one you covered gets a warning with a link, not a block.
@@ -59,8 +59,9 @@ says of each why it states no fact, and you confirm that list. There is no way r
 its idea, then writes one scene at a time. Each is kept at once, so what is broken off costs one scene. It can draw only a
 limited number of times, then stops and shows what is left. Every design is kept, so you can go back to the one before.
 
-**Voice.** Record is the yes, after the exact words and about how many credits. It stays closed until Settings has the key and
-the day the paid voice plan started: the free plan allows no commercial use, and packing refuses such a voice.
+**Voice.** Record is the yes, after the exact words and about how many credits. It stays closed until Settings has the key. Right before it
+records, Jauntcut asks ElevenLabs which plan it is, and records nothing on a free one or a trial: that plan allows no commercial use, and packing refuses such a voice.
+Where ElevenLabs doesn't say, you do, for that day only.
 
 **Preview.** The post plays in the page without being made: a video with its voice and movement, a carousel to swipe. It is put
 together in a moment from the files as they are, so what you change shows at once. It opens as soon as there is a design, whatever is approved; until the
@@ -71,7 +72,7 @@ screen does not.
 The design is code, so it runs in a sealed frame, at an address of its own that the app's page and its secret are closed to. It can
 reach its own photos, sounds and typefaces, and nothing else. See `scripts/live.ts`.
 
-**Finish.** The files are packed for posting by hand. **I posted it** asks where and when, so the post counts as covered. It then stands under “out” on the Posts page. The same button is on the page of every packed post, also of one made without these steps.
+**Finish.** The files are packed for posting by hand. **Mark as posted** asks where and when, so the post counts as covered. It then stands under **Posted** on the Posts page. The same button is on the page of every packed post, also of one made without these steps.
 
 **Going back.** Changing something approved undoes its own approval and those after it. The screen says first what that costs.
 
@@ -145,7 +146,7 @@ from its files, and the database never holds a copy of that.
 | What was posted, where and when | repeats, results |
 | Pages read, with the day | reading old facts again |
 | Preferences, one sentence each | every writing and design job |
-| Choices, such as language and narrator | defaults |
+| Choices, such as language and voice, and what was seen of the ElevenLabs plan | defaults, and which recordings may be used |
 | Approvals, with a fingerprint of what was approved | the steps |
 | Jobs | progress, Continue |
 | Results you type | ranking ideas |

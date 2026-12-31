@@ -21,9 +21,10 @@ type About = Omit<ToolCtx, "handIn" | "say" | "opened" | "command">;
 export const WORDS_KINDS = ["write-words", "change-line", "change-words"] as const;
 const ONE = z.object({ n: z.number().int().min(0), print: z.string(), how: z.enum(HOWS), wish: z.string().optional(), text: z.string().optional() });
 const slugOf = (ctx: About) => {
-  if (!ctx.job.slug) throw new Refused("This job has no post");
+  if (!ctx.job.slug) throw new Refused("This task belongs to no post");
   return ctx.job.slug;
 };
+const found = (n: number) => `The check found ${n} ${n === 1 ? "problem. Fixing it" : "problems. Fixing them"} now`;
 const back = (what: string[]) => `Not taken yet. Put this right and hand it in again:\n${[...new Set(what)].map((w) => `- ${w}`).join("\n")}`;
 // Which version of the words this job has seen: the one it was started on, or the last it read.
 const seen = new Map<number, string>();
@@ -96,7 +97,7 @@ const saveWords = tool({
       errors.push(...asked.filter((q) => !has.has(plain(q))).map((q) => `the idea promised to answer "${plain(q)}": put it in questions word for word, with its answer or why it is left open`));
     }
     if (errors.length) {
-      ctx.say(`The check found ${errors.length} ${errors.length === 1 ? "thing" : "things"} to put right`);
+      ctx.say(found(errors.length));
       return back(errors);
     }
     rememberPages(ctx, p.data.sources);
@@ -106,7 +107,7 @@ const saveWords = tool({
       ctx.handIn({ ...r, written: (await loadWords(ctx, slug)).version });
       ctx.memory.changeJob(ctx.job.id, { settled: true });
     } else ctx.handIn(r);
-    ctx.say(`The words passed the check: ${many}`);
+    ctx.say(`The text passed the check: ${many}`);
     return `Taken: ${many}. ${first ? "They are in the post, for the person to read." : "The person sees them beside the old ones."} You are done, unless you know something is wrong in them.${sweeps(next, today)}`;
   },
 });
@@ -130,7 +131,7 @@ const proposeLine = tool({
     if (next.kind === "story" && lookOf(ctx.memory, ctx.root, slug) === "both" && !next.it.lines[about.n - 1]?.photo && p.data.searches?.length) errors.push("searches: this line is drawn, so it takes no search");
     errors.push(...newProblems(before.problems, after.problems), ...(about.n ? heard(next, about.n) : []), ...reasonsMissing(unexplained(ctx.memory, slug, after.alone, whys, before.alone)));
     if (errors.length) {
-      ctx.say(`The check found ${errors.length} ${errors.length === 1 ? "thing" : "things"} to put right`);
+      ctx.say(found(errors.length));
       return back(errors);
     }
     rememberPages(ctx, p.data.sources ?? []);
@@ -150,7 +151,7 @@ const cannotDo = tool({
     const said = RESULT.safeParse({ cannot: why });
     if (!said.success) return back(zodSays(said.error));
     ctx.handIn(said.data);
-    ctx.say("It can’t be done as asked");
+    ctx.say("This change is not possible");
     return "Noted. The person reads your reason. You are done.";
   },
 });
@@ -288,7 +289,7 @@ const HOW: Record<How, (wish: string, text?: string) => string> = {
 
 const kind = (name: (typeof WORDS_KINDS)[number], turns: number, tools: JobKind["tools"], prompt: JobKind["prompt"]): JobKind => ({
   name, web: true, code: false, draws: false, turns, tools, prompt,
-  done: (r) => (r === undefined ? "It stopped before it handed anything in" : RESULT.safeParse(r).success ? undefined : "What it handed in can’t be read"),
+  done: (r) => (r === undefined ? "It stopped before it was finished. Try again" : RESULT.safeParse(r).success ? undefined : "The result could not be opened. Try again"),
 });
 export const wordsJobs: JobKind[] = [
   kind("write-words", 80, [saveWords, cannotDo, readWords], async (ctx) => {
@@ -314,7 +315,7 @@ export const wordsJobs: JobKind[] = [
     const slug = slugOf(ctx), { w } = await loadWords(ctx, slug), about = ONE.safeParse(ctx.job.input);
     if (!about.success) throw new Refused("This job does not say which line it is about");
     const { n, print, how, wish = "", text } = about.data, holds = unitOf(w, n) === undefined ? [] : holdsOn(w, n);
-    if (printOf(w, n) !== print) throw new Refused("It has changed since you asked: ask again");
+    if (printOf(w, n) !== print) throw new Refused("This line has changed. Ask again");
     return {
       system: system(ctx, slug, w, "You change one piece of a post that is already written. The rest stays as it is."),
       ask: [...(await material(ctx, slug, w)), `The whole post, so that yours fits in:\n${shown(w)}`, `Change only this: ${nameOf(w, n).toLowerCase()}.\n${JSON.stringify(oneOf(w, n), null, 1)}`, HOW[how](wish, text),

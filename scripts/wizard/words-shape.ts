@@ -11,6 +11,7 @@ import { versionOf } from "../mcp-files";
 import { numbersIn } from "../number-rules";
 import { checkPost } from "../post-rules";
 import { checkScript } from "../script-rules";
+import { sayDay } from "./idea-view";
 import { samePage } from "./opened";
 import type { Searches } from "./searches";
 import { sweepingIn } from "./sweeping";
@@ -369,10 +370,10 @@ export const untouchedIn = (w: Words, g: Pick<StoredAll, "lines" | "slides" | "c
 export const searchesIn = (g: StoredAll): Searches => Object.fromEntries((g.searches ?? []).map((s) => [s.n, s.words]));
 
 // ---- what else a change touches, for a person to see ----
-const differs = (d: Differ[] | undefined) => (d ?? []).map((x) => `The sources disagree on ${x.about}: ${x.says.map((s) => `${s.who} says ${s.what}`).join("; ")}. What the words do: ${x.does}`);
+const differs = (d: Differ[] | undefined) => (d ?? []).map((x) => `The sources disagree on ${x.about}: ${x.says.map((s) => `${s.who} says ${s.what}`).join("; ")}. What the text does: ${x.does}`);
 const said = (w: Words): string[] => (w.kind === "story"
-  ? [`The title is “${w.it.title}”`, ...w.it.sources.flatMap((s) => (s.backs ?? []).map((b) => `“${b}” stands on ${s.url}${s.checked ? `, read on ${s.checked}` : ""}`)), ...differs(w.it.differ), ...(w.it.questions ?? []).map((q) => ("answer" in q ? `“${q.ask}” is answered by “${q.answer}”` : `“${q.ask}” is left open: ${q.leftOpen}`)), ...cuesOf(w.it.sound).map((c) => `The sound ${c.what} lands on “${c.on}”${c.until ? ` and ends on “${c.until}”` : ""}`)]
-  : [`The title is “${w.it.title}”`, ...w.it.facts.flatMap((f) => f.backs.map((b) => `“${b}” stands on ${f.url}, read on ${f.checked || "no day"}`)), ...differs(w.it.differ), ...(w.it.own ?? []).map((o) => `“${o}” is our own number, not a fact`)]);
+  ? [`The title is “${w.it.title}”`, ...w.it.sources.flatMap((s) => (s.backs ?? []).map((b) => `Source for “${b}”: ${s.url}${s.checked ? `, checked on ${sayDay(s.checked)}` : ""}`)), ...differs(w.it.differ), ...(w.it.questions ?? []).map((q) => ("answer" in q ? `The question “${q.ask}” is answered with “${q.answer}”` : `The question “${q.ask}” is not answered: ${q.leftOpen}`)), ...cuesOf(w.it.sound).map((c) => `The sound ${c.what} starts at “${c.on}”${c.until ? ` and ends at “${c.until}”` : ""}`)]
+  : [`The title is “${w.it.title}”`, ...w.it.facts.flatMap((f) => f.backs.map((b) => `Source for “${b}”: ${f.url}, ${f.checked ? `checked on ${sayDay(f.checked)}` : "no check date"}`)), ...differs(w.it.differ), ...(w.it.own ?? []).map((o) => `“${o}” is our own number or time`)]);
 export const alongside = (before: Words, after: Words) => {
   const a = said(before), b = said(after);
   return { gone: a.filter((x) => !b.includes(x)), come: b.filter((x) => !a.includes(x)) };

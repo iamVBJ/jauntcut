@@ -178,16 +178,16 @@ Hindi in Latin letters: people type it that way.
 | Kind | In the list | Where candidates come from |
 | --- | --- | --- |
 | history and places | `story` | anniversaries with a place on the map, 2 to 6 weeks ahead; places looked up far more than usual on Wikipedia; trending Google searches that are places |
-| in season | `seasonal` | Wikivoyage's featured places for the next three months, judged on NASA's 25-year climate averages; yearly festivals on Wikidata |
-| offbeat | `offbeat` | Wikivoyage's lesser-known picks, judged the same way |
-| trip | `trip` | Wikivoyage's routes up to 800 km across, judged at the middle of their stops |
-| tip | `tip` | what people type into Google, and two weeks of news on visas and new flights: leads only |
+| where to go this season | `seasonal` | Wikivoyage's featured places for the next three months, judged on NASA's 25-year climate averages; yearly festivals on Wikidata |
+| places few people know | `offbeat` | Wikivoyage's lesser-known picks, judged the same way |
+| trip plans | `trip` | Wikivoyage's routes up to 800 km across, judged at the middle of their stops |
+| travel tips | `tip` | what people type into Google, and two weeks of news on visas and new flights: leads only |
 | what if | `whatif` | what people type into Google after "what if" |
 | space and technology | `space` | rocket launches with a known day, asteroids passing by, NASA's news, anniversaries in science, science and technology headlines |
-| how it works | `how` | what people type into Google after "how does", "why do" and the like |
+| how things work | `how` | what people type into Google after "how does", "why do" and the like |
 | facts | `fact` | what people ask Google; subjects looked up far more than usual on Wikipedia, without people, shows and matches; Wikipedia's "did you know" |
 | farming and food | `farming` | what people ask Google about farmers, crops, rice, coffee; two weeks of farming news; dates in farming |
-| defence | `defence` | what people ask Google about submarines, jets, tanks, missiles, radar; two weeks of defence news; dates in military history |
+| army and defence | `defence` | what people ask Google about submarines, jets, tanks, missiles, radar; two weeks of defence news; dates in military history |
 | news explained | `news` | what Wikipedia's editors chose from today's news, world and national headlines, trending searches |
 
 Lookups are ranked by how many times a place's usual day they reached. A place with fewer than 100 lookups
@@ -241,11 +241,12 @@ npm run ideas -- start 3 <name>          # story, carousel or reel after the nam
 It starts the post with the idea's title, hook, questions and sources in place, and marks the idea as picked. An
 idea for a reel becomes a narrated video, unless you say `reel`, for your own clips. What the idea doesn't know,
 like which words a source stands behind, is left empty for the check to ask for. News takes its last day along, as
-`goodUntil` in `post.ts`: after it, no voice is recorded, and the post is not packed. For the others press **Later** or
-**Not for me** in [Create post](#create-post); ideas picked or turned down are refused in later weeks.
+`goodUntil` in `post.ts`: after it, no voice is recorded, and the post is not packed. For the others press **Save for later**, or
+**Remove** in the menu with three dots, in [Create post](#create-post); ideas picked or turned down are refused in later weeks.
 
 **The list learns from your posts.** It knows which idea a post came from when you began it with `start` or
-in Create post; for a post you started yourself, say it with `npm run ideas -- made <number> <name>`. A week after posting, type in what the app shows:
+in Create post; for a post you started yourself, say it with `npm run ideas -- made <number> <name>`. A week after posting, type in what Instagram or YouTube shows. This is done with the
+command: the page for it is built, and put away for now.
 
 ```bash
 npm run results <name> insta views=12.4K saves=310 posted=2027-01-26
@@ -267,7 +268,7 @@ npm run script <slug>    # is it 75 to 120 s, are 5 questions answered, does eve
 npm run map <slug>       # the coastline it needs
 npm run photos <slug> find "words"   # real photos and old pictures, with their licences
 npm run frames <slug>    # stills, no video; before there is a voice, on estimated times
-npm run voice <slug>     # records the narrator; uses ElevenLabs credits, needs ELEVENLABS_API_KEY in .env
+npm run voice <slug>     # records the voice; uses ElevenLabs credits, needs ELEVENLABS_API_KEY in .env and a paid plan
 npm run sound <slug>     # waves, wind and effects under the voice
 npm run studio           # watch it live
 npm run render <slug>    # checks, then makes the video
@@ -314,18 +315,25 @@ Press **Create post** and go through the steps: seven for a video, six for a car
 
 | Step | You | Behind it |
 | --- | --- | --- |
-| Idea | pick one from your list, or type any topic | finds new ideas, or reads up on yours and brings back three angles with their sources |
-| Directions | choose a [style](#styles) or let Jauntcut choose, and the language; then pick one of three rough versions, built on what [good carousels have in common](#learn-styles), change one, or ask for three others. Or choose video or carousel, drawn or photos, yourself | looks for free photos and thinks up three ways to tell the idea, slide by slide. Small copies go into `.cache/directions/`. If the photo archive is too busy, it goes on without and marks the places that still need a photo |
-| Words | read them line by line; ask for a change, a shorter line or a better source | writes them from pages it opened, and checks every number |
-| Look | see the stills; pick and swap photos; ask for a change | designs the scenes or slides for this subject, and keeps every earlier design |
-| Voice | press Record, for a video | records once for each yes with the narrator you chose for that language in Settings, then mixes the sounds of the place |
+| Idea | choose a topic, then an idea from the list, or search for any topic of your own | finds new ideas, or reads up on yours and brings back three angles with their sources |
+| Outline | choose a [style](#styles) or let Jauntcut choose, and the language; then choose one of three short outlines, built on what [good carousels have in common](#learn-styles), change one, or ask for three new ones. Or **skip the outline** and choose video or carousel, drawings or real photos, yourself | looks for free photos and thinks up three ways to tell the idea, slide by slide. Small copies go into `.cache/directions/`. If the photo archive is too busy, it goes on without and marks the places that still need a photo |
+| Research | read the text line by line, answer what stands under **To check**, look at the questions it answers and at the sources; edit it yourself, or ask for a change, a shorter line or a source | writes it from pages it opened, and checks every number |
+| Design | with real photos, first choose and swap those, also with **a photo from this Mac**; then look at the pictures and ask for a change, or for a completely new design | designs the scenes or slides for this subject, and keeps every earlier design |
+| Voice | press **Make the recording**, for a video, and listen | looks at your ElevenLabs plan first, records once for each yes with the voice you chose for that language in Settings, then mixes the sounds of the place |
 | Preview | watch it play, or swipe through it, before anything is rendered. Stop anywhere and change the words, the photo or the picture there | plays the real design live in the page, and checks what you changed |
-| Finish | watch it, edit the caption, open the folder | renders and checks, or exports the slides, and packs the post |
+| Final files | make the video or the slides, look at them, save the caption, then press **Save files**, which puts all of them in one folder, open it with **Show in Finder** and read **How to post it** | renders and checks, or exports the slides, and packs the post |
+
+From Research on, what waits for you stands in a bar at the foot of the page, with the one button that is next.
 
 **Claude** does the research, writing and design through Claude Code on your Mac, signed in as you: it uses your own
 plan's limit, and there is no Claude key to get. If the limit is reached, the job waits and says until when. Without Claude,
 the commands below still work. **ElevenLabs** records the voice and needs its key, saved under **Settings**: it goes
 into `.env`, and no page shows it again. It uses credits, so nothing is recorded without your press.
+
+**A voice from ElevenLabs' free plan may not be used in posts,** also not after you pay. So Jauntcut looks at your plan when you save the key, when you press
+**Check the plan** in Settings, and right before each recording, and records nothing on a free plan or a trial. No date is typed any more. If you limit what the
+key may do, it must still be allowed to make speech, and to read your voices and your account. If ElevenLabs doesn't say which plan you have, Jauntcut asks
+you, and your answer counts for that day only. For a recording made before Jauntcut looked, the Voice step asks whether you had a paid plan on that day.
 
 A job can use only the tools Jauntcut gives it. It runs no commands and reads no files of yours. A job that reads the web can't write
 code, and the one that writes a design can't read the web. A design is code, though, which then runs on your Mac to be drawn. It is
@@ -333,8 +341,20 @@ checked first and refused if it reaches for files or the internet, and it is dra
 lowers the risk a lot and can't remove it. A source counts only if the
 page was really opened. Whether the page says what the line says is for you to read.
 
-The rest of the screen shows every post with how far it is and what is wrong with it, your ideas and how posts did. It only
-answers this Mac, and no website can press its buttons or read its pages. Other programs and other accounts on the same Mac could:
+The other pages:
+
+- **Posts** shows what is in progress first, then what is finished, a few ideas to post soon, and what is posted. Each post says how far it is and what is
+  next. After you posted one, press **Mark as posted** on its page: you can change the app or the date later, take it back, or add another place.
+- **Ideas** is the same screen as the first step: the topics, the list with a search, and the idea you chose. Most ideas are good on any day. Only one that goes out of date
+  says until when, and one that is too late stands at the end.
+- **Series** and **Styles**, [below](#styles).
+- **Settings** has a part each for Claude, ElevenLabs, the voices, new posts, the ideas you get, your rules, and the backup.
+  Under **Voices** each language starts with a voice of ElevenLabs' Voice Library, with a sample to play. **Change voice** lists the
+  voices of your account and of the library for that language, once your key is saved. The first ones are in `scripts/first-voices.ts`.
+
+How posts did, with their views, has a page too. It is put away for now, with `views` in `scripts/later.ts`. The numbers, the command and the ranking of ideas stay.
+
+The screen only answers this Mac, and no website can press its buttons or read its pages. Other programs and other accounts on the same Mac could:
 stop it with Ctrl+C when you are done if you share the Mac.
 
 ### Styles
@@ -342,12 +362,16 @@ stop it with Ctrl+C when you are done if you share the Mac.
 A style is how a video or a carousel is told: the order, the length, what the pictures are made of and how the words stand. It is no
 finished look. Each post still gets pictures, colours and one idea of its own. For videos the **Styles** page has four to begin with: Sea chart,
 Red line photos, Paper map, and Dark photos and diagrams, which is the only way to have real photos and drawings in one video.
+The page is a shelf of pictures, with a half for videos and one for carousels. The style you choose there stands below, with all it holds.
 
-- **Use it** keeps a style for the next directions. You can also choose one there.
-- The four stay as they are. You can hide one, or **make a copy** and change that. A post keeps its own copy of its style, so
+- **Use for my next video** (or **carousel**) keeps a style for the next outlines. You can also choose one there. **Let Jauntcut choose** takes it back.
+- Every style has a picture. The first there is of these: one you put there with **Change the picture** (your own styles only), a post you made in it, pictures of the post it was
+  learned from, an example, or a cover drawn from its name. The page says which it is.
+- The four stay as they are. You can hide one, or press **Make a copy** and change that. A post keeps its own copy of its style, so
   changing or deleting one later touches no post.
 - A playful style is refused for a subject people were hurt by, and a serious one is offered instead.
-- A **series** has a name, a video style and a number that goes up by itself. You can change the number of a post under Look.
+- A **series** has a name, a video style and a number that goes up by itself. It has a page of its own, **Series**: create one there, and press **Use for my next video**.
+  You can change the next number there, and the number of a post under Design.
 - Countries on a map have their real shape. They need two files of borders on this Mac: `npm run map` names them and where they
   are ([more](docs/blueprint.md#country-borders)). Without them a map shows coasts only.
 - No style changes the checks on sources, licences, numbers and what can be read.
@@ -356,36 +380,43 @@ Jauntcut checks that the parts a style needs are there. Whether the style was fo
 
 #### Learn styles
 
-Paste the link of a post you like. Jauntcut works out how it is told, and shows you. You put right what is wrong, then **save the style**
-under a name for your own posts, or **throw it away**.
+At the end of the Styles page, **Learn from a video** or **Learn from a carousel** takes the link of a post you like. Jauntcut works out how it is told, and shows you.
+You put right what is wrong, then press **Save the style**, or **Don't save**.
 
 | The post | How it is seen |
 | --- | --- |
 | A public YouTube video, up to 3 minutes | it plays in the page, and two pictures a second are taken while you watch |
 | A public Instagram carousel | you press its arrow from slide to slide, and each is taken. A picture that is no slide can be taken out again |
 | A public Instagram reel | you press play. One with a song from Instagram's library plays only on Instagram: use a recording |
-| Anything else | drop in a recording of your screen, or screenshots of 3 to 20 slides |
+| Anything else | for a video, **add a screen recording**; for a carousel, **add screenshots** of 3 to 20 slides |
+
+An Instagram link with `/p/` can be a video or a carousel: it is what you chose. The link of a video doesn't open under **Learn from a carousel**, and you are
+led to the other page.
 
 - A link needs Chrome or Edge. The browser asks first whether Jauntcut may see this tab, and only the post itself is taken. Nothing is downloaded, and
   you sign in nowhere.
 - The pictures, at most 40 of a video, go to your assistant's service under your own plan. The link doesn't, but a name that can be seen in the pictures
-  does: Instagram shows the account and its likes around a post. They are few, small and private, and deleted once you save the style or throw it away, or
-  once they are a day old, at the latest when the app is next open. The conversation isn't saved on your Mac. The terms of YouTube and Instagram are for you to read.
+  does: Instagram shows the account and its likes around a post. They are few, small and private, and deleted once you save the style or don't, or
+  once they are a day old, at the latest when the app is next open. All that stays of a saved style is one small collage, below. The conversation isn't saved on your Mac. The terms of YouTube and Instagram are for you to read.
+- When you save, Jauntcut picks up to four of the pictures that differ most and keeps them as one small collage, the **thumbnail** of the style, until a post you made in
+  it, or a picture you choose, takes its place. It stays on this Mac, in `.cache/styles/`, never in git, and goes when you delete the style. It can show a name that stood in the
+  pictures. If it can't be made, the style has a cover drawn from its name.
 - It learns how a post is told, not its words, pictures, exact colours or lettering. It hears nothing. What pictures alone don't tell, you fill in.
 - One post is no proof of what works. So a saved carousel whose link you gave is also counted with the others on that kind of topic: a place to go, history, how things
-  work, news. What is seen in five posts from three accounts, and in more than half of those that could tell, is listed as what **most of them do**, and the
-  directions of your next carousel are built on it. It starts with nine travel carousels. You can turn each off, or take a post away.
+  work, news. What is seen in five posts from three accounts, and in more than half of those that could tell, is listed under **What good carousels have in common**, and the
+  outlines of your next carousel are built on it. It starts with nine travel carousels. Each has a switch to turn it off, and you can take a post away.
 
 ### What it remembers, and keeping a copy
 
-Ideas, what you covered, your choices, preferences, styles, series, carousels it learned from, approvals and results are in `jauntcut.db`. The first time you run this version,
+Ideas, what you covered, your choices, your rules, styles, series, carousels it learned from, approvals and results are in `jauntcut.db`. The first time you run this version,
 what was in `ideas/` and `results.json` is read into it, and those files are kept in `ideas/before-database/`.
 
-**Settings, Back up** copies it with your posts, photos, sounds and packed files to a folder you choose, on another disk if you can.
+**Settings, Backup** copies it with your posts, photos, sounds, packed files and the pictures of your styles to a folder you choose, on another disk if you can.
 Finished videos in `out/`, your own clips in `inbox/` and songs in `music/` are not in it, and neither is your key.
 
 To bring a copy back: stop the screen with Ctrl+C, move the present `jauntcut.db` and any `jauntcut.db-wal` and `jauntcut.db-shm`
-out of the folder, then copy everything inside the backup into Jauntcut's folder. Start the screen again and save your key once more.
+out of the folder, then copy everything inside the backup into Jauntcut's folder, also the hidden folder `.cache`
+(in Finder, Cmd+Shift+. shows it): the pictures of your styles are in there. Start the screen again and save your key once more.
 
 ## Posting
 

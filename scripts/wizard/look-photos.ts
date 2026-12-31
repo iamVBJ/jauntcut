@@ -1,12 +1,14 @@
-// The photos of a post, as the Look step sees them: what was found for each line or slide, what was taken, and
+// The photos of a post, as the Design step sees them: what was found for each line or slide, what was taken, and
 // where each goes. That is in its name: line-3, or slide-1-2 for one that runs over two. The app gives the names, so
 // nothing a stranger called a picture gets into a design. photos.json stays the only record of licence and credit.
 import { execFileSync } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
 import { WIDTH } from "../../src/carousel/schema";
+import { ASSISTANT } from "../assistant";
 import { type Found, type Photo, shownOf, titlesFor } from "../photo-rules";
 import { readJson } from "../topic-files";
 import { topicDir } from "./files";
@@ -22,8 +24,12 @@ const FINDS = z.record(z.string(), z.array(PHOTO.extend({ file: z.string(), thum
 export const photosOf = (root: string, slug: string): Record<string, Photo> => {
   const file = join(topicDir(root, slug), "photos.json");
   if (!existsSync(file)) return {};
-  const p = z.record(z.string().regex(NAME), PHOTO).safeParse(readJson(file));
-  if (!p.success) throw new Refused("The list of photos of this post can’t be read: topics/…/photos.json was changed by hand");
+  let list: unknown;
+  try {
+    list = readJson(file);
+  } catch { /* said below */ }
+  const p = z.record(z.string().regex(NAME), PHOTO).safeParse(list);
+  if (!p.success) throw new Refused(`The photo list of this post can’t be read, because its file was edited outside Jauntcut. Ask ${ASSISTANT.name} to repair it. It holds the credits of your photos, so do not delete it`);
   return p.data;
 };
 export const photoFile = (root: string, slug: string, name: string) => join(root, "public", slug, "photos", `${name}.jpg`);
@@ -93,8 +99,8 @@ export const photosStand = (root: string, slug: string, unit: Unit, count: numbe
     taken, loose: taken.filter((t) => !t.at.length), spare: taken.filter((t) => t.at.length && !t.at.some((n) => need.includes(n))), without: need.filter((n) => !taken.some((t) => t.at.includes(n))),
     // What a photo needs to be used at all. The same is asked again when it is drawn, and when the post is packed.
     wrong: taken.flatMap(({ name, photo: p }) => [
-      ...(existsSync(photoFile(root, slug, name)) ? [] : [`The picture ${name} is gone from this Mac: swap it for another`]),
-      ...(p.from !== "own" && (!p.licence || !p.page || (/^CC BY/i.test(p.licence) && !p.by)) ? [`The photo ${name} has no licence or name to credit: swap it for another`] : []),
+      ...(existsSync(photoFile(root, slug, name)) ? [] : [`The photo ${name} is no longer on this Mac. Choose another one`]),
+      ...(p.from !== "own" && (!p.licence || !p.page || (/^CC BY/i.test(p.licence) && !p.by)) ? [`The photo ${name} has no licence or no name for the credit. Choose another one`] : []),
     ]),
   };
 };
@@ -107,30 +113,40 @@ const isPicture = (b: Buffer) => {
 // A path as it is typed, or as Finder copies it: with quotes round it, or ~ for the home folder.
 export const ownPicture = (typed: string): string => {
   const path = typed.trim().replace(/^(['"])(.*)\1$/, "$2").replace(/^~(?=\/)/, homedir());
-  if (!isAbsolute(path)) throw new Refused("Give the whole path of the file. In Finder, click the picture with the right button, hold the Option key and choose Copy as Pathname");
+  if (!isAbsolute(path)) throw new Refused("Paste the full file path. In Finder, select the picture and press Option + Command + C");
   const st = statSync(path, { throwIfNoEntry: false });
-  if (!st?.isFile()) throw new Refused("There is no such file");
-  if (st.size > HEAVIEST) throw new Refused(`This file is over ${HEAVIEST / 1e6} MB`);
+  if (!st?.isFile()) throw new Refused("No file was found there. Check the path");
+  if (st.size > HEAVIEST) throw new Refused(`This photo is too large. The limit is ${HEAVIEST / 1e6} MB`);
   const head = Buffer.alloc(16), fd = openSync(path, "r");
   try {
     readSync(fd, head, 0, 16, 0);
   } finally {
     closeSync(fd);
   }
-  if (!isPicture(head)) throw new Refused("This file is not a picture. JPEG, PNG, HEIC, WebP and TIFF can be used");
+  if (!isPicture(head)) throw new Refused("This file is not a photo Jauntcut can use. Use JPEG, PNG, HEIC, WebP or TIFF");
   let sides: number[] = [];
   try {
     const said = execFileSync("sips", ["-g", "pixelWidth", "-g", "pixelHeight", path], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     sides = [...said.matchAll(/pixel(?:Width|Height): (\d+)/g)].map((m) => Number(m[1]));
   } catch { /* said below */ }
-  if (sides.length !== 2) throw new Refused("This picture can’t be opened");
-  if (Math.min(...sides) < WIDTH) throw new Refused(`This picture is ${sides.join(" by ")}. It needs at least ${WIDTH} each way, or it would look soft`);
+  if (sides.length !== 2) throw new Refused("This photo could not be opened. Try another one");
+  if (Math.min(...sides) < WIDTH) throw new Refused(`This photo is too small: ${sides.join(" by ")} pixels. Each side needs at least ${WIDTH} pixels`);
   return path;
+};
+// One that was chosen in the browser comes as the letters of a JPEG. It is kept until the next one, so that the command can read it.
+export const keptPicture = (root: string, slug: string, letters: string): string => {
+  const picture = /^[A-Za-z0-9+/]+={0,2}$/.test(letters) ? Buffer.from(letters, "base64") : Buffer.alloc(0);
+  if (!picture.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) throw new Refused("This photo did not arrive whole. Choose it again");
+  const dir = join(root, ".cache", "own", slug), file = join(dir, `${createHash("sha256").update(picture).digest("hex").slice(0, 16)}.jpg`);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, picture);
+  return file;
 };
 export const searchWords = (typed: string) => {
   const words = typed.normalize("NFC").replace(/[\s\p{Cc}]+/gu, " ").replace(/^[\s-]+/, "").trim();
-  if (!words) throw new Refused("Say what to look for");
-  if (words.length > 80) throw new Refused("Use fewer words: up to 80 letters");
+  if (!words) throw new Refused("First type what to search for");
+  if (words.length > 80) throw new Refused("Use fewer words. The limit is 80 characters");
   return words;
 };
 export const textOfDesign = (root: string, slug: string, file: string) => {

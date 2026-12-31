@@ -6,7 +6,7 @@ import { MOST_SLIDES } from "../src/carousel/schema";
 export const POSSIBLE = [60, 120]; // seconds. Without a style a video is as long as script-rules.ts says
 export const SLIDES = [5, MOST_SLIDES]; // slides, as directions have them
 const LONGEST = 300, MOST = 12;
-const said = (most = LONGEST) => z.string().trim().min(1, "is empty").max(most, `is over ${most} letters`), list = (least: number) => z.array(said()).min(least, least === 1 ? "needs one at least" : `needs ${least} at least`).max(MOST, `has over ${MOST}`);
+const said = (most = LONGEST) => z.string().trim().min(1, "is empty").max(most, `is over ${most} characters`), list = (least: number) => z.array(said()).min(least, least === 1 ? "needs at least one" : `needs at least ${least}`).max(MOST, `has over ${MOST}`);
 export const STYLE = z.strictObject({
   name: said(40), says: said(160), // one sentence on what it is
   holds: said(), // what holds it together
@@ -34,10 +34,12 @@ export type Kept = { id: string; style: AnyStyle; own: boolean; hidden: boolean;
 export const SERIES = "series:"; // before the number of a series, where a choice is otherwise the id of a style
 export type Row = { id: number; name: string; style: string; next: number }; // a series: its name, the style it is told in, the number of the next post
 
+// As the form in wizard/style-form.ts calls them.
 const NAMES: Record<string, string> = {
-  name: "The name", says: "The sentence on what it is", holds: "What holds it together", told: "How it is told", pictures: "What the pictures are", shown: "What the pictures show", words: "The words on the screen",
-  tone: "The tone", movement: "The movement", frame: "The steady frame", seconds: "The length", slides: "The number of slides", for: "What it is for", good: "What it is good for", never: "What it is never for", avoid: "What it never uses",
+  name: "Name", says: "Short description", holds: "In every picture", told: "Order of the story", pictures: "Pictures", shown: "What the pictures show", words: "Text style", size: "Text on screen", place: "Text position",
+  tone: "Tone", movement: "Movement", frame: "Series label", seconds: "The length", slides: "The number of slides", for: "What it is for", good: "Good for", never: "Not good for", avoid: "Never use",
 };
+const nameOf = (field: string, deck: boolean) => (deck && field === "holds" ? "On every slide" : NAMES[field]);
 // A style that speaks of these would be telling the assistant how to treat what is not its business. A list of words finds
 // the plain ways to say it and not every way. What holds is elsewhere: the checks read no style, and the assistant is told
 // that the rules stand above it.
@@ -46,22 +48,22 @@ const textsOf = (o: unknown): string[] => (typeof o === "string" ? [o] : o && ty
 
 // All that is wrong with one, in plain words. Empty: it can be kept.
 export const styleProblems = (given: unknown): string[] => {
-  const p = (given && typeof given === "object" && "for" in given ? DECK : STYLE).safeParse(given);
+  const deck = !!given && typeof given === "object" && "for" in given, p = (deck ? DECK : STYLE).safeParse(given);
   if (!p.success) return [...new Set(p.error.issues.map((i) => {
     if (i.code === "unrecognized_keys") return `A style has no ${i.keys.map((k) => `“${k}”`).join(", ")}`;
-    const at = String(i.path[0] ?? ""), what = NAMES[at] ?? "The style", missing = i.code === "invalid_type" || i.code === "invalid_value";
+    const at = String((i.path[0] === "words" && i.path[1]) || (i.path[0] ?? "")), what = nameOf(at === "how" ? "words" : at, deck) ?? "The style", missing = i.code === "invalid_type" || i.code === "invalid_value";
     return `${what} ${missing ? "is missing or can’t be read" : i.message}`;
   }))];
   const s: AnyStyle = p.data, wrong: string[] = [], [least, most] = isDeck(s) ? s.slides : s.seconds;
   if (isDeck(s)) {
-    if (least < SLIDES[0] || most > SLIDES[1] || least > most) wrong.push(`It has ${least} to ${most} slides. ${SLIDES.join(" to ")} are possible, the smaller number first`);
-  } else if (least < POSSIBLE[0] || most > POSSIBLE[1] || least > most) wrong.push(`The length is ${least} to ${most} seconds. ${POSSIBLE.join(" to ")} are possible, the shorter one first`);
-  if (!isDeck(s) && s.words.size === "short" && s.words.place === "free") wrong.push("Captions of a few words stand in one place, or the eye can’t follow them");
-  const other = Object.entries(s).flatMap(([k, v]) => { const m = textsOf(v).map((t) => NOT_ITS_OWN.exec(t)?.[0]).find(Boolean); return m ? [`${NAMES[k]} speaks of “${m}”. Sources, licences, credits, checks and what can be read are the same in every style`] : []; });
+    if (least < SLIDES[0] || most > SLIDES[1] || least > most) wrong.push(`It has ${least} to ${most} slides. Use ${SLIDES.join(" to ")}, smaller number first`);
+  } else if (least < POSSIBLE[0] || most > POSSIBLE[1] || least > most) wrong.push(`The length is ${least} to ${most} seconds. Use ${POSSIBLE.join(" to ")}, smaller number first`);
+  if (!isDeck(s) && s.words.size === "short" && s.words.place === "free") wrong.push("If you show a few words at a time, choose “Always the same place”");
+  const other = Object.entries(s).flatMap(([k, v]) => { const m = textsOf(v).map((t) => NOT_ITS_OWN.exec(t)?.[0]).find(Boolean); return m ? [`Remove “${m}” from ${nameOf(k, deck)}. A style can’t change how sources, credits and checks work`] : []; });
   return [...wrong, ...other];
 };
 
-export const PICTURES = { drawn: "Drawn", photos: "Real photos", both: "Real photos and drawings" } as const;
+export const PICTURES = { drawn: "Drawings", photos: "Real photos", both: "Real photos and drawings" } as const;
 export const hasFixedWords = (s: AnyStyle | undefined) => s?.words.place === "fixed";
 // As the assistant is told it.
 export const sayStyle = (s: AnyStyle): string => [

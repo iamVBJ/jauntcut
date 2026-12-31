@@ -50,7 +50,7 @@ const pageFrom = (html: string) => {
 const SIZE = 32 * 48, NOISE = Array.from({ length: SIZE }, (_, i) => (i * 7919) % 200);
 type Given = Record<string, unknown>;
 // `seen` is what stands in the picture at a time, as greys. `server` answers what is sent, or throws.
-const open = (html: string, seen: (ms: number) => number[], server: (does: string, given: Given) => unknown = () => ({})) => {
+const open = (html: string, seen: (ms: number) => number[], server: (does: string, given: Given) => unknown = () => ({}), able = true) => {
   const root = pageFrom(html), get = (q: string, at = root) => [...at.walk()].filter((e) => fits(e, q)), body = new El("body");
   const later: { at: number; f: () => void }[] = [], sent: { at: number; does: string; given: Given }[] = [], went: unknown[] = [], heard = new Map<string, Heard[]>(), tracks: { readyState: string; end?: () => void }[] = [];
   let now = 0;
@@ -63,7 +63,7 @@ const open = (html: string, seen: (ms: number) => number[], server: (does: strin
   };
   const CropTarget = { fromElement: async () => ({}) };
   runInContext(LEARN, createContext({
-    document: { hidden: false, body }, window: { CropTarget }, CropTarget, performance: { now: () => now }, URL: { createObjectURL: () => "blob:x", revokeObjectURL: () => {} },
+    document: { hidden: false, body }, window: able ? { CropTarget } : {}, CropTarget, performance: { now: () => now }, URL: { createObjectURL: () => "blob:x", revokeObjectURL: () => {} },
     navigator: { mediaDevices: { getDisplayMedia: async () => { const t = { readyState: "live", end: undefined as (() => void) | undefined, stop() { t.readyState = "ended"; }, cropTo: async () => {}, addEventListener: (_: string, f: () => void) => { t.end = f; } }; tracks.push(t); return { getVideoTracks: () => [t], getTracks: () => [t] }; } } },
     setTimeout: (f: () => void, ms: number) => void later.push({ at: now + ms, f }), addEventListener: (n: string, f: Heard) => void heard.set(n, [...(heard.get(n) ?? []), f]),
     all: (q: string, at?: El) => get(q, at), one: (q: string, at?: El) => get(q, at)[0] ?? null, made, follow: (r: unknown) => void went.push(r),
@@ -89,7 +89,7 @@ const open = (html: string, seen: (ms: number) => number[], server: (does: strin
   return { get, sent, went, tracks, body, part, press, run, tells, plays, of: (does: string) => sent.filter((s) => s.does === does), why: () => get("[data-bad]")[0].textContent, text: (name: string) => get(`[data-${name}]`)[0].textContent };
 };
 const at = (query: string) => ({ query: new URLSearchParams(query) }) as unknown as At;
-const postPage = async (link: string) => { const { ctx } = setUp(), { go } = await learnActions.link(ctx, { link }) as { go: string }; return (watchPage(ctx, at(go.split("?")[1])) as { body: string }).body; };
+const postPage = async (link: string, as = "video") => { const { ctx } = setUp(), { go } = await learnActions.link(ctx, { link, as }) as { go: string }; return (watchPage(ctx, at(go.split("?")[1])) as { body: string }).body; };
 const TUBE = "https://youtu.be/71Iau3a2L6w", REEL = "https://www.instagram.com/reel/DedtKM8PO8W/", CAROUSEL = "https://www.instagram.com/p/DW-OClhDnGm/";
 const filePage = () => (videoPage(setUp().ctx, at("draft=abcd0123abcd0123")) as { body: string }).body;
 const moving = (ms: number) => NOISE.map((v, i) => (i % 4 ? v : (v + ms / 5 + i) % 255));
@@ -137,7 +137,7 @@ test("a video that is too long is stopped as soon as its length is known", async
   await p.run(1000);
   await p.plays(5, 600);
   assert.equal(p.part(), "before");
-  assert.match(p.why(), /10 minutes long\. 3 are possible/);
+  assert.match(p.why(), /10 minutes long\. The maximum is 3 minutes\./);
   assert.ok(p.of("learn/still").length <= 2, `${p.of("learn/still").length} pictures were taken`);
 });
 test("one that is too short is told so, and not that nothing is missing", async () => {
@@ -147,7 +147,7 @@ test("one that is too short is told so, and not that nothing is missing", async 
   await p.run(500);
   await p.plays(6, 4);
   assert.deepEqual([p.part(), p.of("learn/done").length], ["before", 0]);
-  assert.match(p.why(), /too short/);
+  assert.equal(p.why(), "Only 4 seconds were seen. You need at least 5.");
 });
 test("while pictures are missing the page is not loaded again, and played once more it fills the holes alone", async () => {
   const p = open(await postPage(TUBE), moving);
@@ -159,6 +159,7 @@ test("while pictures are missing the page is not loaded again, and played once m
   await p.run(11000);
   await p.press("done");
   assert.deepEqual([p.part(), p.body.dataset.learning], ["holes", "1"]);
+  assert.match(p.text("holes"), /^\d+ of 40 pictures are missing because the tab was hidden or the video paused\. Play it again to fill the gaps\.$/);
   const had = new Set(p.of("learn/still").map((s) => s.given.n));
   await p.press("again");
   assert.equal(p.of("learn/afresh").length, 1, "what is there stays");
@@ -184,7 +185,9 @@ test("after a pause the clock of an Instagram post waits until it moves again", 
   const p = open(await postPage(REEL), (ms) => moving(still ?? ms));
   await p.press("video");
   await p.run(5000);
+  assert.deepEqual([p.text("sign"), p.text("todo")], ["Taking pictures", "When it ends, press “The video has ended”."]);
   await p.press("pause");
+  assert.deepEqual([p.get("[data-watch-do]").find((b) => b.attrs["data-watch-do"] === "pause")!.textContent, p.text("todo")], ["Continue", "Pause the post too. Play it again when you continue."]);
   still = 5000;
   await p.run(3000);
   const n = p.of("learn/still").length;
@@ -197,30 +200,47 @@ test("after a pause the clock of an Instagram post waits until it moves again", 
   assert.ok(Number(p.of("learn/still").at(-1)!.given.n) <= 15, "and the wait is not counted");
 });
 
+test("an Instagram post that was said to be a video has one button to begin, and gives stills", async () => {
+  const p = open(await postPage(CAROUSEL), moving);
+  assert.deepEqual(p.get("[data-watch-do]").map((b) => b.attrs["data-watch-do"]).filter((d) => ["video", "carousel"].includes(d)), ["video"]);
+  await p.press("video");
+  await p.run(3000);
+  assert.ok(p.of("learn/still").length > 2 && !p.of("study/slide").length);
+});
+
+test("a browser that can't see the tab says what to upload for this kind of post", async () => {
+  for (const [as, what] of [["video", "a screen recording"], ["carousel", "screenshots"]] as const) {
+    const p = open(await postPage(CAROUSEL, as), moving, undefined, false);
+    await p.press(as);
+    assert.equal(p.why(), `This browser can’t do this. Use Chrome or Edge, or add ${what}.`);
+  }
+});
+
 // ---- a carousel ----
 const slide = (n: number) => NOISE.map((v) => (v + n * 60) % 255);
 test("each slide is taken once, in order", async () => {
   let n = 0;
-  const p = open(await postPage(CAROUSEL), () => slide(n));
+  const p = open(await postPage(CAROUSEL, "carousel"), () => slide(n));
   await p.press("carousel");
   for (n = 0; n < 4; n++) await p.run(2000);
   await p.press("done");
   assert.deepEqual([p.of("study/slide").length, p.sent[0].does, /carousel\?draft=/.test((p.went[0] as { go: string }).go)], [4, "learn/afresh", true]);
 });
 test("a slide that slowly changes is one slide", async () => {
-  const p = open(await postPage(CAROUSEL), (ms) => NOISE.map((v) => v * 0.2 + ((ms / 50) % 200)));
+  const p = open(await postPage(CAROUSEL, "carousel"), (ms) => NOISE.map((v) => v * 0.2 + ((ms / 50) % 200)));
   await p.press("carousel");
   await p.run(9000);
   assert.equal(p.of("study/slide").length, 1);
 });
 test("a picture that is no slide can be taken out while it learns, and is not taken again", async () => {
   let n = 0;
-  const p = open(await postPage(CAROUSEL), () => slide(n));
+  const p = open(await postPage(CAROUSEL, "carousel"), () => slide(n));
   await p.press("carousel");
   for (n = 0; n < 3; n++) await p.run(2000);
   n = 2;
   const out = p.get(".taken")[0].kids[1];
   assert.match(String(out.ariaLabel), /2/);
+  assert.deepEqual([out.ariaLabel, out.title, p.text("count")], ["Remove picture 2", "Remove", "3 slides. Click a wrong one to remove it."]);
   out.onclick!();
   await p.run(300);
   assert.deepEqual([p.of("study/out").map((s) => s.given.n), p.get(".taken")[0].kids.map((k) => String(k.ariaLabel).replace(/\D/g, "")), p.text("count").split(".")[0]], [[2], ["1", "2"], "2 slides"]);
@@ -228,7 +248,7 @@ test("a picture that is no slide can be taken out while it learns, and is not ta
   await p.run(3000);
   assert.equal(p.of("study/slide").length, 3);
   await p.press("done");
-  assert.match(p.why(), /Only 2 slides/, "it counts those that are there");
+  assert.match(p.why(), /^Only 2 slides were found\. You need at least 3\./, "it counts those that are there");
 });
 
 // ---- a recording ----

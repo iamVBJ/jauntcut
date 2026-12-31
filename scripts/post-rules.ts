@@ -1,4 +1,5 @@
 // What a post needs before it is packed to be posted by hand. The guide is docs/posting.md.
+import { MOST_SLIDES } from "../src/carousel/schema";
 import { day } from "../src/carousel/words";
 
 export type Service = "instagram" | "youtube";
@@ -10,7 +11,7 @@ export type HandPost = {
   youtube?: { title: string; category: "travel" | "education"; description?: string }; // the caption, unless given
   generated?: Label;
   goodUntil?: string; // news: the last day it may go out, 2027-01-12
-  paidVoiceSince?: string; // the day the paid voice plan started: the free one allows no commercial use
+  paidVoiceSince?: string; // from which day on the voice plan was a paid one: the free one allows no commercial use
 };
 
 export type Media = { path: string; type: "image/jpeg" | "video/mp4"; bytes: number; sha256: string; alt?: string };
@@ -62,7 +63,7 @@ export const checkPost = (r: Ready): string[] => {
   if (names > 20) problems.push(`Instagram: ${names} accounts named, 20 at most`);
   if (r.kind === "story" && !r.generated.instagram) problems.push("Instagram: label a story as computer-made, its voice is: generated.instagram");
   if (r.kind === "carousel") {
-    if (r.media.length < 2 || r.media.length > 10) problems.push(`${r.media.length} slide${r.media.length === 1 ? "" : "s"}, needs 2 to 10`);
+    if (r.media.length < 2 || r.media.length > MOST_SLIDES) problems.push(`${r.media.length} slide${r.media.length === 1 ? "" : "s"}, needs 2 to ${MOST_SLIDES}`);
     r.media.forEach((m, i) => !m.alt?.trim() && problems.push(`slide ${i + 1} has no description of the picture`));
     return problems;
   }

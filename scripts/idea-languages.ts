@@ -12,7 +12,7 @@ export const languagesIn = (list: string): Spoken[] => {
   const said = list.split(",").map((s) => s.trim()).filter(Boolean), which = (s: string) => SPOKEN.find((l) => CALLED[l].includes(s.normalize("NFC").toLowerCase()));
   const wrong = said.filter((s) => !which(s));
   if (wrong.length) throw new Error(`not a language ideas can be found in: ${wrong.map((w) => `"${w}"`).join(", ")}. There are: ${SPOKEN.map((l) => NAMES[l]).join(", ")}`);
-  if (!said.length) throw new Error("name at least one language");
+  if (!said.length) throw new Error("Choose at least one language");
   return [...new Set(said.map((s) => which(s)!))];
 };
 

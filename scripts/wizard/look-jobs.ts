@@ -36,7 +36,7 @@ export const ROUNDS = 5, FIXING = ROUNDS - 1, WHOLES = 2, STRIPS = 3;
 const LAND = join(".cache", "geo", "land-10m.json");
 const PHOTO_IMPORT = /import\s*\{[^}]*\bPhoto\b[^}]*\}\s*from\s*["']\.\.\/\.\.\/src\/(story\/kit|carousel\/Photo)["']/;
 const slugOf = (ctx: About) => {
-  if (!ctx.job.slug) throw new Refused("This job has no post");
+  if (!ctx.job.slug) throw new Refused("This task belongs to no post");
   return ctx.job.slug;
 };
 const back = (why: string[]) => `Not taken yet. Put this right and hand it in again:\n${why.map((w) => `- ${w}`).join("\n")}`;
@@ -89,7 +89,7 @@ const seeFinds = tool({
   async run(ctx, { ids }) {
     const slug = slugOf(ctx), seen = looked.get(ctx.job.id) ?? new Set();
     looked.set(ctx.job.id, seen);
-    ctx.say(`Looks at ${ids.length} ${ids.length === 1 ? "photo" : "photos"}`);
+    ctx.say(`Looking at ${ids.length} ${ids.length === 1 ? "photo" : "photos"}`);
     return ids.flatMap((id): Exclude<ToolReply, string> => {
       const file = smallOf(ctx.root, slug, id);
       if (!existsSync(file)) return [{ text: `${id}: there is no small picture of it, so it can't be picked` }];
@@ -111,12 +111,12 @@ const searchMore = tool({
     const before = new Set([...all, 0].flatMap((n) => findsFor(ctx.root, slug, n, n ? stopsOf(p, n) : []).map((f) => f.id)));
     ctx.handIn({ ...had, searched: [...searched, words] } satisfies Picked);
     addSearch(ctx.root, slug, 0, words);
-    ctx.say(`Searches for “${words}” too`);
+    ctx.say(`Searching for “${words}”`);
     const left = { waits: WAITS };
     let r = await politely(ctx, left, slug, "gather", "--whole", words);
     while ("again" in r) r = await politely(ctx, left, slug, "gather", "--whole", words);
     const stay = staying(ctx, slug, p, all), fresh = ownFinds(ctx.root, slug, 0).filter((f) => !before.has(f.id) && !stay.some((t) => t.photo.id === f.id)), wrong = "tooBusy" in r ? r.tooBusy : r.code ? r.said.split("\n").filter((l) => l.startsWith("FAIL")).join("\n") || r.said.trim().split("\n").at(-1) || "it broke off" : "", rest = MORE - searched.length - 1;
-    ctx.say(`${fresh.length} new ${fresh.length === 1 ? "photo" : "photos"} for “${words}”`);
+    ctx.say(`Found ${fresh.length} new ${fresh.length === 1 ? "photo" : "photos"} for “${words}”`);
     return `${fresh.length ? `New, for any ${p.unit}:\n${fresh.map((f) => findText(f, p.kind)).join("\n")}` : "Nothing new that may be used was found"}${wrong ? `\nNot all of it could be fetched: ${wrong}` : ""}\n${rest ? `${rest} more ${rest === 1 ? "search is" : "searches are"} left` : "No search is left"}`;
   },
 });
@@ -164,7 +164,7 @@ const pickPhotos = tool({
         miss(queue.shift()!, `${busy}. Hand it in once more later, or pick another`);
         continue;
       }
-      ctx.say(`Fetches the photo for ${p.unit} ${numbered(at)}`);
+      ctx.say(`Adding the photo for ${p.unit} ${numbered(at)}`);
       const name = nameFor(ctx.root, slug, p.unit, at), r = await politely(ctx, wait, slug, "take", id, name, ...(wait.waits ? [] : ["--smaller"]));
       if ("again" in r) continue;
       if ("tooBusy" in r && wikimedia) busy = r.tooBusy;
@@ -180,7 +180,7 @@ const pickPhotos = tool({
     const names = now.picked.map((x) => x.name), filled = now.picked.flatMap((x) => x.at);
     for (const t of takenOf(ctx.root, slug, p.unit, p.count)) if (t.photo.from !== "own" && !names.includes(t.name) && t.at.length && t.at.every((n) => filled.includes(n))) await ctx.command("photos", slug, "drop", t.name);
     if (missed.length) return `${standsText(p, now, empty)}\nOnly ${missed.length === 1 ? "this is" : "these are"} not right yet:\n${missed.map((m) => `- ${m}`).join("\n")}`;
-    ctx.say(`Picked ${now.picked.length} ${now.picked.length === 1 ? "photo" : "photos"}${now.left.length ? `, and left ${now.left.length} without` : ""}`);
+    ctx.say(`Chose ${now.picked.length} ${now.picked.length === 1 ? "photo" : "photos"}${now.left.length ? `. ${now.left.length} ${p.unit}${now.left.length === 1 ? " has" : "s have"} no photo` : ""}`);
     return "Taken. The person sees them large, with who took them, and swaps what they don't like. You are done.";
   },
 });
@@ -234,7 +234,7 @@ const readGuide = tool({
   input: z.strictObject({ about: z.enum(["craft", "kit", "types", "map", "type"]) }),
   async run(ctx, { about }) {
     const p = await postOf(ctx.root, slugOf(ctx)), { kind } = p;
-    ctx.say("Reading the guide");
+    ctx.say("Getting ready");
     if (about !== "craft") return [...GUIDES[kind][about], ...(about === "kit" ? mannerOf(ctx.root, slugOf(ctx), p).more.map(fileOf) : [])].map((f) => `// ==== ${f}\n${ours(f)}`).join("\n");
     return `${kind === "story" ? between(ours("docs/blueprint.md"), "## Making a story", "## Making a footage reel") : ours("docs/carousels.md")}\n\nIn this job the words and their sources are fixed. Where the guide says to add to a source or to the words, change the drawing instead.`;
   },
@@ -374,7 +374,7 @@ const soundOf = (p: Post, d: Draft): { faults: string[]; sound?: StorySound } =>
   return { faults: faults.map((f) => `sounds: ${f}`), sound };
 };
 const MOST = 96_000; // letters: checkDesign takes 100,000, and the app writes some itself
-const things = (n: number) => `${n} ${n === 1 ? "thing" : "things"} to put right`;
+const problems = (n: number) => `${n} ${n === 1 ? "problem. Fixing it" : "problems. Fixing them"} now`;
 const keep = (ctx: ToolCtx, at: At, d: Draft, more: Partial<Designed> = {}) => {
   at.had = { ...at.had, ...more, waits: inPieces(ctx) ? waitsFor(d, at.p) : undefined };
   at.d = { ...d, done: at.had };
@@ -408,11 +408,11 @@ const takePiece = async (ctx: ToolCtx, at: At, n: number, code: string): Promise
   }
   if (wrong.length) {
     keep(ctx, at, { ...at.d, bad: { ...at.d.bad, [n]: { code, why: wrong } } });
-    ctx.say(`${n ? `${wordFor(p) === "scene" ? "Scene" : "Slide"} ${n}` : "The shared part"} was not taken yet: ${things(wrong.length)}`);
+    ctx.say(`${n ? `${wordFor(p) === "scene" ? "Scene" : "Slide"} ${n}` : "The shared part"} has ${problems(wrong.length)}`);
     return { ok: false, said: `${nameOf(p, n)} is not right yet. It is kept as you wrote it: put it right with change_design, or hand it in again:\n${wrong.map((w) => `- ${w}`).join("\n")}` };
   }
   keep(ctx, at, keepPiece(at.d, p, n, code), { drawn: false, cannot: undefined });
-  ctx.say(n ? `${wordFor(p) === "scene" ? "Scene" : "Slide"} ${n} of ${piecesOf(p)} is ${again ? "changed" : "written"}` : `The colours and what the ${wordFor(p)}s share are ${again ? "changed" : "written"}`);
+  ctx.say(n ? `${wordFor(p) === "scene" ? "Scene" : "Slide"} ${n} of ${piecesOf(p)} is ${again ? "changed" : "designed"}` : `Colours and shared parts are ${again ? "changed" : "ready"}`);
   return { ok: true, said: `${n ? nameOf(p, n) : "What they share"} is kept.` };
 };
 // What comes next, after pieces were taken. Once nothing is missing, or what all share was changed, they are read together.
@@ -490,12 +490,12 @@ const changeDesign = tool({
     if (!inPieces(ctx)) {
       const text = now.get(undefined)!, faulty = [...(await checkDesign(text, file, slug, at.manner.more)).map((w) => w.replace(/^line (\d+)/, (m, l: string) => `${m} (${text.split("\n")[Number(l) - 1]?.trim().slice(0, 120)})`)), ...settingFaults(ctx, { ...at, d: next }, text)];
       if (faulty.length) {
-        ctx.say(`The change was not taken yet: ${things(faulty.length)}`);
+        ctx.say(`The change has ${problems(faulty.length)}`);
         return `Nothing was changed. ${back(faulty)}`;
       }
       const own = typeof ctx.job.input.n === "number" && ctx.job.input.n >= 1 && ctx.job.input.n <= p.count ? sceneOf(p, ctx.job.input.n) : 0;
       keep(ctx, at, { ...next, whole: text, changed: [...new Set([...(next.changed ?? []), world ? 0 : own])] }, { drawn: false, cannot: undefined });
-      ctx.say("The change is written");
+      ctx.say("The change is ready to draw");
       return "Kept. Make what else has to change, then draw it.";
     }
     if (world || sounds) keep(ctx, at, { ...next, ...(world ? { changed: [0] } : {}) }, { drawn: false, cannot: undefined });
@@ -527,11 +527,11 @@ const publish = async (ctx: ToolCtx, at: At): Promise<string | undefined> => {
   const borders = !design.includes("./borders.json") ? undefined : ((at.d.borders === undefined ? (p.kind === "story" ? p.it.borders : undefined) : at.d.borders) ?? undefined);
   wrong.push(...faults);
   if (wrong.length) {
-    ctx.say(`The design can’t be drawn yet: ${things(wrong.length)}`);
+    ctx.say(`The design has ${problems(wrong.length)}`);
     return back(wrong);
   }
   // One of its own that a person drew or looked at meanwhile is kept like any other.
-  if (now !== at.had.saved || (await wasSeen(ctx.root, slug))) await keepDesign(ctx.root, slug, { why: "As it was before", now: ctx.now, picture: coverFor(ctx.root, slug, standing(ctx.root, slug, p)) });
+  if (now !== at.had.saved || (await wasSeen(ctx.root, slug))) await keepDesign(ctx.root, slug, { why: "Before the last change", now: ctx.now, picture: coverFor(ctx.root, slug, standing(ctx.root, slug, p)) });
   const { version } = new Files(ctx.root).write(slug, file, design, now);
   keep(ctx, at, { ...at.d, from: version }, { saved: version, drawn: false, note: undefined, stays: undefined, near: undefined }); // those were of the pictures before
   const changed = await putSettings(ctx.root, slug, { map, borders, ...(sound ? { sound: Object.keys(sound).length ? sound : null } : {}) });
@@ -579,7 +579,7 @@ const drawNow = async (ctx: ToolCtx, at: At, asked: number[] | undefined, more: 
   let fails = failsIn(said);
   const again = p.kind === "story" ? fails.filter((f) => NO_ANSWER.test(f)).flatMap((f) => lineIn(f) ?? []) : [];
   if (again.length) {
-    ctx.say(`${again.length} ${p.unit}${again.length > 1 ? "s are" : " is"} drawn a second time, ${numbered(again)}: the page did not answer`);
+    ctx.say(`Drawing ${p.unit}${again.length > 1 ? "s" : ""} ${numbered(again)} again, because ${again.length > 1 ? "they" : "it"} did not load`);
     const second = await ctx.command("frames", slug, ...again.map(String)), found = failsIn(second.said.split("\n"));
     fails = [...fails.filter((f) => !again.includes(lineIn(f) ?? 0)), ...found, ...(second.code && !found.length ? again.map((n) => `${n}. could not be drawn: ${second.said.trim().slice(-600) || "no reason given"}`) : [])];
     if (!fails.length) out = second;
@@ -604,7 +604,7 @@ const drawNow = async (ctx: ToolCtx, at: At, asked: number[] | undefined, more: 
   const kept = clean ? { pieces: at.d.pieces, whole: at.d.whole, map: nowIt.it.map ?? null, ...(nowIt.kind === "story" && nowIt.it.borders ? { borders: nowIt.it.borders } : {}) } : isClean(at) ? undefined : at.d.clean;
   keep(ctx, at, { ...at.d, changed: [], clean: kept }, had);
   await keepDesign(ctx.root, slug, { why: whyOf(ctx), now: ctx.now, job: ctx.job, picture: coverFor(ctx.root, slug, s) });
-  ctx.say(clean ? "Every check passed" : `${left.length} ${left.length === 1 ? "thing is" : "things are"} not right yet`);
+  ctx.say(clean ? "All checks passed" : `${left.length} ${left.length === 1 ? "problem" : "problems"} left`);
 };
 const told = (p: Post, l: string) => {
   const n = lineIn(l);
@@ -649,7 +649,7 @@ const draw = tool({
     const mine = types.said.split("\n").filter((l) => l.startsWith(`topics/${slug}/`)).map((l) => (at.d.whole === undefined && l.startsWith(`topics/${slug}/${file}(`) ? l.replace(/\((\d+),\d+\)/, (m, n: string) => `${m}, ${where(Number(n)).said}`) : l));
     if (types.code && mine.length) return `Not drawn yet, as the types are wrong. This costs no round:\n${mine.slice(0, 20).join("\n")}`;
     const lines = linesToDraw(at, before.passed, before.pictures.length), rounds = at.had.rounds + 1;
-    ctx.say(`Draws ${lines ? `${p.unit}${lines.length > 1 ? "s" : ""} ${numbered(lines)} again` : "the pictures"}, round ${rounds} of ${ROUNDS}`);
+    ctx.say(`Drawing ${lines ? `${p.unit}${lines.length > 1 ? "s" : ""} ${numbered(lines)} again` : "the pictures"}, try ${rounds} of ${ROUNDS}`);
     await drawNow(ctx, at, lines, { rounds });
     const { had } = at, some = `${at.cut ? `Cut for the map:\n${at.cut}\n` : ""}${lines ? `Only ${p.unit}${lines.length > 1 ? "s" : ""} ${numbered(lines)} ${lines.length > 1 ? "were" : "was"} drawn again.\n` : ""}`, more = roundsLeft(had);
     return [
@@ -674,7 +674,7 @@ const drawWhole = async (ctx: ToolCtx, at: At) => {
     const px = grey(x.file);
     if (px) old.set(x.n, px);
   }
-  ctx.say("Draws all of them once more, to check the whole");
+  ctx.say("Drawing all pictures once more for a final check");
   await drawNow(ctx, at, undefined, { wholes: (at.had.wholes ?? 0) + 1 });
   return files().flatMap((x) => {
     const was = old.get(x.n), px = was && grey(x.file);
@@ -725,7 +725,7 @@ const finish = tool({
       const not = await publish(ctx, at);
       if (not) return not;
       back = true;
-      ctx.say("The last change did not pass, so the design before it is put back");
+      ctx.say("The last change had problems, so the previous design was restored");
     }
     if ((at.had.partial || back) && (at.had.wholes ?? 0) < WHOLES) {
       let other = await drawWhole(ctx, at);
@@ -765,7 +765,7 @@ const seeMovement = tool({
     if (!had.drawn) return "Draw it first.";
     const at = await here(ctx);
     keep(ctx, at, at.d, { strips: had.strips + 1 });
-    ctx.say(`Looks at how line ${line} moves`);
+    ctx.say(`Checking the movement in line ${line}`);
     const { code, said } = await ctx.command("frames", slug, "strip", String(line)), file = join(ctx.root, "out", "stories", slug, `strip-${line}.jpg`);
     return code || !existsSync(file) ? `It could not be drawn: ${said.trim().slice(-800)}` : [{ text: `line ${line}, from left to right, then down` }, { picture: file }];
   },
@@ -778,20 +778,20 @@ const cannotDo = tool({
     const at = await here(ctx);
     if (at.had.drawn && at.had.partial && (at.had.wholes ?? 0) < WHOLES) await drawWhole(ctx, at);
     keep(ctx, at, at.d, { cannot: why });
-    ctx.say("It can’t all be done in the design");
+    ctx.say("Part of this change is not possible");
     return "Noted. The person reads your reason. You are done.";
   },
 });
 export const unfinished = (result: unknown): string | undefined => {
-  if (result === undefined) return "It stopped before anything was handed in";
+  if (result === undefined) return "It stopped before it was finished. Try again";
   const r = DESIGNED.safeParse(result);
-  if (!r.success) return "What it handed in can’t be read";
+  if (!r.success) return "The result could not be opened. Try again";
   const { cannot, saved, drawn, left, rounds, waits, partial, told } = r.data;
   if (told && saved === undefined) return undefined;
   if (cannot && ((drawn && !partial) || saved === undefined)) return undefined;
-  if (!drawn) return waits ?? (rounds ? "The design was changed after it was last drawn" : "It is all written, and not drawn yet");
-  if (left.length && roundsLeft(r.data)) return "It stopped before every check passed";
-  return partial ? "Not all of the pictures were drawn again after the last change" : undefined;
+  if (!drawn) return waits ?? (rounds ? "The pictures are out of date" : "The design is ready, but the pictures are not drawn yet");
+  if (left.length && roundsLeft(r.data)) return "It stopped before all problems were fixed";
+  return partial ? "Some pictures are out of date" : undefined;
 };
 
 // ---- what it is told ----
@@ -820,7 +820,7 @@ const DRAWING = `How to draw something so that it holds up at full size
 - Something near, large and cut by the edge of the frame, and something far, small and pale. The picture uses the whole frame down to its lower edge: ground, wall, water or sky with something in it, never one flat colour with a small thing in the middle.
 - One thing drawn well and used in several sizes is better than many drawn poorly.`;
 const DRAWN = `Drawn
-- This post is drawn, so it has no photo anywhere. Draw things as they are shaped: real coasts from the map, real proportions, with depth, light and texture made from shapes. Flat clip art is not good enough.
+- This post is drawn, so it has no photo anywhere. Draw things as they are shaped: real coasts from the map, real proportions, with depth, light and texture made from shapes. Flat clip art is not good enough. Never the look of a design-template site: a bright, flat scene of simple shapes with a large title over it, toy houses in a row, a plain round sun, small figures that wave.
 - A map only where it explains something.`;
 const PHOTOS = `Real photos
 - This post is made of real photos, large, mostly filling the frame. No drawn scenes beside them; a thin line or a mark over a photo that explains it is fine.
@@ -914,7 +914,7 @@ const isOnlySearched = (r: unknown) => {
 export const lookJobs: JobKind[] = [
   {
     name: "pick-photos", web: false, code: false, draws: false, turns: 60, tools: [listFinds, seeFinds, searchMore, pickPhotos],
-    done: (r) => (r === undefined || isOnlySearched(r) ? "It stopped before it picked any photo" : PICKED.safeParse(r).success ? undefined : "What it handed in can’t be read"),
+    done: (r) => (r === undefined || isOnlySearched(r) ? "It stopped before it chose a photo. Try again" : PICKED.safeParse(r).success ? undefined : "The result could not be opened. Try again"),
     async prompt(ctx) {
       const slug = slugOf(ctx), p = await postOf(ctx.root, slug);
       return {
@@ -940,7 +940,7 @@ export const lookJobs: JobKind[] = [
     const system = designSystem(ctx, at, `You make ${again ? "a new design" : "the design"} for one post, all ${p.count} of its ${p.unit}s${p.kind === "story" && count !== p.count ? `, in ${count} scenes` : ""}.`, stepsFor(p, layoutOf(ctx, slug, at.manner)));
     const asks = wish ? [`The person asks: ${wish}`] : [];
     if (!d.plan) {
-      ctx.memory.sayInJob(ctx.job.id, lost ? "The post was changed too much since, so the design begins again" : "Reading the post and the guide");
+      ctx.memory.sayInJob(ctx.job.id, lost ? "The post changed too much, so the design starts again" : "Reading the post");
       return { system, ask: [
         ...material(ctx, at), await exampleText(ctx, slug, p.kind),
         ...(again && had.saved === undefined ? ["There is a design already, and the person wants another. Look at it with read_design, and make one with a different idea."] : []),
@@ -949,7 +949,7 @@ export const lookJobs: JobKind[] = [
       ].join("\n\n") };
     }
     const right = Object.keys(d.pieces).map(Number).filter((n) => n && !d.bad[n]), waits = waitsFor(d, p);
-    ctx.memory.sayInJob(ctx.job.id, next ? `Goes on with ${nameOf(p, next)} of ${count}` : next === 0 ? "Goes on with what is shared" : "Goes on with the design, which is all written");
+    ctx.memory.sayInJob(ctx.job.id, next ? `Continuing with ${nameOf(p, next)} of ${count}` : next === 0 ? "Continuing with the shared parts" : "Continuing with the design");
     return { system, ask: [
       ...material(ctx, at),
       `This was begun before and broken off. What was handed in is kept, so go on from there and hand in none of it again.\n${planText(d.plan, p)}`,
@@ -963,7 +963,7 @@ export const lookJobs: JobKind[] = [
     const at = await here(ctx), { slug, p, d } = at, wish = wishOf(ctx), n = z.number().int().min(1).max(p.count).safeParse(ctx.job.input.n).data, scene = n && p.kind === "story" ? ` It is in scene ${sceneOf(p, n)}${linesOf(p, sceneOf(p, n)).length > 1 ? `, with lines ${numbered(linesOf(p, sceneOf(p, n)))}` : ""}.` : "";
     const text = known(ctx, at) ? (d.whole ?? (existsSync(join(topicDir(ctx.root, slug), FILE[p.kind])) ? new Files(ctx.root).read(slug, FILE[p.kind]).text : undefined)) : undefined;
     const s = standing(ctx.root, slug, p), wrong = [...[...s.failed].flatMap(([i, all]) => all.map((f) => `${p.unit} ${i}: ${f}`)), ...s.general];
-    ctx.memory.sayInJob(ctx.job.id, d.whole !== undefined && d.open ? "Goes on with the change" : "Reading the design");
+    ctx.memory.sayInJob(ctx.job.id, d.whole !== undefined && d.open ? "Continuing with the change" : "Reading the design");
     return {
       system: designSystem(ctx, at, "You change the design of a post as the person asks, and leave the rest as they liked it.", `How you work
 - In small steps. Change with change_design only the parts of the ${FILE[p.kind]} that need it: never the whole file. Each change is read at once and kept.

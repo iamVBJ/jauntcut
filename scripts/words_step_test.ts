@@ -11,6 +11,8 @@ import { spokenText } from "../src/story/timing";
 import type { Idea } from "./idea-rules";
 import { checkCarousel } from "./carousel-rules";
 import { checkScript } from "./script-rules";
+import { ASSISTANT } from "./assistant";
+import { plainProblem } from "./plain-words";
 import { loadCarousel, loadStory, saveCarousel, saveStory } from "./wizard/files";
 import { lookFaults, postOf } from "./wizard/look-keep";
 import { FIRST } from "./styles-first";
@@ -22,7 +24,7 @@ import type { Ctx, JobTool, Reply } from "./wizard/types";
 import { wordsStep } from "./wizard/words";
 import { wordsJobs } from "./wizard/words-jobs";
 import { sweepingIn } from "./wizard/sweeping";
-import { sweptOf } from "./wizard/words-keep";
+import { loadWords, sweptOf } from "./wizard/words-keep";
 import { judge, linesSaying, newProblems, onlySaid, printOf, saysMore, type Words } from "./wizard/words-shape";
 
 const S = "the-lost-wave", TODAY = "2026-12-30";
@@ -103,6 +105,10 @@ const starter = (kit: Kit, language?: Language, idea = IDEA) => {
 };
 const press = (kit: Kit, name: string, body: Record<string, unknown> = {}, ctx: Ctx = kit.ctx): Promise<Reply> => wordsStep.actions[name](ctx, { slug: S, ...body });
 const page = async (kit: Kit, query = "") => (await wordsStep.page(kit.ctx, { slug: S, query: new URLSearchParams(query) })).body;
+// One part of the page (text, check, questions, sources), the pane of one line, and the bar at the foot.
+const partOf = (html: string, key: string) => { const p = html.split(`<div id="part-${key}" data-panel`)[1]; assert.ok(p, `no part ${key}`); return p.split(/<div id="part-|<aside/)[0]; };
+const paneOf = (html: string, n: number) => { const p = html.split(`<div id="words-${n}" data-panel`)[1]; assert.ok(p, `no pane ${n}`); return p.split(/<div id="words-\d+" data-panel|<div class="other">/)[0]; };
+const barOf = (html: string) => { const all = html.split('<div class="bar">'); assert.equal(all.length, 2, "one bar"); return { says: /<span>([^<]*)<\/span><\/p>/.exec(all[1])![1], buttons: [...all[1].matchAll(/<(?:button|a)[^>]*class="([^"]*)"[^>]*>(?:<svg.*?<\/svg>)?(?:<span>)?([^<]+)/g)].map((m) => `${m[2]}${m[1] === "b" ? "" : m[1] === "b q" ? " (pale)" : " (text)"}`) }; };
 // Runs a job's tool as its own process would. The job stays open until it is said to be done.
 // `opened`: the pages the program saw it read. The usual two, unless a test is about that.
 const hand = async (kit: Kit, job: number, name: string, given: unknown, opened: string[] = [A, B]) => {
@@ -140,7 +146,7 @@ test("each job reads the web, hands in no code, and its tools can be described t
 test("the first words of an empty post go in at once, with their reasons, pages and nothing to decide", async () => {
   const kit = begin();
   starter(kit);
-  assert.match(await page(kit), /Nothing is written yet/);
+  assert.match(await page(kit), /Nothing is drawn before that.*Research and write the text/s);
   const { job } = await press(kit, "write", { wish: "" });
   assert.equal(kit.asked[0].think, "write-words");
   assert.match(await hand(kit, job!, "save_words", script()), /^Taken: 14 lines, 2 sources/);
@@ -152,10 +158,10 @@ test("the first words of an empty post go in at once, with their reasons, pages 
   assert.deepEqual(kit.memory.noSource(S).map((l) => [l.text, l.agreed]), ALONE.map((t) => [t, false]));
   assert.deepEqual(kit.memory.pagesRead().map((p) => [p.url, p.day]).sort(), [[B, TODAY], [A, TODAY]].sort());
   const html = await page(kit);
-  assert.doesNotMatch(html, /Keep the old one|Use this/);
-  assert.match(html, /Scene 1/);
-  assert.match(html, /Agree to all 2/);
-  await refused(press(kit, "use", { job }), /in the post already/);
+  assert.doesNotMatch(html, /Keep the current version|Use the new version/);
+  assert.match(html, /<span class="no">1<\/span><span class="what">Japan solved an American earthquake/);
+  assert.match(html, /No source needed for all 2/);
+  await refused(press(kit, "use", { job }), /already in the post/);
 });
 
 test("the assistant can hand the first words in again while the job goes on, and still not over somebody else's", async () => {
@@ -188,8 +194,8 @@ test("what the check finds goes back to the assistant, and nothing is written", 
   await wrong({ code: "process.exit()" }, /code/);
   await wrong({ title: 5 }, /title/);
   assert.equal(kit.memory.job(job)!.result, undefined);
-  assert.match(wordsJobs[0].done!(undefined)!, /before it handed anything in/);
-  assert.match(wordsJobs[0].done!({ part: "all", version: 3 })!, /can’t be read/);
+  assert.match(wordsJobs[0].done!(undefined)!, /stopped before it was finished/);
+  assert.match(wordsJobs[0].done!({ part: "all", version: 3 })!, /could not be opened/);
   assert.equal(readFileSync(join(kit.root, "topics", S, "story.ts"), "utf8"), before);
   assert.deepEqual(kit.memory.pagesRead(), []);
 });
@@ -220,9 +226,9 @@ test("a changed line stands beside the old one, and goes in only when it is used
   done(kit, job);
   assert.deepEqual((await loadStory(kit.root, S)).lines, LINES); // not before the yes
   const html = await page(kit);
-  assert.match(html, /As it is/);
+  assert.match(html, /<h3>Now<\/h3>.*<h3>New<\/h3>/s);
   assert.match(html, /One January night/);
-  assert.match(html, /“One January night in 1700” stands on https:\/\/www\.example\.org\/wave/);
+  assert.match(html, /Source for “One January night in 1700”: https:\/\/www\.example\.org\/wave/);
   assert.deepEqual(await press(kit, "use", { job }), { go: `/create/${S}/words` });
   const s = await loadStory(kit.root, S);
   assert.deepEqual(s.lines[1], { caption, say });
@@ -230,7 +236,7 @@ test("a changed line stands beside the old one, and goes in only when it is used
   assert.deepEqual(s.questions![0], { ask: "What happened in Japan?", answer: "the sea hit villages" });
   assert.equal(s.sound!.places![0].on, "the sea hit villages");
   assert.deepEqual(checkScript(s).problems, []);
-  await refused(press(kit, "use", { job }), /decided about this already/);
+  await refused(press(kit, "use", { job }), /You already answered this/);
 });
 
 test("a source is not stretched over another number, and a line does not lose its source", async () => {
@@ -284,18 +290,18 @@ test("a line changed meanwhile, or a malformed or foreign result, is not used", 
   assert.match(await hand(kit, job, "propose_line", { caption, noSource: [{ text: caption, why: "It asks for a cause" }] }), /^Taken/);
   done(kit, job);
   saveStory(kit.root, S, story({ lines: LINES.map((l, i) => (i === 3 ? { caption: "I wrote this myself." } : l)) as Story["lines"] }));
-  assert.match(await page(kit), /It has changed since this was written/);
-  await refused(press(kit, "use", { job }), /changed since this was written/);
+  assert.match(await page(kit), /This version no longer fits\. The text has changed since then/);
+  await refused(press(kit, "use", { job }), /The text has changed since then/);
   assert.equal((await loadStory(kit.root, S)).lines[3].caption, "I wrote this myself.");
   for (const result of [undefined, 7, { part: "one" }, { part: "one", n: 1, print: "x", how: "own", given: { caption: 5, sources: [] } }, { cannot: "No page says it" }]) {
     const j = kit.memory.addJob({ kind: "change-line", what: "Line 1", slug: S }, kit.ctx.now);
     kit.memory.changeJob(j, { state: "done", ...(result === undefined ? {} : { result }) });
-    assert.match(await page(kit), result && typeof result === "object" && "cannot" in result ? /No page says it/ : /can’t be read/);
+    assert.match(await page(kit), result && typeof result === "object" && "cannot" in result ? /This change is not possible: No page says it/ : /The new version could not be opened/);
     await refused(press(kit, "use", { job: j }), /no new version/);
     await press(kit, "keep", { job: j });
   }
   const foreign = kit.memory.addJob({ kind: "change-line", what: "x", slug: "other" }, kit.ctx.now), look = kit.memory.addJob({ kind: "design", what: "x", slug: S }, kit.ctx.now);
-  for (const j of [foreign, look, 999]) await refused(press(kit, "use", { job: j }), /no such version/);
+  for (const j of [foreign, look, 999]) await refused(press(kit, "use", { job: j }), /version could not be found/);
 });
 
 test("a stored result is checked again when it is used", async () => {
@@ -303,7 +309,7 @@ test("a stored result is checked again when it is used", async () => {
   saveStory(kit.root, S, story());
   const j = kit.memory.addJob({ kind: "change-line", what: "Line 4", slug: S }, kit.ctx.now);
   kit.memory.changeJob(j, { state: "done", result: { part: "one", n: 4, print: await printNow(kit, 4), how: "own", given: { caption: "It killed 5,000 people.", sources: [] } } });
-  await refused(press(kit, "use", { job: j }), /line 4 gives a number without a source/);
+  await refused(press(kit, "use", { job: j }), /Line 4 has a number without a source/);
   assert.deepEqual((await loadStory(kit.root, S)).lines, LINES);
 });
 
@@ -322,45 +328,50 @@ test("all of it: the new script is seen beside the old, and one made from older 
   await hand(kit, second, "save_words", script({ title: "Again" }));
   done(kit, second);
   saveStory(kit.root, S, story());
-  await refused(press(kit, "use", { job: second }), /changed since this was written/);
+  await refused(press(kit, "use", { job: second }), /The text has changed since then/);
 });
 
 test("a wish is remembered only when the person says so, and only after it was used", async () => {
   const kit = begin();
   saveStory(kit.root, S, story());
   const job = await ask(kit, 14, "own", { wish: "End on a quieter note" }), caption = "America kept the drowned trees, and Japan kept the date.";
-  await refused(press(kit, "remember", { job, text: "x" }), /not a change you asked for/);
+  await refused(press(kit, "remember", { job, text: "x" }), /This change could not be found/);
   await hand(kit, job, "propose_line", { caption, noSource: [{ text: caption, why: "It sums up" }] });
   done(kit, job);
   const { go } = await press(kit, "use", { job });
   assert.deepEqual(kit.memory.preferences(), []);
   const offer = await page(kit, go!.split("?")[1]);
-  assert.match(offer, /Remember this for every post/);
+  assert.match(offer, /Use this in every post/);
   assert.match(offer, /End on a quieter note/);
-  assert.doesNotMatch(await page(kit), /Remember this for every post/);
+  assert.doesNotMatch(await page(kit), /Use this in every post/);
   await press(kit, "remember", { job, text: "End on a quiet note" });
   assert.deepEqual(kit.memory.preferences().map((p) => p.text), ["End on a quiet note"]);
   const plain = await ask(kit, 14, "simpler");
   kit.memory.changeJob(plain, { state: "done" });
-  assert.doesNotMatch(await page(kit, `remember=${plain}`), /Remember this for every post/);
+  assert.doesNotMatch(await page(kit, `remember=${plain}`), /Use this in every post/);
 });
 
 test("words are approved only when the check passes, and every line without a source was agreed to", async () => {
   const kit = begin();
   saveStory(kit.root, S, story({ questions: QUESTIONS.slice(0, 3) }));
-  await refused(press(kit, "approve", { print: await printWords(kit) }), /3 viewer questions answered, needs 5/);
+  await refused(press(kit, "approve", { print: await printWords(kit) }), /Fix these problems first: The text answers only 3 viewer questions\. It needs at least 5/);
   saveStory(kit.root, S, story());
   const print = await printWords(kit);
-  await refused(press(kit, "approve", { print }), /you have not agreed to it yet\. “A great wave needs a cause.*“America had the drowned trees/);
+  const asked = async () => partOf(await page(kit), "check").split("<h2>Text with no source</h2>")[1].split("<details")[0]; // the list of all, but for what is kept
+  await refused(press(kit, "approve", { print }), /^2 lines still need your answer\. They are under Text with no source$/);
+  assert.match(await asked(), /“A great wave needs a cause.*“America had the drowned trees/s);
   await press(kit, "agree", { lines: [{ text: ALONE[0], why: "" }] });
-  await refused(press(kit, "approve", { print }), /“America had the drowned trees/);
-  await refused(press(kit, "agree", { lines: [{ text: "Not a line of it", why: "" }] }), /changed since this page was loaded/);
-  await refused(press(kit, "agree", { lines: [] }), /changed since/);
+  await refused(press(kit, "approve", { print }), /^1 line still needs your answer\. It is under Text with no source$/);
+  assert.match(await asked(), /“America had the drowned trees/);
+  assert.doesNotMatch(await asked(), /“A great wave needs a cause/);
+  assert.match(await page(kit), /<summary>You said: no source needed \(1\)<\/summary>.*“A great wave needs a cause/s); // folded, and still there
+  await refused(press(kit, "agree", { lines: [{ text: "Not a line of it", why: "" }] }), /page is out of date/);
+  await refused(press(kit, "agree", { lines: [] }), /page is out of date/);
   await agreeAll(kit);
-  await refused(press(kit, "approve", { print: "older" }), /changed since this page was loaded/);
+  await refused(press(kit, "approve", { print: "older" }), /page is out of date/);
   assert.deepEqual(await press(kit, "approve", { print }), { go: `/create/${S}/look` });
   assert.deepEqual((await stateOf(kit.memory, kit.root, S)).approved, ["words"]);
-  assert.match(await page(kit), /You approved these words/);
+  assert.match(await page(kit), /You approved the text/);
 });
 
 test("a changed line has to be agreed to again, and one that was not touched does not", async () => {
@@ -371,11 +382,11 @@ test("a changed line has to be agreed to again, and one that was not touched doe
   const job = await ask(kit, 4, "simpler"), caption = "Every great wave has a cause, and here nobody could name one.";
   await hand(kit, job, "propose_line", { caption, noSource: [{ text: caption, why: "It asks for a cause" }] });
   done(kit, job);
-  assert.match(await page(kit), /data-ask="It undoes your approval of the words\. Use the new version\?"/);
+  assert.match(await page(kit), /data-ask="You will have to approve the text again\. Use the new version\?"/);
   await press(kit, "use", { job });
   assert.deepEqual(kit.memory.noSource(S), [{ text: caption, why: "It asks for a cause", agreed: false }, { text: ALONE[1], why: "", agreed: true }, ...SWEPT.map((text) => ({ text, why: `${A}: What the page says`, agreed: true }))]);
   assert.deepEqual((await stateOf(kit.memory, kit.root, S)).approved, []);
-  await refused(press(kit, "approve", { print: await printWords(kit) }), /Every great wave has a cause/);
+  await refused(press(kit, "approve", { print: await printWords(kit) }), /^1 line still needs your answer/); // the new one alone, as the store says above
 });
 
 test("the assistant's word that a line states no fact does not hide a line it left out", async () => {
@@ -385,14 +396,20 @@ test("the assistant's word that a line states no fact does not hide a line it le
   kit.memory.agree(S, ["Something else"]);
   const html = await page(kit);
   for (const t of ALONE) assert.ok(html.includes(`“${t}”`));
-  assert.match(html, /no reason is noted/);
-  await refused(press(kit, "approve", { print: await printWords(kit) }), /you have not agreed/);
+  assert.ok(html.includes(`<li><div><small class="soft">Line 14</small><p>“${ALONE[1]}”</p></div>`), "without a reason nothing is said below it");
+  assert.ok(html.includes(`<li><div><small class="soft">Line 4</small><p>“${ALONE[0]}”</p><small class="soft">Is it really “none”? If not, use a weaker word.</small></div>`), "but a strong word is");
+  assert.match(partOf(html, "check"), /<h2>Text with no source<\/h2><p class="soft">No source was found\. That is fine if it is not a fact, or if it is your own choice or number\.<\/p>/);
+  const side = paneOf(html, 4);
+  assert.equal(side.match(/No source was found\. That is fine if it is not a fact, or if it is your own choice or number\./g)?.length, 1);
+  assert.equal(side.match(/<summary>Edit the text yourself<\/summary>/g)?.length, 1);
+  assert.doesNotMatch(side, /Edit it yourself/);
+  await refused(press(kit, "approve", { print: await printWords(kit) }), /^2 lines still need your answer/);
 });
 
 test("find a source: it has to be one, for that line", async () => {
   const kit = begin();
   saveStory(kit.root, S, story());
-  await refused(ask(kit, 2, "source", { text: LINES[1].caption }), /has a source now/);
+  await refused(ask(kit, 2, "source", { text: LINES[1].caption }), /already has a source/);
   const job = await ask(kit, 4, "source", { text: ALONE[0] });
   assert.match(await hand(kit, job, "propose_line", { caption: ALONE[0] }), /still has no source/);
   const sources = [{ claim: "No cause was known", url: "https://sea.example.net/cause", backs: ["there was none that anybody could name"], read: "now" }];
@@ -404,7 +421,7 @@ test("find a source: it has to be one, for that line", async () => {
   const none = await ask(kit, 14, "source", { text: ALONE[1] });
   await hand(kit, none, "cannot_do", { why: "No page puts it like that" });
   done(kit, none);
-  assert.match(await page(kit), /It can’t be done as asked: No page puts it like that/);
+  assert.match(await page(kit), /This change is not possible: No page puts it like that/);
 });
 
 test("before a recorded line is changed, it says what recording again costs", async () => {
@@ -416,7 +433,7 @@ test("before a recorded line is changed, it says what recording again costs", as
   done(kit, job);
   const letters = spokenText(LINES.map((l, i) => (i === 3 ? { caption } : l)) as Story["lines"]).length;
   assert.equal(letters, 1141); // what the voice service is sent, and charges for
-  assert.match(await page(kit), /This line is recorded\. Changing it means recording again, about 1,100 credits\./);
+  assert.match(await page(kit), /This line is already recorded\. You will have to record again, for about 1,100 ElevenLabs credits\./);
 });
 
 test("a post written by hand is told once that its comments go, and keeps a copy", async () => {
@@ -429,10 +446,10 @@ test("a post written by hand is told once that its comments go, and keeps a copy
     return job;
   };
   const job = await change(4, "Every great wave has a cause, and here nobody could name one.");
-  assert.match(await page(kit), /written by hand\. It is written again, and comments in it are lost/);
+  assert.match(await page(kit), /data-ask="[^"]*edited outside Jauntcut\. This change can rewrite it, and notes in it may be lost/);
   await press(kit, "use", { job });
   await change(14, "America kept the drowned trees, and Japan kept the date.");
-  assert.doesNotMatch(await page(kit), /written by hand/);
+  assert.doesNotMatch(await page(kit), /edited outside Jauntcut/);
   assert.equal(existsSync(join(kit.root, ".cache", "mcp", S)), true);
 });
 
@@ -458,7 +475,7 @@ test("while a connected app works on the post its words stay as they are", async
   done(kit, job);
   const print = await printWords(kit), four = await printNow(kit, 4);
   kit.memory.useFor(S, "npm run voice tide");
-  for (const [name, body] of [["use", { job }], ["approve", { print }], ["agree", { lines: [{ text: ALONE[0], why: "" }] }], ["all", { how: "own", wish: "x" }], ["line", { n: 4, how: "shorter", print: four }]] as const) await refused(press(kit, name, body), /connected app is working on this post/);
+  for (const [name, body] of [["use", { job }], ["approve", { print }], ["agree", { lines: [{ text: ALONE[0], why: "" }] }], ["all", { how: "own", wish: "x" }], ["line", { n: 4, how: "shorter", print: four }]] as const) await refused(press(kit, name, body), /Another app is working on this post/);
   assert.deepEqual((await loadStory(kit.root, S)).lines, LINES);
   kit.memory.doneWith();
   await press(kit, "use", { job });
@@ -469,7 +486,11 @@ test("a post that fails today's check shows its words, can be put right, and one
   const kit = begin(), old = story({ lines: LINES.slice(0, 7) as Story["lines"], questions: undefined, sources: [{ claim: "x", url: A }] });
   saveStory(kit.root, S, old);
   const html = await page(kit);
-  for (const p of checkScript(old).problems) assert.ok(html.toLowerCase().includes(p.toLowerCase().replace(/"/g, "&quot;")), p);
+  // Each in the words of the page, and one of them word for word.
+  const faults = checkScript(old).problems, told = html.split('<section class="tofix"><h2>To fix</h2>')[1].split("</section>")[0];
+  for (const p of faults) assert.ok(told.toLowerCase().includes(plainProblem(p).toLowerCase().replace(/"/g, "&quot;")), p);
+  assert.equal(told.match(/class="fix"/g)!.length, faults.length);
+  assert.match(told, /has a number without a source: “/);
   assert.match(html, /&quot;how&quot;:&quot;fix&quot;/);
   const caption = "A great wave needs a cause, and nobody could name one.", line = await ask(kit, 4, "simpler");
   assert.match(await hand(kit, line, "propose_line", { caption, noSource: [{ text: caption, why: "No fact" }] }), /^Taken/);
@@ -603,8 +624,9 @@ test("a carousel: slides and caption are written, changed and approved here", as
   assert.match(await hand(kit, slide, "propose_line", { slide: { words: { title: "Know the price", fee } } }), /has no source for/);
   await refused(press(kit, "approve", { print: await printWords(kit) }), /working on this post/);
   kit.memory.changeJob(slide, { state: "stopped" });
-  await refused(press(kit, "approve", { print: await printWords(kit) }), /have not agreed/);
+  await refused(press(kit, "approve", { print: await printWords(kit) }), /6 lines still need your answer/);
   await agreeAll(kit);
+  assert.deepEqual(barOf(await page(kit)), { says: "Ready to approve", buttons: ["Approve the text"] });
   await press(kit, "approve", { print: await printWords(kit) });
   assert.deepEqual((await stateOf(kit.memory, kit.root, S)).approved, ["words"]);
 });
@@ -616,15 +638,15 @@ test("what the pictures show is read and agreed to together, and still has to be
   const alts = g.slides.map((x) => x.alt), told = g.noSource.filter((l) => l.text !== alts[4]);
   assert.match(await hand(kit, job, "save_words", slides({ slides: g.slides.map((x, i) => (i === 4 ? { ...x, alt: claims } : x)), noSource: [...told, { text: claims, why: "It is the picture" }] })), /^Taken/);
   done(kit, job);
-  const under = async () => (await page(kit)).split("<h2>Without a source</h2>")[1], html = await under(), fold = /<details>.*?<\/details>/s.exec(html)![0];
+  const under = async () => partOf(await page(kit), "check"), html = await under(), fold = /<details.*?<\/details>/s.exec(html)![0];
   for (const alt of alts.slice(0, 4)) assert.ok(fold.includes(alt) && !html.replace(fold, "").includes(`“${alt}”`), alt);
   assert.ok(!fold.includes(claims) && html.includes(claims)); // it claims something, so it is asked about by itself
-  assert.match(html, /Agree to these 4 descriptions/);
+  assert.match(html, /Confirm these 4 descriptions/);
   const why = "It gives no fact";
   await press(kit, "agree", { lines: g.noSource.filter((l) => !alts.includes(l.text)).map(({ text }) => ({ text, why })).concat({ text: claims, why: "It is the picture" }) });
-  await refused(press(kit, "approve", { print: await printWords(kit) }), /have not agreed to it yet\. “A closed door in an old street”/);
+  await refused(press(kit, "approve", { print: await printWords(kit) }), /^Confirm the picture descriptions first$/);
   await press(kit, "agree", { lines: alts.slice(0, 4).map((text) => ({ text, why })) });
-  assert.doesNotMatch(await under(), /Agree to these/);
+  assert.doesNotMatch(await under(), /Confirm these|Confirm this description/);
   await agreeAll(kit);
   await press(kit, "approve", { print: await printWords(kit) });
 });
@@ -658,7 +680,9 @@ test("our own numbers and estimates are agreed to like any line without a source
   const w: Words = { kind: "carousel", it: await loadCarousel(kit.root, S) }, { problems, alone } = judge(w, TODAY);
   assert.deepEqual(problems, []);
   assert.deepEqual(alone.filter((a) => a.sort !== "nofact").map((a) => [a.text, a.n, a.sort]), [["Three easy days", 1, "own"], ["Galle to Mirissa: 60 min by road", 3, "estimate"]]);
-  await refused(press(kit, "approve", { print: await printWords(kit) }), /“Three easy days”.*“Galle to Mirissa: 60 min by road”/);
+  await refused(press(kit, "approve", { print: await printWords(kit) }), new RegExp(`^${alone.length} lines still need your answer`)); // the four pictures too, as nobody said why they state no fact
+  const html = partOf(await page(kit), "check");
+  assert.match(html, /“Three easy days”<\/p><small class="soft">A number or time Jauntcut chose\. No reason given\..*“Galle to Mirissa: 60 min by road”<\/p><small class="soft">An estimate\. No reason given\./s);
 });
 
 test("Hindi and Marathi: the same checks, and a speaker is asked to read it", async () => {
@@ -675,7 +699,7 @@ test("Hindi and Marathi: the same checks, and a speaker is asked to read it", as
     done(kit, job);
     assert.equal((await loadStory(kit.root, S)).language, l);
     const html = await page(kit);
-    assert.match(html, new RegExp(`speaks ${l === "hi" ? "Hindi" : "Marathi"} to read the words`));
+    assert.match(html, new RegExp(`speaks ${l === "hi" ? "Hindi" : "Marathi"} to read the text`));
     assert.match(html, new RegExp(`lang="${l}"`));
     assert.match((await wordsJobs[0].prompt(kit.toolCtx(job))).system, new RegExp(`Write in ${l === "hi" ? "Hindi" : "Marathi"}, in Devanagari`));
   }
@@ -758,10 +782,10 @@ test("without the assistant everything can be read, and nothing can be asked for
   const kit = begin({ assistant: "missing" });
   saveStory(kit.root, S, story());
   const html = await page(kit);
-  assert.match(html, /is not connected, so nothing can be written or changed here/);
-  assert.match(html, /Every source/);
-  await refused(ask(kit, 1, "shorter"), /not connected/);
-  await refused(press(kit, "all", { how: "fix" }), /not connected/);
+  assert.match(html, /is not set up on this Mac\. <a href="\/settings\?part=assistant">Open Settings/);
+  assert.match(partOf(html, "sources"), /example\.org.*What the page says.*museum\.example\.com/s);
+  await refused(ask(kit, 1, "shorter"), /Connect .* in Settings first/);
+  await refused(press(kit, "all", { how: "fix" }), /Connect .* in Settings first/);
   await agreeAll(kit);
   await press(kit, "approve", { print: await printWords(kit) }); // reading and approving need nobody
 });
@@ -769,14 +793,14 @@ test("without the assistant everything can be read, and nothing can be asked for
 test("asking is refused for what isn't there or was changed, and for a wish left empty", async () => {
   const kit = begin(), print = async (n: number) => printNow(kit, n);
   saveStory(kit.root, S, story());
-  await refused(press(kit, "line", { n: 99, how: "shorter", print: await print(99) }), /changed since/);
-  await refused(press(kit, "line", { n: 0, how: "shorter", print: await print(0) }), /changed since/);
-  await refused(press(kit, "line", { n: 2, how: "shorter", print: "older" }), /changed since/);
-  await refused(press(kit, "line", { n: 2, how: "delete", print: await print(2) }), /how it should change/);
-  await refused(press(kit, "line", { n: 2, how: "own", wish: " ", print: await print(2) }), /Write what you want/);
-  await refused(press(kit, "all", { how: "own" }), /Write what you want/);
-  await refused(press(kit, "write"), /words already/);
-  await refused(press(kit, "write", { slug: "../x" }), /isn’t there/);
+  await refused(press(kit, "line", { n: 99, how: "shorter", print: await print(99) }), /page is out of date/);
+  await refused(press(kit, "line", { n: 0, how: "shorter", print: await print(0) }), /page is out of date/);
+  await refused(press(kit, "line", { n: 2, how: "shorter", print: "older" }), /page is out of date/);
+  await refused(press(kit, "line", { n: 2, how: "delete", print: await print(2) }), /Choose what should change/);
+  await refused(press(kit, "line", { n: 2, how: "own", wish: " ", print: await print(2) }), /First write what should change/);
+  await refused(press(kit, "all", { how: "own" }), /First write what should change/);
+  await refused(press(kit, "write"), /text is already written/);
+  await refused(press(kit, "write", { slug: "../x" }), /does not exist/);
   assert.deepEqual(kit.asked, []);
 });
 
@@ -849,11 +873,11 @@ test("a line that says every stands beside what its source says, and one press c
   const put = (claim: string, caption = EVERY) => saveStory(kit.root, S, story({ lines: swept(4, caption), sources: story().sources.map((s) => (s.url === B ? { ...s, claim } : s)) }));
   put("The cedars of one coast");
   const html = await page(kit);
-  assert.match(html, /Does the source say “every”\?<\/b><br>“The first clue stood[^”]*on every coast\.”<br><small class="soft">.*museum\.example\.com.*: The cedars of one coast/);
+  assert.match(html, /Does the source say “every”\?<\/b><p>“The first clue stood[^”]*on every coast\.”<\/p><div class="source"><a href="https:\/\/museum\.example\.com\/trees".*?museum\.example\.com<\/span><\/a><p>The cedars of one coast/);
   assert.doesNotMatch(html, /Does the source say “first”/);
   await agreeButThe(kit, key);
-  await refused(press(kit, "approve", { print: await printWords(kit) }), /^You have not said yet whether the source says this\. “every” in “The first clue[^”]*”$/);
-  await refused(press(kit, "agree", { lines: [{ text: key, why: "something else" }] }), /changed since/);
+  await refused(press(kit, "approve", { print: await printWords(kit) }), /^Check these words first: “every” in “The first clue[^”]*”$/);
+  await refused(press(kit, "agree", { lines: [{ text: key, why: "something else" }] }), /page is out of date/);
   await press(kit, "agree", { lines: [{ text: key, why: `${B}: The cedars of one coast` }] });
   assert.equal(state()?.agreed, true);
   assert.deepEqual(kit.memory.noSource(S).filter((l) => l.text !== key).map((l) => l.agreed), [true, true, true, true]); // the others are as they were
@@ -879,7 +903,7 @@ test("a sweeping word that only the voice says is asked about, and one in a line
   const { sweeping, alone } = judge({ kind: "story", it: await loadStory(kit.root, S) }, TODAY);
   assert.deepEqual(sweeping.map((s) => [s.n, s.says]), [[3, ["nobody"]], [10, ["all"]], [13, ["nobody"]]]);
   assert.ok(alone.some((a) => a.text === "Nobody had both."));
-  assert.match(await page(kit), /It says “Nobody”, which is a claim if it is meant/);
+  assert.match(await page(kit), /Is it really “Nobody”\? If not, use a weaker word\./);
 });
 
 test("a carousel's sentence is held against what was noted of its page, and a later note of another post changes nothing", async () => {
@@ -887,7 +911,7 @@ test("a carousel's sentence is held against what was noted of its page, and a la
   const c = carousel({ slides: carousel().slides.map((s, i) => (i === 1 ? { ...s, words: { ...s.words, apply } } : s)), facts: [{ backs: [title, apply], url: A, checked: TODAY }, carousel().facts[1]] });
   saveCarousel(kit.root, S, c);
   assert.deepEqual(judge({ kind: "carousel", it: c }, TODAY).sweeping, [{ text: "Everyone has to apply.", n: 2, says: ["Everyone"], from: [{ url: A }] }]);
-  assert.match(await page(kit), /Does the source say “Everyone”\?.*what it says is not noted\. Open it and look/);
+  assert.match(await page(kit), /Does the source say “Everyone”\?.*Open the page to check/);
   kit.memory.addPages([{ url: A, day: "2026-12-29", claim: "Every Indian needs one" }]);
   assert.match(await page(kit), /Does the source say “Everyone”\?.*Every Indian needs one/);
   await agreeAll(kit);
@@ -898,8 +922,8 @@ test("a carousel's sentence is held against what was noted of its page, and a la
 test("say less: the word has to be gone, or the assistant says in which words the page says it", async () => {
   const kit = begin();
   saveStory(kit.root, S, story({ lines: swept(4, EVERY) }));
-  await refused(ask(kit, 5, "narrow", { text: "only" }), /doesn’t say that any more/);
-  await refused(ask(kit, 4, "narrow", { text: "every" }), /doesn’t say that any more/);
+  await refused(ask(kit, 5, "narrow", { text: "only" }), /line was already changed/);
+  await refused(ask(kit, 4, "narrow", { text: "every" }), /line was already changed/);
   const job = await ask(kit, 5, "narrow", { text: "every" }), { ask: told } = await wordsJobs[2].prompt(kit.toolCtx(job));
   assert.match(told, /It says "every", and its source may not say that/);
   assert.match(await hand(kit, job, "propose_line", { caption: EVERY.replace("on every", "along every") }), /it still says "every"/);
@@ -932,12 +956,16 @@ test("what the sources disagree on has to be handed in, from pages really read, 
   assert.match(await hand(kit, job, "save_words", script({ differ: DIFFER }), [A, B, DIFFER[0].says[1].url]), /^Taken/);
   done(kit, job);
   assert.deepEqual((await loadStory(kit.root, S)).differ, DIFFER);
-  const html = await page(kit), at = html.indexOf("Where the sources disagree");
-  assert.ok(at >= 0 && at < html.indexOf("Scene 1"), "it stands before the words");
-  assert.match(html, /When it was found.*The museum: in 1996.*The &lt;b&gt;list&lt;\/b&gt;: in 1997.*What the words do: It says in the 1990s/);
+  const html = await page(kit), at = html.indexOf("The sources disagree on one point. Read that before you approve the text."), leads = html.indexOf('data-goes="part-sources"');
+  assert.ok(at >= 0 && at < leads && leads < html.indexOf('<div class="lines"'), "it is said before the words, with the way there");
+  assert.match(partOf(html, "sources"), /<h2>Where the sources disagree<\/h2>/);
+  assert.match(html, /When it was found.*The museum: in 1996.*The &lt;b&gt;list&lt;\/b&gt;: in 1997.*What the text does: It says in the 1990s/);
   const print = await printWords(kit);
   await agreeAll(kit);
+  assert.match(html, /Read this part before you approve the text/);
   await press(kit, "approve", { print });
+  assert.match(partOf(await page(kit), "sources"), /<h2>Where the sources disagree<\/h2><ul/, "approved: it stays, and asks for nothing");
+  assert.doesNotMatch(await page(kit), /before you approve the text/);
   const s = await loadStory(kit.root, S);
   saveStory(kit.root, S, { ...s, differ: [{ ...DIFFER[0], does: "It picks 1996" }] });
   assert.notEqual(await printWords(kit), print);
@@ -946,10 +974,10 @@ test("what the sources disagree on has to be handed in, from pages really read, 
 
 test("nothing that disagrees, and nobody having noted it, are told apart, for slides too", async () => {
   const kit = begin(), says = async (c: Partial<Carousel>) => (saveCarousel(kit.root, S, carousel(c)), page(kit));
-  assert.match(await says({}), /was not noted for these words/);
-  assert.match(await says({ differ: [] }), /No page that was read disagrees with another/);
+  assert.match(await says({}), /Jauntcut did not note if the sources disagree\. For important facts, compare them yourself\./);
+  assert.match(await says({ differ: [] }), /No disagreement was found between the sources/);
   const before = await printWords(kit);
-  assert.match(await says({ differ: DIFFER }), /Where the sources disagree/);
+  assert.match(await says({ differ: DIFFER }), /<h2>Where the sources disagree<\/h2><p class="soft">Read this part before you approve the text\.<\/p><ul/);
   assert.notEqual(await printWords(kit), before);
 });
 
@@ -964,7 +992,7 @@ test("a changed line leaves what the sources disagree on, unless it is handed in
   const two = await ask(kit, 4, "own", { wish: "x" }), differ = [{ ...DIFFER[0], does: "It names both years" }];
   assert.match(await hand(kit, two, "propose_line", { caption: LINES[3].caption, noSource: [{ text: LINES[3].caption, why: "x" }], differ }), /^Taken/); // both pages were in the list before
   done(kit, two);
-  assert.match(await page(kit), /What the words do: It names both years/);
+  assert.match(await page(kit), /What the text does: It names both years/);
   await press(kit, "use", { job: two });
   assert.deepEqual((await loadStory(kit.root, S)).differ, differ);
 });
@@ -978,7 +1006,7 @@ test("one line's job can't say that nothing in the whole post disagrees, and add
     assert.match(await hand(kit, job, "propose_line", { caption, noSource, differ: given }, [A, B, DIFFER[0].says[1].url]), /^Taken/);
     done(kit, job);
     const html = await page(kit);
-    assert.equal(/No page that was read disagrees/.test(html), was?.length === 0); // only of a post that was looked at whole
+    assert.equal(/No disagreement was found/.test(html), was?.length === 0); // only of a post that was looked at whole
     await press(kit, "use", { job });
     assert.deepEqual((await loadStory(kit.root, S)).differ, then);
   }
@@ -1015,11 +1043,11 @@ test("words whose sources were read too long ago are not approved, nor is their 
   await refused(press(kit, "approve", { print: await printWords(kit) }), /checked 31 days ago/);
   assert.match(await page(kit), /checked 31 days ago/);
   const look = async () => lookFaults(kit.root, kit.memory, S, await postOf(kit.root, S), kit.ctx.now, { design: "x", failed: new Map(), general: [], passed: true } as never);
-  assert.match((await look()).join(), /no longer pass their check: .*checked 31 days ago/);
+  assert.match((await look()).join(), /The text has problems: .*checked 31 days ago/);
   saveStory(kit.root, S, story({ sources: read("2026-11-30") }));
   assert.deepEqual(await look(), []);
   await press(kit, "approve", { print: await printWords(kit) });
-  assert.doesNotMatch(await page(kit), /not checked for age|data-ask="[^"]*Approve the words/);
+  assert.doesNotMatch(await page(kit), /Date not known|data-ask="[^"]*Approve the text/);
 });
 
 test("an old script without days is neither failed nor passed: it is said, before and at the approval", async () => {
@@ -1028,9 +1056,11 @@ test("an old script without days is neither failed nor passed: it is said, befor
   const { problems, undated } = checkScript(await loadStory(kit.root, S), TODAY);
   assert.deepEqual([problems, undated.map((s) => s.url)], [[], [A, B]]); // what stands on no page has no day to miss
   const html = await page(kit);
-  assert.match(html, /nothing to put right, 2 sources not checked for age/);
-  assert.match(html, /2 sources have no day on which they were read, so nobody checked whether they still hold: example\.org, museum\.example\.com/);
-  assert.match(html, /data-ask="2 sources have no day[^"]*Approve the words all the same\?"/);
+  assert.match(html, /No problems found/);
+  assert.match(partOf(html, "sources"), /We do not know when 2 sources were last read\. Their facts may be old: example\.org, museum\.example\.com/);
+  assert.match(partOf(html, "sources"), /<small class="soft">Date not known<\/small>/);
+  await agreeAll(kit);
+  assert.match(await page(kit), /data-ask="We do not know when 2 sources were last read\. Their facts may be old\. Approve the text anyway\?"/);
 });
 
 test("a new script keeps the day each page was read, and an untouched source its own", async () => {
@@ -1096,5 +1126,105 @@ test("the words follow the style, and what is asked of every script is asked all
   for (const w of ["Open and read the page before you rely on it", "Every such point goes in differ", "Words without a source", "a viewer must not be left with a question", "At least 5 are answered"]) assert.ok(system.includes(w) && usual.includes(w), w);
   assert.ok(system.includes("60 to 120 seconds") && usual.includes("75 to 120 seconds") && !usual.includes("in the order of its style"));
   assert.match(system, /For every line say in photo which it is/);
-  assert.match(await page(inBoth()), /Nothing is written yet/);
+  assert.match(await page(inBoth()), /Research and write the text/);
+});
+
+// ---- where the page leads, and what it asks ----
+test("changing the whole text stands folded below the chosen line, and is there before and after the approval", async () => {
+  const kit = begin();
+  saveStory(kit.root, S, story());
+  const after = async () => { const [above, below, ...more] = (await page(kit)).split('<div class="other">'); assert.equal(more.length, 0); assert.doesNotMatch(above, /Change the whole text|Ask for a new version/); return below; };
+  const fold = /<details class="more"><summary>Change the whole text<\/summary>.*name="wish".*Ask for a new version.*<\/details>/s;
+  assert.match(await after(), fold);
+  await agreeAll(kit);
+  await press(kit, "approve", { print: await printWords(kit) });
+  assert.match(await after(), fold);
+});
+test("the bar counts what is still open and leads through it, then to the approval, then to the next step", async () => {
+  const kit = begin(), open = ALONE.length + SWEPT.length, tab = async () => /data-of="check"[^>]*>(?:<svg.*?<\/svg>)?<span>([^<]*)<\/span>(?:<span class="n">(\d+)<\/span>)?/.exec(await page(kit))?.slice(1);
+  saveStory(kit.root, S, story());
+  assert.deepEqual(barOf(await page(kit)), { says: `${open} things to check`, buttons: ["Approve the text (text)", "Next to check"] });
+  assert.deepEqual(await tab(), ["To check", String(open)]);
+  // Each of those lines has its mark, in the list and on the track, and the first of them is the one that is shown.
+  const html = await page(kit), marked = [...html.matchAll(/data-pick="words-(\d+)" data-check[^>]*aria-pressed="(true|false)"/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(marked, [["3", "true"], ["4", "false"], ["13", "false"], ["14", "false"]]);
+  assert.deepEqual([...html.matchAll(/data-goes="words-(\d+)" class="chk"/g)].map((m) => m[1]), ["3", "4", "13", "14"]);
+  assert.equal(html.split(">To check</span>").length - 1, 4 + 1, "its row says so, and the part with all of them");
+  await press(kit, "agree", { lines: [{ text: ALONE[0], why: "" }] });
+  assert.equal(barOf(await page(kit)).says, `${open - 1} things to check`);
+  await agreeAll(kit);
+  assert.deepEqual(barOf(await page(kit)), { says: "Ready to approve", buttons: ["Approve the text"] });
+  assert.match(await page(kit), /<h1>Research<\/h1><p class="lead">The text of your post, and the web pages its facts come from\.<\/p>/);
+  await press(kit, "approve", { print: await printWords(kit) });
+  assert.deepEqual(barOf(await page(kit)), { says: "You approved the text", buttons: ["Continue to Design"] });
+  assert.match(await page(kit), new RegExp(`<a class="b" href="/create/${S}/look">`));
+  assert.deepEqual(await tab(), ["Checked", undefined], "what was answered can still be read");
+  assert.doesNotMatch(await page(kit), /data-check|did not note if the sources disagree/);
+  // Sources can grow too old after the approval. What is open then is said, without asking for a yes that was given.
+  const old = begin();
+  saveStory(old.root, S, story({ sources: read(TODAY) }));
+  await agreeAll(old);
+  await press(old, "approve", { print: await printWords(old) });
+  old.ctx.now = new Date("2027-06-01T12:00:00Z");
+  const late = await page(old), faults = checkScript(await loadStory(old.root, S), "2027-06-01").problems.length;
+  assert.ok(faults > 0);
+  assert.deepEqual(barOf(late), { says: `You approved the text. Still open: ${faults} ${faults === 1 ? "problem" : "problems"} to fix`, buttons: [`Let ${ASSISTANT.name} fix ${faults === 1 ? "this" : "these"} (pale)`, "Continue to Design"] });
+  assert.doesNotMatch(late, /before you approve/i);
+  // What the check found stands under To fix, and comes before the things to check.
+  saveStory(kit.root, S, story({ questions: QUESTIONS.slice(0, 3) }));
+  const wrong = await page(kit);
+  assert.deepEqual(barOf(wrong), { says: "1 problem to fix", buttons: [`Let ${ASSISTANT.name} fix this`] });
+  assert.match(wrong, /<section class="tofix"><h2>To fix<\/h2><ul class="rows"><li><span class="fix">The text answers only 3 viewer questions/);
+});
+test("a problem of one line leads to that line, which is marked; one of the whole text leads nowhere", async () => {
+  const kit = begin();
+  saveStory(kit.root, S, story({ lines: LINES.map((l, i) => (i === 3 ? { caption: "A great wave of 99 metres needs a cause." } : l)) as Story["lines"] }));
+  const html = await page(kit), fix = html.split('<section class="tofix">')[1].split("</section>")[0];
+  assert.match(fix, /Line 4 has a number without a source.*data-goes="words-4"[^>]*><span>Show it</s);
+  assert.match(html, /data-pick="words-4" data-check[^>]*aria-pressed="false"[^]*?<span class="tag red">To fix<\/span>/);
+  assert.match(paneOf(html, 4), /<div class="check wrong"><h3>To fix<\/h3>/);
+});
+
+test("one button is the next step: the first thing that is open, the fix while something is wrong, else the approval", async () => {
+  const kit = begin(), filled = async () => [...(await page(kit)).matchAll(/<(?:button|a)[^>]*class="b"[^>]*>(?:<svg.*?<\/svg>)?(?:<span>)?([^<]+)</g)].map((m) => m[1]);
+  saveStory(kit.root, S, story());
+  assert.deepEqual(await filled(), ["Next to check"]);
+  const job = await ask(kit, 4, "simpler"), caption = "Every great wave has a cause, and here nobody could name one.";
+  assert.deepEqual(barOf(await page(kit)).buttons, ["Approve the text"], "while a job works the button stands there and can’t be pressed");
+  assert.match(await page(kit), /<button[^>]*data-do="words\/approve"[^>]* disabled/);
+  await hand(kit, job, "propose_line", { caption, noSource: [{ text: caption, why: "It asks for a cause" }] });
+  done(kit, job);
+  assert.deepEqual(await filled(), ["Use the new version"]);
+  assert.match(barOf(await page(kit)).says, /^A new version is ready\. Compare the two/);
+  await press(kit, "keep", { job });
+  await agreeAll(kit);
+  assert.deepEqual(await filled(), ["Approve the text"]);
+  saveStory(kit.root, S, story({ questions: QUESTIONS.slice(0, 3) }));
+  assert.deepEqual(await filled(), [`Let ${ASSISTANT.name} fix this`]);
+});
+
+test("a line can be kept without a source beside its text, and not only in the list", async () => {
+  const kit = begin();
+  saveStory(kit.root, S, story());
+  const buttons = async (label: string) => (await page(kit)).split(`>${label}<`).length - 1;
+  assert.equal(await buttons("No source needed"), ALONE.length * 2); // in the list, and in the pane of its line
+  await press(kit, "agree", { lines: [{ text: ALONE[0], why: "" }] });
+  assert.equal(await buttons("No source needed"), (ALONE.length - 1) * 2);
+  assert.match(paneOf(await page(kit), 4), /You said: no source needed/);
+});
+
+test("the voice says the new text, the old one or one of its own, and only the last needs its own words", async () => {
+  const kit = begin(), caption = "A great wave needs a cause, and nobody could name one.", other = "Every wave has a cause, and nobody could name this one.";
+  saveStory(kit.root, S, story());
+  const { version } = await loadWords(kit.ctx, S), print = await printNow(kit, 4), type = (more: Record<string, unknown>) => press(kit, "type", { n: 4, version, print, from: "words", caption, ...more });
+  // Its field stands right behind the choice, which is what hides it until the third is chosen.
+  assert.match(await page(kit), /name="voice-4" value="own"[^]*?<\/fieldset>\s*<label class="field"><span>Text for the voice<\/span>/);
+  await refused(type({ "voice-4": "own", say: " " }), /^Write what the voice should say$/);
+  assert.deepEqual((await loadStory(kit.root, S)).lines[3], LINES[3]);
+  await type({ "voice-4": "same", say: other }); // typed, and then another choice made
+  assert.deepEqual((await loadStory(kit.root, S)).lines[3], { caption });
+  const now = { version: (await loadWords(kit.ctx, S)).version, print: await printNow(kit, 4) };
+  await type({ ...now, "voice-4": "own", say: other });
+  assert.deepEqual((await loadStory(kit.root, S)).lines[3], { caption, say: other });
+  assert.match(await page(kit), /Spoken: Every wave has a cause/);
 });

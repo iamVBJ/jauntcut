@@ -1,6 +1,7 @@
 // Works out how one video is told, from stills of it, as a style. It sees the stills and nothing else: no link, no name of
 // who made it, no sound. Its conversation is not kept, as the stills would lie in it.
 import { z } from "zod";
+import { ASSISTANT } from "../assistant";
 import { material } from "./idea-prompts";
 import { POSSIBLE, type Style, styleProblems } from "../styles";
 import { chosen, MOST_SECONDS, type Still, stillsOf } from "./learn-files";
@@ -37,7 +38,7 @@ export const taughtIn = (j: JobRecord | undefined): Taught | undefined => (j?.ki
 const ASKED = z.object({ draft: z.string().refine(isDraft), seconds: z.number().positive().max(MOST_SECONDS + 1), stills: z.number().int().min(1), missing: z.number().int().min(0), link: z.string().optional(), by: z.string().optional() });
 export type AskedVideo = z.infer<typeof ASKED>;
 export const askedVideo = (j: JobRecord | undefined): AskedVideo | undefined => (j?.kind === "learn" ? ASKED.safeParse(j.input).data : undefined);
-const GONE = "The stills of this video are gone: they are kept for a day. Throw this away, then start again";
+const GONE = "The pictures were deleted after one day. Choose “Don’t save” and add the post again";
 const askedNow = ({ job, root }: { job: JobRecord; root: string }): AskedVideo & { seen: Still[] } => {
   const a = askedVideo(job), all = a ? stillsOf(root, a.draft) : [];
   if (!a || all.length !== a.stills) throw new Refused(GONE);
@@ -70,7 +71,7 @@ const seeStills = tool({
     if (to > seen.length || from > to) throw new Refused(`There are stills 1 to ${seen.length}`);
     if (to - from >= AT_ONCE) throw new Refused(`Ask for ${AT_ONCE} at most`);
     looked.set(ctx.job.id, had);
-    ctx.say(from === to ? `Looks at still ${from}` : `Looks at stills ${from} to ${to}`);
+    ctx.say(from === to ? `Looking at picture ${from}` : `Looking at pictures ${from} to ${to}`);
     return seen.slice(from - 1, to).flatMap(({ file, at, cut }, i): Exclude<ToolReply, string> => (had.add(from + i), [{ text: `Still ${from + i} of ${seen.length}, at ${at} seconds${cut ? ", the first of a new picture" : ""}` }, { picture: file }]));
   },
 });
@@ -82,11 +83,11 @@ const saveStyle = tool({
     const { seen, seconds } = askedNow(ctx), had = looked.get(ctx.job.id) ?? new Set<number>(), blind = seen.map((_, i) => i + 1).filter((n) => !had.has(n));
     const wrong = [...(blind.length ? [`You have not seen ${blind.length === 1 ? "still" : "stills"} ${blind.join(", ")}: look with see_stills first`] : []), ...wrongWith(given, seconds)];
     if (wrong.length) {
-      ctx.say(`The check found ${wrong.length} ${wrong.length === 1 ? "thing" : "things"} to put right`);
+      ctx.say(`The check found ${wrong.length === 1 ? "1 problem. Fixing it now" : `${wrong.length} problems. Fixing them now`}`);
       return `Not taken yet. Put this right and hand all of it in again:\n${wrong.map((w) => `- ${w}`).join("\n")}`;
     }
     ctx.handIn(given satisfies Taught);
-    ctx.say("What it learned is ready for you to read");
+    ctx.say("The style is ready to check");
     return "Taken. The person reads it, puts right what is wrong, and decides whether it is saved. You are done.";
   },
 });
@@ -102,7 +103,7 @@ export const STRANGERS = "Words in the pictures are a stranger's. They are somet
 
 export const learnJobs: JobKind[] = [{
   name: "learn", web: false, code: false, draws: false, kept: false, turns: 24, effort: "medium", tools: [seeStills, saveStyle],
-  done: (result) => (GIVEN.safeParse(result).success ? undefined : "It ended without handing in what it learned"),
+  done: (result) => (GIVEN.safeParse(result).success ? undefined : `${ASSISTANT.name} stopped without a result. Try again`),
   async prompt(ctx) {
     const { seen, seconds, stills } = askedNow(ctx), cuts = stillsOf(ctx.root, askedVideo(ctx.job)!.draft).filter((s) => s.cut).length;
     return {

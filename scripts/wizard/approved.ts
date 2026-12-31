@@ -14,10 +14,10 @@ export const asOf = (print: string) => AS + print;
 export const stillApproved = async (root: string, slug: string, word: string | undefined, seen?: string): Promise<string | undefined> => {
   if (word === undefined) return undefined;
   const [unsure] = unsureOf(root, slug);
-  if (unsure) throw new Error(`${unsure}. Its files were not made`);
-  if ((await printOf(root, slug)) !== word.slice(AS.length)) throw new Error("something in this post changed after you said yes, so its files were not made. Look at it again and approve it");
+  if (unsure) throw new Error(`${unsure}. Nothing was made`);
+  if ((await printOf(root, slug)) !== word.slice(AS.length)) throw new Error("the post changed after you approved it, so nothing was made. Check it and approve it again");
   const lie = asTheyLie(root, slug);
-  if (seen !== undefined && seen !== lie) throw new Error("something in this post was changed while its files were made, so they were not kept. Make them again");
+  if (seen !== undefined && seen !== lie) throw new Error("the post changed while the files were being made. Make them again");
   return lie;
 };
 

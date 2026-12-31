@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { checkShortlist, type KnowledgeIdea, missingKinds, postingDays } from "./idea-rules";
 import { aboutDefence, aboutFarming, aboutScience, endingOf, feedItems, flybysIn, launchesIn, notASubject, todaysPage } from "./knowledge-rules";
-import { KINDS, kindsIn, nameOfKind } from "./kinds";
+import { KIND_GROUPS, KINDS, kindsIn, nameOfKind } from "./kinds";
 import { Memory } from "./memory";
 
 const TODAY = "2026-12-29", days = postingDays(TODAY), known = { today: TODAY, advice: {} };
@@ -80,6 +80,7 @@ test("kinds are named in plain words", () => {
   assert.deepEqual(kindsIn("history, trips, trips"), ["story", "trip"]);
   assert.deepEqual(kindsIn("agriculture, defense"), ["farming", "defence"]);
   assert.deepEqual(kindsIn("all"), [...KINDS]);
+  assert.deepEqual(KIND_GROUPS.flatMap((g) => g.kinds).sort(), [...KINDS].sort(), "each kind stands in one group");
   assert.throws(() => kindsIn("space, poems"), /"poems"/);
   assert.throws(() => kindsIn(" , "), /at least one/);
   for (const k of KINDS) assert.deepEqual(kindsIn(nameOfKind(k)), [k], "what is shown can be typed back");

@@ -9,12 +9,12 @@ import { after, test } from "node:test";
 import { type CallToolResult, Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { z } from "zod";
-import { ASSISTANT, type Given, start } from "./assistant";
+import { ASSISTANT, DETAILS, type Given, start } from "./assistant";
 import { npmRun, plainEnv } from "./mcp-jobs";
 import { Memory } from "./memory";
 import { makeRunner, type Options, signOfLife, toolServer } from "./runner";
 import { JOBS } from "./wizard/jobs";
-import { type JobKind, type JobState, Refused } from "./wizard/types";
+import { ELSEWHERE, type JobKind, type JobState, Refused } from "./wizard/types";
 
 const repo = resolve(__dirname, ".."), tsx = join(repo, "node_modules/tsx/dist/cli.mjs");
 const now = () => new Date(); // the real time: it is compared with when a program began
@@ -112,7 +112,7 @@ test("one job for the assistant at a time, in order, and each says what it waits
   const s = setUp({ acts: [holding] });
   const [a, b, c] = ["one", "two", "three"].map((what) => s.runner.think("a", { what }));
   await s.is(a, "going");
-  assert.deepEqual([b, c].map((id) => [s.state(id), s.memory.job(id)!.why]), [["waiting", "Waits for “one”"], ["waiting", "Waits for “one”"]]);
+  assert.deepEqual([b, c].map((id) => [s.state(id), s.memory.job(id)!.why]), [["waiting", "It starts after “one”."], ["waiting", "It starts after “one”."]]);
   await s.runner.stop(b); // taken out of the line
   assert.equal(s.state(b), "stopped");
   s.letGo(`go-${a}`);
@@ -136,7 +136,7 @@ test("a heavy command and the assistant run side by side, a job that draws needs
   assert.equal(s.memory.heavy()?.what, "Make the video");
   s.letGo("go-tide");
   await s.is(video, "done");
-  await until(() => s.memory.job(look)!.why === "Waits for “Explore”");
+  await until(() => s.memory.job(look)!.why === "It starts after “Explore”.");
   assert.equal(s.state(pack), "waiting", "it overtook the design");
   s.letGo(`go-${idea}`);
   await s.is(look, "going");
@@ -153,9 +153,9 @@ test("nothing starts for a post that another job is using or stands in line for"
   const a = s.runner.think("a", { what: "Write the words", slug: "tide" });
   const b = s.runner.think("a", { what: "Another", slug: "coast" });
   const refused = (what: () => unknown, why: RegExp) => assert.throws(what, (e: Error) => e instanceof Refused && why.test(e.message));
-  refused(() => s.runner.think("b", { what: "x", slug: "tide" }), /“Write the words” is working on this post/);
-  refused(() => s.runner.run([["status"]], { what: "x", slug: "tide", heavy: false }), /is working on this post/);
-  refused(() => s.runner.run([["status"]], { what: "x", slug: "coast", heavy: false }), /“Another” stands in line for this post/);
+  refused(() => s.runner.think("b", { what: "x", slug: "tide" }), /^“Write the words” is still running for this post\. Wait until it is done, or press Stop$/);
+  refused(() => s.runner.run([["status"]], { what: "x", slug: "tide", heavy: false }), /is still running for this post/);
+  refused(() => s.runner.run([["status"]], { what: "x", slug: "coast", heavy: false }), /^“Another” is waiting to start for this post\. Wait until it is done, or press Stop$/);
   refused(() => s.runner.goOn(a), /still going/);
   assert.equal(s.memory.jobs().length, 2);
   await s.runner.stop(b);
@@ -168,7 +168,7 @@ test("the heavy place is shared with other programs, and is taken once they let 
   s.memory.db.prepare("insert into heavy (one, pid, what, since) values (1, ?, 'npm run render tide', ?)").run(other.pid!, now().toISOString());
   const id = s.runner.run([["voice", "x"]], { what: "Record", heavy: true });
   assert.equal(s.state(id), "waiting");
-  assert.equal(s.memory.job(id)!.why, "Waits for “npm run render tide”, started from another window or app");
+  assert.equal(s.memory.job(id)!.why, "It starts after “npm run render tide” from another window or app.");
   await new Promise((ok) => setTimeout(ok, 200));
   assert.deepEqual(s.calls(), []);
   other.kill();
@@ -209,7 +209,7 @@ test("two windows: one assistant job between them, one post for one of them, and
   const theirs = s.memory.addJob({ kind: "a", what: "Theirs", slug: "tide", pid: other.pid }, now());
   s.memory.changeJob(theirs, { state: "going" });
   const mine = s.runner.think("a", { what: "Mine" });
-  assert.equal(s.memory.job(mine)!.why, "Waits for “Theirs” in another window");
+  assert.equal(s.memory.job(mine)!.why, "It starts after “Theirs” in another window.");
   assert.throws(() => s.runner.think("a", { what: "x", slug: "tide" }), Refused);
   await assert.rejects(s.runner.stop(theirs), Refused);
   assert.equal(s.state(theirs), "going");
@@ -263,7 +263,7 @@ test("what Node says of a missing .env never reaches a page, and only that very 
   // Nor is it given as the reason of a failure.
   const bad = s.runner.run([["ideas"]], { what: "Look", heavy: false });
   await s.is(bad, "failed");
-  assert.equal(s.memory.job(bad)!.why, "npm run ideas ended with 1");
+  assert.equal(s.memory.job(bad)!.why, `This stopped because of an error${DETAILS}npm run ideas ended with 1`);
 });
 
 test("of a long output the start and the end are kept, and how much is missing is said", async () => {
@@ -272,7 +272,7 @@ test("of a long output the start and the end are kept, and how much is missing i
   await s.is(id, "done");
   const { said } = s.memory.job(id)!;
   assert.equal(said.length, 341);
-  assert.equal(said[300], "(60 more lines are not kept)");
+  assert.equal(said[300], "(60 more lines)");
   assert.equal(said.at(-1), "line a400");
 });
 
@@ -331,7 +331,7 @@ test("after a lost connection a job goes on by itself, twice at most, and what w
   await t.is(lost, "failed");
   await new Promise((ok) => setTimeout(ok, 300));
   const j = t.memory.job(lost)!;
-  assert.deepEqual([t.given.length, j.result, j.settled, j.why], [3, "2 to 5", false, `The connection to ${ASSISTANT.name} was lost. It was tried 3 times. What was handed in is kept`]);
+  assert.deepEqual([t.given.length, j.result, j.settled, j.why], [3, "2 to 5", false, `The connection to ${ASSISTANT.name} was lost. Jauntcut tried 3 times. Finished parts are saved`]);
   t.memory.changeJob(lost, { result: "all" });
   t.runner.goOn(lost);
   await t.is(lost, "done");
@@ -351,6 +351,12 @@ test("a job that keeps no conversation notes none, and starts from the beginning
   assert.deepEqual(s.given.map((g) => [g.session, g.kept]), Array(4).fill([undefined, false]));
   for (const n of [1, 2, 4]) assert.equal(s.heard(n), "Do a", `start ${n}`);
   assert.equal(s.memory.job(id)!.session, undefined);
+});
+
+test("a job that saves nothing on the way doesn't say that parts are saved when the connection stays lost", async () => {
+  const s = setUp({ waits: [10, 10], kinds: [kind("a", { kept: false })], acts: [(g) => LOST(g), (g) => LOST(g), (g) => LOST(g)] }), id = s.runner.think("a", { what: "Study" });
+  await s.is(id, "failed");
+  assert.equal(s.memory.job(id)!.why, `The connection to ${ASSISTANT.name} was lost. Jauntcut tried 3 times`);
 });
 
 test("a job that keeps no conversation and was cut off is not begun again by itself", async () => {
@@ -387,12 +393,12 @@ test("one whose answer was cut off is told to work in smaller steps, and not aga
   await s.is(id, "done");
   assert.match(s.heard(2), /^Your last answer was cut off: .*hand in a small piece at once.* Go on$/);
   assert.equal(s.given[1].session, "s-1");
-  assert.match(s.memory.job(id)!.said.join("\n"), /cut off because it was too long\. It is asked to work in smaller steps \(1 of 2\)/);
+  assert.match(s.memory.job(id)!.said.join("\n"), /was too long and was cut off\. It is asked to work in smaller steps \(1 of 2\)/);
   const t = setUp({ acts: [CUT] }), long = t.runner.think("a", { what: "x" });
   await t.is(long, "failed");
   await new Promise((ok) => setTimeout(ok, 200));
   assert.equal(t.given.length, 3);
-  assert.match(t.memory.job(long)!.why!, /was cut off because it was too long, 3 times\. What was handed in is kept$/);
+  assert.match(t.memory.job(long)!.why!, /was too long and was cut off\. Jauntcut tried 3 times\. Finished parts are saved$/);
 });
 
 test("while nothing new is said the page has a sign of life, which goes when there is something, and at the end", async () => {
@@ -400,21 +406,21 @@ test("while nothing new is said the page has a sign of life, which goes when the
   const id = s.runner.think("a", { what: "x" }), j = () => s.memory.job(id)!;
   assert.equal(j().why, undefined);
   await until(() => !!j().why);
-  assert.equal(j().why, "Thinking, for 10 seconds so far. Data still arrives");
+  assert.equal(j().why, `${ASSISTANT.name} is thinking (10 seconds)`);
   assert.deepEqual([j().state, j().said], ["going", []]);
   s.memory.sayInJob(id, "Kept scene 1");
   await until(() => !j().why, "it stayed though something was said");
   await until(() => !!j().why);
   s.letGo("go");
   await s.is(id, "failed");
-  assert.match(j().why!, /ended by itself/);
+  assert.match(j().why!, /stopped unexpectedly/);
   assert.doesNotMatch(JSON.stringify(j()), /SECRET/);
   await s.is(s.runner.think("b", { what: "y" }), "done");
   assert.deepEqual(s.given.map((g) => g.effort), ["medium", undefined]);
   const p = { at: 200_000, phase: "thinking", since: 20_000, heard: 199_000, told: true } as const, says = (more: object) => signOfLife({ ...p, ...more });
   assert.deepEqual([says({}), says({ phase: "writing", since: 135_000 }), says({ since: 145_000 }), says({ heard: 160_000 }), says({ heard: 60_000 }), says({ heard: 60_000, told: false }), says({ phase: "tool", heard: 20_000 }), says({ phase: "again", since: 190_000 })], [
-    "Thinking, for 3 minutes so far. Data still arrives", "Writing, for 1 minute so far. Data still arrives", "Thinking, for 50 seconds so far. Data still arrives", "Thinking, for 3 minutes so far. Nothing has arrived for 40 seconds", "Thinking, for 3 minutes so far. Nothing has arrived for 2 minutes",
-    `Thinking, for 3 minutes so far. This version of ${ASSISTANT.program} doesn’t say whether data arrives`, "Busy with this step, for 3 minutes so far.", "The service didn’t answer. Asking again, for 10 seconds so far."]);
+    `${ASSISTANT.name} is thinking (3 minutes)`, `${ASSISTANT.name} is writing (1 minute)`, `${ASSISTANT.name} is thinking (50 seconds)`, `${ASSISTANT.name} is thinking (3 minutes). No answer for 40 seconds. You can wait or press Stop`, `${ASSISTANT.name} is thinking (3 minutes). No answer for 2 minutes. You can wait or press Stop`,
+    `${ASSISTANT.name} is thinking (3 minutes)`, "Working (3 minutes)", "No answer. Trying again (10 seconds)"]);
 });
 
 test("a conversation that is gone is started again from the beginning, with nothing kept from the old one", async () => {
@@ -480,7 +486,7 @@ test("closing stops all of it and says so, and a job left by a window that is go
   await until(() => s.calls().length === 1);
   await s.runner.close();
   for (const id of [going, waiting, video]) {
-    assert.deepEqual([s.state(id), s.memory.job(id)!.why], ["stopped", "Jauntcut was closed while it was going"]);
+    assert.deepEqual([s.state(id), s.memory.job(id)!.why], ["stopped", "Jauntcut was closed before this was done"]);
     assert.ok(s.memory.job(id)!.ended);
   }
   assert.equal(s.memory.heavy(), undefined);
@@ -572,7 +578,7 @@ test("an app killed during a recording: the next one waits for it, keeps its pos
   assert.deepEqual([child.job, child.paid, child.heavy, child.left, alive(child.pid)], [id, true, true, true, true]);
   const again = restart(s), other = restart(s); // and one more window at the same time
   assert.equal(s.state(id), "going");
-  for (const r of [again, other, s.runner]) assert.throws(() => r.run([["voice", "slow"]], { slug: "slow", what: "Record", heavy: true }), /“Record” is working on this post/);
+  for (const r of [again, other, s.runner]) assert.throws(() => r.run([["voice", "slow"]], { slug: "slow", what: "Record", heavy: true }), /“Record” is still running for this post/);
   assert.equal(s.memory.takeHeavy("x", now()), false);
   const next = other.run([["voice", "y"]], { slug: "tide", what: "Another", heavy: true });
   await new Promise((ok) => setTimeout(ok, 500));
@@ -580,8 +586,8 @@ test("an app killed during a recording: the next one waits for it, keeps its pos
   s.letGo("go-slow");
   await s.is(id, "stopped");
   assert.ok(!alive(child.pid));
-  assert.equal(s.memory.job(id)!.why, "Jauntcut was closed while it was going. The voice was recorded and kept");
-  assert.equal(s.memory.job(id)!.said.filter((l) => /waited for/.test(l)).length, 1, "both windows took it");
+  assert.equal(s.memory.job(id)!.why, "Jauntcut was closed before this was done. The voice was recorded and kept");
+  assert.equal(s.memory.job(id)!.said.filter((l) => l === "Jauntcut was closed, but the recording continued. Waiting for it to finish").length, 1, "both windows took it");
   await s.is(next, "done");
   again.goOn(id);
   await s.is(id, "done");
@@ -599,7 +605,7 @@ test("a recording that was waited for is done if it was all there was to do, and
   restart(t);
   t.letGo("go-lost");
   await t.is(lost, "stopped");
-  assert.match(t.memory.job(lost)!.why!, /has ended, and there is no new voice: voice service said 401$/);
+  assert.match(t.memory.job(lost)!.why!, /\. The recording ended without a result: voice service said 401$/);
 });
 
 test("an app that is closed during a recording leaves it going, says so, and the next one waits for it", async () => {
@@ -610,7 +616,7 @@ test("an app that is closed during a recording leaves it going, says so, and the
     assert.equal(s.memory.takeHeavy("x", now()), false);
     // The one that waits for it is closed as well, and leaves it too.
     const second = makeRunner(s.memory, s.root, now, s.options);
-    assert.throws(() => second.run([["voice", "slow"]], { slug: "slow", what: "Record", heavy: true }), /“Record” is working on this post/);
+    assert.throws(() => second.run([["voice", "slow"]], { slug: "slow", what: "Record", heavy: true }), /“Record” is still running for this post/);
     await second.close();
     assert.ok(alive(child.pid), "closing the second one ended it");
     restart(s);
@@ -621,7 +627,7 @@ test("an app that is closed during a recording leaves it going, says so, and the
   }
   // Anything else is ended, and nothing is said of a recording.
   const s = setUp(), id = await killed(s, `runner.run([["render", "x"]], { slug: "x", what: "Video", heavy: true });`, () => s.calls().includes("render x"), "SIGTERM");
-  assert.deepEqual([s.state(id), s.memory.job(id)!.why, s.memory.children(), told], ["stopped", "Jauntcut was closed while it was going", [], ""]);
+  assert.deepEqual([s.state(id), s.memory.job(id)!.why, s.memory.children(), told], ["stopped", "Jauntcut was closed before this was done", [], ""]);
 });
 
 test("a recording the person stops keeps first what is being paid for, however long that takes", async () => {
@@ -724,7 +730,7 @@ test("an app killed while it draws: that ends with its helpers, and the place is
     if (free) assert.deepEqual([alive(helper), alive(child.pid)], [false, false], "the place was given away while something still ran");
     return free;
   });
-  assert.deepEqual([s.state(id), s.memory.job(id)!.why], ["stopped", "Jauntcut was closed while it was going"]);
+  assert.deepEqual([s.state(id), s.memory.job(id)!.why], ["stopped", "Jauntcut was closed before this was done"]);
   assert.ok(!s.calls().includes("voice x"));
   s.letGo("go-x");
   await s.is(video, "done");
@@ -790,7 +796,7 @@ test("a post that a connected app's command works on is left to it until that ha
   const s = setUp(), other = spawn("sleep", ["60"]);
   s.memory.db.prepare("insert into users (pid, since, slug, what) values (?, ?, 'tide', 'npm run look tide')").run(other.pid!, now().toISOString());
   const start = (slug: string) => s.runner.run([["status"]], { slug, what: "Look", heavy: false });
-  assert.throws(() => start("tide"), (e: Error) => e instanceof Refused && /An app connected to Jauntcut is working on this post \(npm run look tide\)/.test(e.message));
+  assert.throws(() => start("tide"), (e: Error) => e instanceof Refused && e.message === ELSEWHERE);
   await s.is(start("coast"), "done");
   const ended = new Promise((ok) => other.on("close", ok));
   other.kill();

@@ -93,7 +93,7 @@ export const slowIn = (r: { code: number; said: string }) => {
   const m = r.code === SLOW ? /^SLOW (\d+) (.+)$/m.exec(r.said) : null;
   return m ? { seconds: Number(m[1]), why: m[2] } : undefined;
 };
-export const waitText = (why: string, seconds: number) => `${why}: goes on in ${seconds} ${seconds === 1 ? "second" : "seconds"}`;
+export const waitText = (why: string, seconds: number) => `${why}. Trying again in ${seconds} ${seconds === 1 ? "second" : "seconds"}`;
 // What a site says in Retry-After, a number of seconds or a time. Nothing it said is 30.
 export const secondsIn = (said: string | null, now: number): number => {
   const n = said?.trim() ? (/^\d+$/.test(said.trim()) ? Number(said) : Math.ceil((Date.parse(said) - now) / 1000)) : NaN;

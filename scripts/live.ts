@@ -37,7 +37,7 @@ export const liveCode = async (slug: string, base: string): Promise<Buffer> => {
 };
 const says = (e: unknown) => String((e as { errors?: { text: string }[] }).errors?.[0]?.text ?? (e as Error).message);
 const TYPES: Record<string, string> = { jpg: "image/jpeg", mp3: "audio/mpeg", wav: "audio/wav", woff2: "font/woff2" };
-const HTML = '<!doctype html><html lang="en"><meta charset="utf-8"><title>Preview</title><style>html,body,#live{margin:0;height:100%;overflow:hidden;background:#000}</style><div id="live"></div><script src="live.js"></script></html>';
+const HTML = '<!doctype html><html lang="en"><meta charset="utf-8"><title>Preview</title><style>html,body,#live{margin:0;height:100%;overflow:hidden;background:transparent}</style><div id="live"></div><script src="live.js"></script></html>';
 
 // `appPort`: the app's own, the only one that may show the frame.
 export const makeLive = (root: string, appPort: () => number | undefined): Live & { origin(): string | undefined; close(): Promise<void> } => {

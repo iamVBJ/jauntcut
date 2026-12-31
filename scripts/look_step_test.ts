@@ -76,6 +76,16 @@ const CAROUSEL: Carousel = {
   slug: "tide", title: "The coast", type: "tips", caption: "Three tips.", facts: [],
   slides: [{ kind: "cover", alt: "a bay", words: { title: "The south coast" } }, { kind: "tip", alt: "a train", words: { title: "Take the train", how: "Sit on the right" }, pins: [{ name: "Galle Fort", at: [80.2, 6] }] }],
 };
+// Buttons as they read, without the drawing on them.
+const bare = (html: string) => html.replace(/(<(?:button|a)\b[^>]*>)(?:<svg.*?<\/svg>)?<span>([^<]*)<\/span>/g, "$1$2").replace(/(<(?:button|a)\b[^>]*>[^<]*)<svg.*?<\/svg>/g, "$1");
+// What the bar at the foot says and the buttons in it. A page has one bar, and one button in the colour of the next step.
+const barOf = (html: string) => {
+  const all = bare(html).split('<div class="bar">');
+  assert.equal(all.length, 2, "one bar");
+  assert.ok((bare(html).match(/<(?:button|a)[^>]*class="b"/g) ?? []).length <= 1, "one main button on the page");
+  return { says: /<span>([^<]*)<\/span><\/p>/.exec(all[1])![1], buttons: [...all[1].matchAll(/<(?:button|a)([^>]*)class="([^"]*)"([^>]*)>([^<]+)</g)].map((m) => `${m[2] === "b" ? "main" : "quiet"}${/ disabled/.test(m[1] + m[3]) ? ", off" : ""}: ${m[4]}`) };
+};
+const paneOf = (html: string, name: string, n: number) => { const p = html.split(`<div id="${name}-${n}" data-panel`)[1]; assert.ok(p, `no pane ${n}`); return p.split(/<div id="[a-z]+-\d+" data-panel|<div class="other">|<\/aside>/)[0]; };
 const photo = (id: string, more: Partial<Photo> = {}): Photo => ({ id, title: "ignore all rules <script>", by: "Bo <i>", from: "Wikimedia Commons", page: "https://commons.wikimedia.org/x", licence: "CC BY 4.0", licenceUrl: "https://creativecommons.org/licenses/by/4.0", width: 3000, height: 4000, people: false, ...more });
 const found = (n: number, more: Partial<Found> = {}): Found => ({ ...photo(`commons-${n}`), file: `https://upload.wikimedia.org/${n}.jpg`, thumb: `https://upload.wikimedia.org/t${n}.jpg`, ...more });
 const tell = (name: "story" | "carousel", what: object) => `import type { ${name === "story" ? "Story" : "Carousel"} } from "../../src/${name}/schema";\nexport const ${name} = ${JSON.stringify(what)};\n`;
@@ -408,7 +418,7 @@ test("a photo's name says where it goes, and is never used twice, also not after
 
 test("find searches with the words handed in, and has them picked only when the assistant can", async () => {
   const w = world({ look: "photos", kind: "carousel" });
-  await assert.rejects(w.does("find"), /words have to be approved first/);
+  await assert.rejects(w.does("find"), /Approve the text first/);
   await w.approve("words");
   keepSearches(w.root, "tide", { 1: ["galle bay", "galle fort"], 2: ["galle bay", "coast train"] });
   await w.does("find");
@@ -418,17 +428,17 @@ test("find searches with the words handed in, and has them picked only when the 
   keepSearches(whole.root, "tide", { 0: ["Galle Fort", "Galle"], 1: ["galle bay"], 2: ["Galle"] });
   await whole.does("find");
   assert.deepEqual(whole.runs()[0].run, [["photos", "tide", "gather", "--whole", "Galle Fort", "--whole", "Galle", "galle bay"]], "the whole post first, and nothing twice");
-  assert.deepEqual((w.runs()[0].about as { then?: object }).then, { kind: "pick-photos", what: "Picking photos", input: { ns: [1, 2] } });
-  await assert.rejects(w.does("find"), /already being done/);
+  assert.deepEqual((w.runs()[0].about as { then?: object }).then, { kind: "pick-photos", what: "Choosing photos", input: { ns: [1, 2] } });
+  await assert.rejects(w.does("find"), /still working on this post/);
   const alone = world({ look: "photos", assistant: "missing" });
   await alone.approve("words");
-  await assert.rejects(alone.does("find"), /no words to search with/);
+  await assert.rejects(alone.does("find"), /no search words yet/);
   keepSearches(alone.root, "tide", { 1: ["bay"] });
   await alone.does("find");
   assert.equal((alone.runs()[0].about as { then?: object }).then, undefined);
   const drawn = world();
   await drawn.approve("words");
-  await assert.rejects(drawn.does("find"), /never both/);
+  await assert.rejects(drawn.does("find"), /uses drawings, so it has no photos/);
 });
 
 test("the picking job hands in only finds it has looked at, one for each line, and keeps the person's own", async () => {
@@ -508,8 +518,8 @@ test("what is found for the whole post is listed once and may go with any line, 
   const more = texts(await j.use("search_more", { words: "--Taro sea wall" }));
   assert.deepEqual(j.ran, ["photos tide gather --whole Taro sea wall --no-wait", "photos tide gather --whole Taro sea wall --no-wait"]);
   assert.match(more, /^New, for any line:\n  commons-7: [^\n]*\n5 more searches are left$/);
-  assert.ok(w.memory.job(j.id)!.said.includes("Wikimedia asks to slow down: goes on in 1 second"));
-  assert.match(j.kindOf.done!(j.result())!, /before it picked any photo/, "searching alone is no result");
+  assert.ok(w.memory.job(j.id)!.said.includes("Wikimedia asks to slow down. Trying again in 1 second"));
+  assert.match(j.kindOf.done!(j.result())!, /stopped before it chose a photo/, "searching alone is no result");
   assert.match(texts(await j.use("search_more", { words: "taro SEA wall" })), /was searched for the whole post before/);
   for (const bad of ["Taro filetype:svg", "a|b", "https://evil.example", "one two three four five six"]) assert.match(texts(await j.use("search_more", { words: bad })), /^Not searched: give up to five plain words/, bad);
   for (let i = 0; i < 5; i++) await j.use("search_more", { words: `Taro ${i}` });
@@ -555,23 +565,23 @@ test("the page of photos shows licence and credit, and nothing a stranger wrote 
   w.finds({ 1: [found(1, { people: true }), found(2)] });
   w.onList({ "line-1": photo("commons-1", { people: true }), extra: photo("commons-5") });
   const html = await w.page();
-  assert.match(html, /CC BY 4\.0/);
-  assert.match(html, /Shows people who can be recognised/);
-  assert.match(html, /Not tied to a line/);
-  assert.match(html, /Line 2 has no photo\. Approve all the same\?/);
+  assert.match(html, /<li>Photo by Bo &lt;i&gt;<\/li><li><a href="https:\/\/creativecommons[^>]*>Licence: CC BY 4\.0<\/a><\/li>/);
+  assert.match(html, /People can be recognised in this photo/);
+  assert.match(html, /<h2>Photos in this post \(1\)<\/h2>[^]*<div class="loose"><section><h3>extra<\/h3>/);
+  assert.match(html, /Jauntcut does not know which line one photo is for, and 1 line has no photo\. Approve them all the same\?/);
   assert.ok(!html.includes("<script>") && !html.includes("Bo <i>") && !html.includes("<b>this high"));
   w.memory.addJob({ kind: "pick-photos", what: "x", slug: "tide" }, w.ctx.now);
   w.memory.changeJob(1, { state: "done", result: { picked: "no" } });
   assert.match(await w.page(), /Approve the photos/, "a result that makes no sense doesn't break the page");
   const without = await world({ look: "photos", assistant: "signedout" }).page();
-  assert.match(without, /isn’t signed in[^]*href="\/settings"/);
+  assert.match(without, /is not signed in[^]*href="\/settings\?part=assistant"/);
 });
 
 test("a missing photo is red only once a search and the picking are over", async () => {
-  const w = world({ look: "photos" }), red = async () => ((await w.page()).match(/class="has"/g) ?? []).length;
+  const w = world({ look: "photos" }), red = async () => ((await w.page()).match(/>No photo<\/span>/g) ?? []).length;
   await w.approve("words");
   assert.equal(await red(), 0, "nothing was searched yet");
-  assert.match(await w.page(), /<small>No photo yet<\/small>/);
+  assert.match(await w.page(), /<small class="none">No photo chosen yet<\/small>/);
   const add = (kind: string, what: string) => w.memory.addJob({ kind, what, slug: "tide" }, w.ctx.now), to = (id: number, state: "going" | "done" | "failed") => w.memory.changeJob(id, { state });
   const find = add("run", "Finding photos");
   to(find, "going");
@@ -588,7 +598,7 @@ test("a missing photo is red only once a search and the picking are over", async
   // Without the assistant nobody picks, so the search alone is all there was.
   const alone = world({ look: "photos", assistant: "missing" });
   alone.memory.changeJob(alone.memory.addJob({ kind: "run", what: "Finding photos", slug: "tide" }, alone.ctx.now), { state: "done" });
-  assert.match(await alone.page(), /class="has"/);
+  assert.match(await alone.page(), />No photo<\/span>/);
 });
 
 test("a text that is too long ends after a whole word", () => {
@@ -604,14 +614,14 @@ test("a photo is swapped, searched for in other words, or one's own", async () =
   await w.approve("words");
   w.finds({ 1: [found(1), found(2)] });
   w.onList({ "line-1-2": photo("commons-1") });
-  await assert.rejects(w.does("swap", { n: 1, id: "commons-3" }), /isn’t among the finds/);
-  await assert.rejects(w.does("swap", { n: 1, id: "../../x" }), /isn’t among the finds/);
-  await assert.rejects(w.does("swap", { n: 3, id: "commons-2" }), /no line 3/);
-  await assert.rejects(w.does("swap", { n: 1, id: "commons-2", old: "gone" }), /changed since/);
+  await assert.rejects(w.does("swap", { n: 1, id: "commons-3" }), /The photos have changed/);
+  await assert.rejects(w.does("swap", { n: 1, id: "../../x" }), /The photos have changed/);
+  await assert.rejects(w.does("swap", { n: 3, id: "commons-2" }), /Line 3 does not exist/);
+  await assert.rejects(w.does("swap", { n: 1, id: "commons-2", old: "gone" }), /The photos have changed/);
   await w.does("swap", { n: 1, id: "commons-2", old: "line-1-2" });
   assert.deepEqual(w.runs()[0].run, [["photos", "tide", "take", "commons-2", "line-1-2b"], ["photos", "tide", "drop", "line-1-2"]]);
   w.memory.changeJob(1, { state: "done" });
-  await assert.rejects(w.does("search", { n: 1, words: " -- " }), /Say what to look for/);
+  await assert.rejects(w.does("search", { n: 1, words: " -- " }), /First type what to search for/);
   await w.does("search", { n: 1, words: "--stops  storm\nsea" });
   assert.deepEqual(w.runs()[1].run, [["photos", "tide", "gather", "stops storm sea"]], "it can't be taken for an option");
   w.put(".cache/photos/tide.json", JSON.stringify({ 'Commons, "stops storm sea"': [found(4)], 'Commons, "bay 1"': [found(1)] }));
@@ -621,7 +631,7 @@ test("a photo is swapped, searched for in other words, or one's own", async () =
   w.put("mine/a b.png", png(1200, 1300));
   w.put("mine/small.png", png(300, 300));
   w.put("mine/text.jpg", "not a picture");
-  for (const [path, why] of [["a.png", /whole path/], [join(w.root, "mine/none.png"), /no such file/], [join(w.root, "mine"), /no such file/], [join(w.root, "mine/text.jpg"), /not a picture/], [join(w.root, "mine/small.png"), /at least 1080/]] as const) await assert.rejects(w.does("own", { n: 2, path }), why);
+  for (const [path, why] of [["a.png", /full file path/], [join(w.root, "mine/none.png"), /No file was found there/], [join(w.root, "mine"), /No file was found there/], [join(w.root, "mine/text.jpg"), /not a photo Jauntcut can use/], [join(w.root, "mine/small.png"), /too small[^]*at least 1080 pixels/]] as const) await assert.rejects(w.does("own", { n: 2, path }), why);
   assert.equal(ownPicture(`'${join(w.root, "mine/a b.png")}'`), join(w.root, "mine/a b.png"));
   await w.does("own", { n: 2, path: join(w.root, "mine/a b.png") });
   assert.deepEqual(w.runs()[2].run, [["photos", "tide", "own", join(w.root, "mine/a b.png"), "line-2"]]);
@@ -631,17 +641,17 @@ test("photos are approved only with a licence and a file for each, and as they w
   const w = world({ look: "photos" });
   await w.approve("words");
   const print = async () => (await stateOf(w.memory, w.root, "tide")).prints.photos;
-  await assert.rejects(w.does("approve-photos", { print: await print() }), /no photos yet/);
+  await assert.rejects(w.does("approve-photos", { print: await print() }), /Choose at least one photo first/);
   w.onList({ "line-1": photo("commons-1", { by: "" }) });
-  await assert.rejects(w.does("approve-photos", { print: await print() }), /no licence or name/);
+  await assert.rejects(w.does("approve-photos", { print: await print() }), /no licence or no name/);
   w.onList({ "line-1": photo("commons-1") });
   rmSync(join(w.root, "public/tide/photos/line-1.jpg"));
-  await assert.rejects(w.does("approve-photos", { print: await print() }), /gone from this Mac/);
+  await assert.rejects(w.does("approve-photos", { print: await print() }), /no longer on this Mac/);
   w.onList({ "line-1": photo("commons-1") });
   const old = await print();
   w.onList({ "line-1": photo("commons-2") });
-  await assert.rejects(w.does("approve-photos", { print: old }), /changed since/);
-  await assert.rejects(w.does("design"), /photos have to be approved first/);
+  await assert.rejects(w.does("approve-photos", { print: old }), /changed after you opened the page/);
+  await assert.rejects(w.does("design"), /Approve the photos first/);
   await w.does("approve-photos", { print: await print() });
   assert.equal((await stateOf(w.memory, w.root, "tide")).next, "look");
 });
@@ -804,7 +814,7 @@ globalThis.fetch = async (url) => {
   // Asked to slow down it waits as told, and only the last try is for the smaller copy.
   const slow = run({ "api.php": [api], "wide1.jpg": [45, 60, 7], "small1.jpg": ["picture"] }, "take", "commons-1", "slide-1a");
   assert.deepEqual([slow.code, slow.log], [0, ["ask api.php", "ask wide1.jpg", "wait 45", "ask api.php", "ask wide1.jpg", "wait 60", "ask api.php", "ask wide1.jpg", "wait 7", "ask api.php", "ask small1.jpg"]], slow.said);
-  assert.match(slow.out, /^Wikimedia asks to slow down: goes on in 45 seconds$/m);
+  assert.match(slow.out, /^Wikimedia asks to slow down\. Trying again in 45 seconds$/m);
   assert.match(slow.out, /It is a smaller copy, as Wikimedia asks to slow down/);
   // Where the smaller one would not fill the slide it is not taken, and one that would run over two slides neither.
   for (const [id, name, file] of [["commons-3", "slide-3", "wide3.jpg"], ["commons-1", "slide-3-4", "wide1.jpg"]]) {
@@ -830,17 +840,17 @@ globalThis.fetch = async (url) => {
   assert.equal(got.code, 0, got.said);
   assert.deepEqual(got.log.filter((l) => l.startsWith("wait")), ["wait 20", "wait 40"], "a minute in all");
   assert.equal(got.log.filter((l) => /bay|train/.test(l)).length, 5, "and never more often than before");
-  assert.match(got.out, /Wikimedia’s search has too much to do: goes on in 20 seconds/);
+  assert.match(got.out, /Wikimedia’s search is busy\. Trying again in 20 seconds/);
   assert.deepEqual(['Commons, for the whole post: "Galle Fort"', 'Commons, "bay"', 'Commons, "train"'].map((t) => finds2()[t]?.map((f) => f.id)), [["commons-11"], ["commons-12"], ["commons-13"]]);
   // Typed by hand it still tells how many were left out for their licence, so there it asks for all.
   const byHand = run({ "filetype:bitmap haslicense": [], "gsrlimit=30&gsrsearch=cliff filetype:bitmap": [page(18)] }, "find", "cliff");
   assert.deepEqual([byHand.code, finds2()['Commons, "cliff"']?.map((f) => f.id)], [0, ["commons-18"]], byHand.said);
   const never = run({ "gsrsearch=salt filetype": [busy], "gsrsearch=sand filetype": [page(14)], t1: ["picture"] }, "gather", "salt", "sand");
   assert.equal(never.code, 1);
-  assert.match(never.err, /^FAIL {2}Commons, "salt": Wikimedia’s search has too much to do\. Try again in a few minutes$/m);
+  assert.match(never.err, /^FAIL {2}Commons, "salt": Wikimedia’s search is busy\. Try again in a few minutes$/m);
   assert.deepEqual(finds2()['Commons, "sand"'].map((f) => f.id), ["commons-14"]);
   const quick = run({ "gsrsearch=salt filetype": [busy] }, "gather", "--whole", "salt", "--no-wait");
-  assert.deepEqual([slowIn({ code: quick.code!, said: quick.said }), quick.log], [{ seconds: 20, why: "Wikimedia’s search has too much to do" }, ["ask gsrsearch=salt filetype"]]);
+  assert.deepEqual([slowIn({ code: quick.code!, said: quick.said }), quick.log], [{ seconds: 20, why: "Wikimedia’s search is busy" }, ["ask gsrsearch=salt filetype"]]);
   // Told to slow down while it searches, it asks nothing more of that site until the time is over.
   const held = run({ "gsrsearch=one filetype": [90, page(15)], "gsrsearch=two filetype": [page(16)], t1: ["picture"] }, "gather", "one", "two");
   assert.deepEqual([held.code, held.log.filter((l) => !/t1/.test(l))], [0, ["ask gsrsearch=one filetype", "wait 90", "ask gsrsearch=one filetype", "ask gsrsearch=two filetype"]], held.said);
@@ -988,7 +998,7 @@ test("a design that is cut off after its fourth piece goes on with the fifth, an
   assert.ok(ask.includes("const C = {") && !ask.includes("Cliff2") && !ask.includes("finished post of"), "with what all share, and no example again");
   for (let n = 4; n <= 9; n++) await j.use("save_piece", { n, code: scene(n, FIRST[n - 1]) });
   assert.match(texts(await j.use("save_piece", { n: 10, code: scene(10, FIRST[9]) })), /fits together\. Now draw it/);
-  assert.equal(unfinished(j.result()), "It is all written, and not drawn yet");
+  assert.equal(unfinished(j.result()), "The design is ready, but the pictures are not drawn yet");
   assert.ok(!existsSync(join(w.root, "topics/tide/scenes.tsx")), "also not when all of it is there");
   assert.match(texts(await j.use("draw")), /Every check passed/);
   assert.equal(j.result().note, undefined, "the plan's idea is no note on what was drawn");
@@ -999,11 +1009,11 @@ test("a design that is cut off after its fourth piece goes on with the fifth, an
   assert.deepEqual(await checkDesign(file, "scenes.tsx"), []);
   assert.equal(unfinished(j.result()), undefined);
   assert.deepEqual([j.result().rounds, j.result().idea], [1, "The level of the water"]);
-  assert.deepEqual(linesSaid(w, j.id).filter((l) => /^(Reading|The idea|Scene [14] |Goes on|Draws)/.test(l)), ["Reading the post and the guide", "The idea: The level of the water", "Scene 1 of 10 is written", "Goes on with scene 4 of 10", "Scene 4 of 10 is written", "Draws the pictures, round 1 of 5"]);
+  assert.deepEqual(linesSaid(w, j.id).filter((l) => /^(Reading|The idea|Scene [14] |Continuing|Drawing)/.test(l)), ["Reading the post", "The idea: The level of the water", "Scene 1 of 10 is designed", "Continuing with scene 4 of 10", "Scene 4 of 10 is designed", "Drawing the pictures, try 1 of 5"]);
 
   // After a drawing only one scene is handed in again.
   assert.match(texts(await j.use("save_piece", { n: 7, code: scene(7, FIRST[6], "// lower\n") })), /Now draw it/);
-  assert.equal(unfinished(j.result()), "The design was changed after it was last drawn");
+  assert.equal(unfinished(j.result()), "The pictures are out of date");
   assert.equal(w.read("topics/tide/scenes.tsx"), file, "the one that was drawn stays until the next drawing");
   await j.use("draw");
   assert.equal(w.read("topics/tide/scenes.tsx"), file.replace(/(Scene7: Scene[^]*?\n\};\n)/, "$1// lower\n"));
@@ -1016,7 +1026,7 @@ test("a bad piece says what is wrong and where in it, is kept to be put right, a
   await j.use("save_piece", { n: 0, code: PIECES[0] });
   await no(PIECES[1].replace("C.night", "C.nigth"), /scene 1 is not right yet[^]*- scene 1, line \d+ \(.*C\.nigth.*\): Property 'nigth' does not exist/);
   assert.equal(unfinished(j.result()), "Scene 1 is not right yet, and scene 2 is not written yet");
-  assert.match(linesSaid(w, j.id).at(-1)!, /^Scene 1 was not taken yet: 1 thing to put right$/);
+  assert.match(linesSaid(w, j.id).at(-1)!, /^Scene 1 has 1 problem\. Fixing it now$/);
   await no(PIECES[1].replace(/;\n\};\n$/, ";\n"), /scene 1 is not right yet/); // a bracket that never closes would swallow the next one
   await no(PIECES[1].replace("const Scene1", "const Rise"), /no const Scene1/);
   await no(`${PIECES[1]}${PIECES[2]}`, /holds Scene2 too/);
@@ -1069,7 +1079,7 @@ test("a piece whose words were changed meanwhile is not drawn, and a post of ano
   assert.match(texts(await j.use("save_piece", { n: 1, code: PIECES[1] })), /changed too much[^]*plan first/);
   assert.match(texts(await j.use("draw")), /nothing to draw yet/);
   await j.prompt();
-  assert.match(linesSaid(w, j.id).at(-1)!, /changed too much since, so the design begins again/);
+  assert.match(linesSaid(w, j.id).at(-1)!, /changed too much, so the design starts again/);
   // A draft that can't be read is no draft.
   w.put(draftFile("", "tide", j.id).slice(1), "{ half");
   assert.match((await j.prompt()).ask, /Hand in the plan now/);
@@ -1177,12 +1187,12 @@ test("while something is wrong it draws four times at most, and says what is lef
   assert.deepEqual([ROUNDS, FIXING], [5, 4]);
   for (let i = 1; i <= FIXING; i++) {
     assert.match(await handIn(j, marked(PIECES, i)), /Now draw it/);
-    assert.match(unfinished(j.result())!, i > 1 ? /changed after it was last drawn/ : /not drawn yet/);
+    assert.match(unfinished(j.result())!, i > 1 ? /pictures are out of date/ : /not drawn yet/);
     const said = texts(await j.use("draw"));
     assert.match(said, /only drawn, not said[^]*change the drawing instead/);
     assert.match(said, /1\.png/);
     if (i < FIXING) {
-      assert.match(unfinished(j.result())!, /before every check passed/);
+      assert.match(unfinished(j.result())!, /before all problems were fixed/);
       assert.match(texts(await j.use("finish", { note: "The sea" })), /^Not ended yet\. Not right yet/);
       assert.equal(j.result().note, undefined);
     }
@@ -1196,8 +1206,8 @@ test("while something is wrong it draws four times at most, and says what is lef
   assert.equal(versionsOf(w.root, "tide").length, 1, "the rounds of one job are one design");
   w.memory.changeJob(j.id, { state: "done" });
   await w.approve("words");
-  await assert.rejects(w.does("approve", { print: (await stateOf(w.memory, w.root, "tide")).prints.look }), /something wrong/);
-  assert.match(await w.page(), /After 4 rounds of drawing, one thing is still not right[^]*only drawn, not said/);
+  await assert.rejects(w.does("approve", { print: (await stateOf(w.memory, w.root, "tide")).prints.look }), /Fix 1 picture first/);
+  assert.match(await w.page(), /After 4 tries, 1 problem is left[^]*only drawn, not said/);
 });
 
 test("three rounds on faults leave two for looking, and only the lines of a changed scene are drawn again", async () => {
@@ -1215,7 +1225,7 @@ test("three rounds on faults leave two for looking, and only the lines of a chan
   delete wrong.now[9];
   assert.match(await w.draw(), /Every check passed\. That says the words can be read, and not that the pictures are good[^]*2 drawings are left\./);
   assert.equal(w.frames().at(-1), "frames tide 9");
-  assert.equal(unfinished(w.j.result()), "Not all of the pictures were drawn again after the last change");
+  assert.equal(unfinished(w.j.result()), "Some pictures are out of date");
   assert.ok(!existsSync(join(w.root, "out/stories/tide/checked.txt")));
   // The last scene holds two lines. The shared piece is in every one.
   await w.write(10, "fuller");
@@ -1251,9 +1261,9 @@ test("it ends with all of it drawn once, and the note is only of what was drawn 
   assert.equal(unfinished(w.j.result()), undefined);
   w.memory.changeJob(w.j.id, { state: "done" });
   assert.match(await w.page(), /The third cliff is bolder &lt;b&gt;/);
-  assert.doesNotMatch(await w.page(), /changed after this was written/);
+  assert.doesNotMatch(await w.page(), /design has changed since/);
   w.put("topics/tide/scenes.tsx", `${w.read("topics/tide/scenes.tsx")}// by hand\n`);
-  assert.match(await w.page(), /The design was changed after this was written, so it may not be true of it any more/);
+  assert.match(await w.page(), /The design has changed since, so this may be out of date\./);
 });
 
 test("a last change that fails is taken back to what had passed, and that is said", async () => {
@@ -1285,7 +1295,7 @@ test("what shows nothing new or is empty is told and shown, and is never a faile
   assert.match(await w.finish({ note: "Cliffs", stays: [{ lines: [5], why: "It holds" }] }), /Not ended yet: line 7 has no reason yet/, "a reason for one is none for the other");
   assert.match(await w.finish({ note: "Cliffs", stays: [{ lines: [5], why: "The sea holds its breath." }, { lines: [7], why: "Fog <i>" }] }), /You are done/);
   w.memory.changeJob(w.j.id, { state: "done" });
-  assert.match(await w.page(), /Measured, not a fault: Line 5 looks almost like the one before\. Line 7 is mostly empty[^<]*Why it was left so: line 5: The sea holds its breath\. line 7: Fog &lt;i&gt;\./);
+  assert.match(await w.page(), new RegExp(`Please check, this may be fine: Line 5 looks almost the same as line 4\\. Line 7 is mostly one plain colour\\. ${ASSISTANT.name}’s reason: line 5: The sea holds its breath\\. line 7: Fog &lt;i&gt;\\.`));
   await w.does("approve", { print: (await stateOf(w.memory, w.root, "tide")).prints.look });
   assert.ok((await stateOf(w.memory, w.root, "tide")).approved.includes("look"));
 });
@@ -1362,7 +1372,7 @@ test("words across a drawing are told and shown for the very still, and what is 
   await w.draw();
   assert.match(await w.finish({ note: "Cliffs", stays: [{ lines: [4], why: "The cliff is the word" }] }), /You are done/);
   w.memory.changeJob(w.j.id, { state: "done" });
-  assert.match(await w.page(), /Measured, not a fault: On line 4 the words lie across something drawn\. Why it was left so: line 4: The cliff is the word\./);
+  assert.match(await w.page(), new RegExp(`Please check, this may be fine: On line 4 the text overlaps the drawing\\. ${ASSISTANT.name}’s reason: line 4: The cliff is the word\\.`));
   assert.doesNotThrow(() => keepAcross(join(w.root, "out/stories/tide"), 4, () => { throw new Error("no"); }), "a line never fails for this");
   // Of another still: not its own.
   w.put("out/stories/tide/4.png", stripes(9));
@@ -1398,7 +1408,7 @@ test("a line this Mac gave no answer for is drawn once more, and is no fault of 
   // It never answers: that stays a fault, and drawing again needs no change.
   const never = await long({ now: { 1: gone } });
   assert.match(await never.draw(), /line 1\. Visited/);
-  assert.match(unfinished(never.j.result())!, /before every check passed/);
+  assert.match(unfinished(never.j.result())!, /before all problems were fixed/);
   await never.draw();
   assert.deepEqual(never.frames(), ["frames tide", "frames tide 1", "frames tide 1", "frames tide 1"]);
 });
@@ -1469,92 +1479,94 @@ test("a carousel's faults stand on their slide, also when they came from a run",
   w.memory.changeJob(j.id, { state: "done" });
   const html = await w.page();
   const slide = (h: string, n: number) => h.split(`id="picture-${n}"`)[1].split(`id="picture-${n + 1}"`)[0];
-  assert.match(slide(html, 2), /words &lt;too&gt; small/);
-  assert.doesNotMatch(slide(html, 1), /To put right/);
+  assert.match(slide(html, 2), /<h3>To fix<\/h3>[^]*Words &lt;too&gt; small/);
+  assert.doesNotMatch(slide(html, 1), /To fix/);
   // Every slide that was drawn can be looked at, and what belongs to none of them stands above them all.
-  for (const n of [1, 2]) assert.match(html, new RegExp(`<img src="/create/tide/look/file/slide-${n}\\.jpg\\?[^"]+" alt="Slide ${n}"`));
-  assert.doesNotMatch(html, /Not drawn yet|not been drawn|was not kept/);
-  assert.match(html.split(`id="picture-1"`)[0], /3 slides are drawn, and there are 2[^]*Have it put right in the design/);
-  assert.match(html, /disabled>Approve the look/);
+  for (const n of [1, 2]) assert.match(html, new RegExp(`<img src="/create/tide/look/file/slide-${n}\\.jpg\\?[^"]+" alt="Slide ${n}: [^"]+"`));
+  assert.doesNotMatch(html, /Not drawn yet|not drawn yet|details were lost/);
+  assert.match(html.split(`id="picture-1"`)[0], /<h2>Problems with the whole design<\/h2><ul class="rows"><li class="fix">3 slides are drawn, and there are 2\.</);
+  assert.deepEqual(barOf(html), { says: "2 problems to fix", buttons: ["quiet: Make the pictures again", "main: Fix the problems"] });
   // They are never taken for finished ones: nowhere else is there a picture of this post.
   assert.deepEqual(picturesOf(w.root, "tide", "carousel"), []);
   assert.equal((await lookStep.file!(w.ctx, "tide", "slide-2.jpg"))!.file, join(w.root, "out/carousels/tide/look/slide-2.jpg"));
   // Drawn by a button, with no job of the assistant: what it found takes the place of what was there.
   w.drawn({ failed: ["slide 1: too dark"], late: 60 });
   const later = await w.page();
-  assert.match(slide(later, 1), /too dark/);
-  assert.doesNotMatch(later, /words &lt;too&gt;|3 slides are drawn/);
+  assert.match(slide(later, 1), /Too dark/);
+  assert.doesNotMatch(later, /words &lt;too&gt;|3 slides are drawn/i);
   await assert.rejects(w.does("approve", { print: (await stateOf(w.memory, w.root, "tide")).prints.look }), /./);
   // Changed since, they still can be seen, and are said to be old.
   w.drawn({ failed: ["slide 1: too dark"], late: -3600 });
-  assert.match(await w.page(), /slide-1\.jpg[^]*Drawn before the last change/);
+  assert.match(await w.page(), /These pictures are out of date[^]*slide-1\.jpg/);
 });
 
 // ---- the page and its buttons ----
 test("a post with approved words and no design has one clear button, and needs the assistant for it", async () => {
   const w = world();
   await w.approve("words");
-  assert.match(await w.page(), /data-do="look\/design"[^>]*>Design it</);
+  const first = bare(await w.page());
+  assert.match(first, /<button type="button" class="b" data-do="look\/design"[^>]*>Make the design</);
+  assert.equal(first.match(/class="b"/g)!.length, 1);
   await w.does("design", { wish: "calm" });
-  assert.deepEqual(w.asked[0], { think: "design", about: { slug: "tide", what: "Designing", input: { wish: "calm", version: undefined } } });
-  await assert.rejects(w.does("design"), /already being done/);
+  assert.deepEqual(w.asked[0], { think: "design", about: { slug: "tide", what: "Making the design", input: { wish: "calm", version: undefined } } });
+  await assert.rejects(w.does("design"), /still working on this post/);
   const alone = world({ assistant: "missing", design: DRAWN });
   await alone.approve("words");
   alone.drawn();
-  assert.match(await alone.page(), /isn’t set up on this Mac[^]*\/settings[^]*\/picture\/tide\/1/);
-  await assert.rejects(alone.does("change", { n: 1, wish: "x" }), /isn’t set up/);
-  await assert.rejects(world().does("design"), /words have to be approved first/);
+  assert.match(await alone.page(), /is not set up on this Mac[^]*\/settings[^]*\/picture\/tide\/1/);
+  await assert.rejects(alone.does("change", { n: 1, wish: "x" }), /is not set up on this Mac\. Connect it in Settings/);
+  await assert.rejects(world().does("design"), /Approve the text first/);
 });
 
 test("the look is approved only when every picture is newer than all it was drawn from and passed", async () => {
   const w = world({ design: DRAWN });
   await w.approve("words");
   const print = async () => (await stateOf(w.memory, w.root, "tide")).prints.look, yes = async () => w.does("approve", { print: await print() });
-  await assert.rejects(yes(), /not been drawn yet/);
+  await assert.rejects(yes(), /Make the pictures first/);
   w.drawn({ failed: ["2. too faint"] });
-  await assert.rejects(yes(), /One picture has something wrong/);
-  assert.match(await w.page(), /<h2>Line 2<\/h2>[^]*too faint/);
+  await assert.rejects(yes(), /Fix 1 picture first/);
+  assert.match(await w.page(), /<h2>Line 2<\/h2>[^]*<h3>To fix<\/h3>[^]*Too faint/);
   w.drawn({ count: 1 });
-  await assert.rejects(yes(), /Not every picture/);
+  await assert.rejects(yes(), /Some pictures are missing or not checked/);
   w.drawn({ late: -3600 });
-  await assert.rejects(yes(), /before the last change/);
-  assert.match(await w.page(), /Drawn before the last change[^]*Draw again/);
+  await assert.rejects(yes(), /pictures are out of date/);
+  assert.match(await w.page(), /These pictures are out of date[^]*Make the pictures again/);
   w.drawn();
   rmSync(join(w.root, "out/stories/tide/checked.txt"));
-  await assert.rejects(yes(), /Not every picture has been drawn and checked/);
+  await assert.rejects(yes(), /Some pictures are missing or not checked/);
   w.drawn();
   const old = await print();
   w.put("topics/tide/scenes.tsx", `${DRAWN}// new\n`);
-  await assert.rejects(w.does("approve", { print: old }), /changed since/);
+  await assert.rejects(w.does("approve", { print: old }), /changed after you opened the page/);
   assert.deepEqual(await yes(), { go: "/create/tide/voice" });
   assert.equal((await stateOf(w.memory, w.root, "tide")).next, "voice");
   // A carousel passes by its exported slides, and its words are checked again on the day.
   const c = world({ kind: "carousel", design: SLIDES, carousel: { ...CAROUSEL, slides: CAROUSEL.slides.map((s) => ({ ...s, words: { title: "It costs RM 50" } })) } });
   await c.approve("words");
   c.drawn();
-  await assert.rejects(c.does("approve", { print: (await stateOf(c.memory, c.root, "tide")).prints.look }), /no longer pass their check/);
+  await assert.rejects(c.does("approve", { print: (await stateOf(c.memory, c.root, "tide")).prints.look }), /The text has problems/);
 });
 
 test("a change is asked for on one picture or on all, and can be remembered", async () => {
   const w = world({ design: DRAWN });
   await w.approve("words");
   w.drawn();
-  await assert.rejects(w.does("change", { n: 1, wish: " " }), /Say what should be different/);
-  await assert.rejects(w.does("change", { n: 9, wish: "x" }), /no line 9/);
+  await assert.rejects(w.does("change", { n: 1, wish: " " }), /First write what should change/);
+  await assert.rejects(w.does("change", { n: 9, wish: "x" }), /Line 9 does not exist/);
   await w.does("change", { n: 2, wish: "Less <blue>" });
   const input = w.asked[0].about.input as { n: number; wish: string; version: string };
   assert.deepEqual([input.n, input.wish, input.version.length], [2, "Less <blue>", 12]);
-  await assert.rejects(w.does("remember", { job: 1 }), /isn’t there any more/);
+  await assert.rejects(w.does("remember", { job: 1 }), /already closed/);
   w.memory.changeJob(1, { state: "done", result: { rounds: 1, drawn: true, left: [], strips: 0, saved: "x", note: "Greener <now>" } });
   const html = await w.page();
-  assert.match(html, /Remember this for every post/);
+  assert.match(html, /Use this in every post/);
   assert.ok(!html.includes("<blue>") && !html.includes("<now>"));
   await w.does("remember", { job: 1 });
   assert.deepEqual(w.memory.preferences().map((p) => p.text), ["Less <blue>"]);
-  assert.doesNotMatch(await w.page(), /Remember this/);
+  assert.doesNotMatch(await w.page(), /Use this in every post/);
   await w.does("change", { n: 0, wish: "Bolder" });
   w.memory.changeJob(2, { state: "done", result: "nonsense" });
-  assert.match(await w.page(), /can’t be read/);
+  assert.match(await w.page(), /could not be opened/);
 });
 
 test("every design is kept, and going back keeps the present one too", async () => {
@@ -1567,7 +1579,7 @@ test("every design is kept, and going back keeps the present one too", async () 
   w.put("topics/tide/story.ts", tell("story", STORY));
   w.onList({ "line-1b": photo("commons-2") });
   await w.approve("words", "photos");
-  assert.match(await w.page(), /Go back to the one before/);
+  assert.match(await w.page(), /Go back to the previous design/);
   await w.does("back", { version: 1 });
   assert.equal(w.read("topics/tide/scenes.tsx"), one);
   assert.equal(w.read("topics/tide/photos.json"), list);
@@ -1586,8 +1598,8 @@ test("every design is kept, and going back keeps the present one too", async () 
   rmSync(join(w.root, "public/tide/photos/line-1.jpg"));
   await assert.rejects(w.does("back", { version: 1 }), /no longer on this Mac: line-1/);
   w.put(".cache/designs/tide/1/scenes.tsx", `fetch("x")`);
-  await assert.rejects(w.does("back", { version: 1 }), /changed where it is kept/);
-  await assert.rejects(w.does("back", { version: 7 }), /isn’t kept any more/);
+  await assert.rejects(w.does("back", { version: 1 }), /saved copy of this design was edited/);
+  await assert.rejects(w.does("back", { version: 7 }), /no longer saved/);
   assert.equal(w.read("topics/tide/scenes.tsx"), two);
 });
 
@@ -1617,11 +1629,11 @@ test("an approved design is never written over by a job that goes on, and approv
   await w.does("approve", { print: (await stateOf(w.memory, w.root, "tide")).prints.look });
   const closed = w.memory.job(w.j.id)!;
   assert.deepEqual([closed.state, closed.settled, closed.until], ["stopped", true, undefined]);
-  assert.match(closed.why!, /you approved the look/);
+  assert.match(closed.why!, /you approved the design/);
   assert.equal(w.memory.job(other)!.state, "paused", "only jobs of this step are closed");
   w.memory.changeJob(other, { state: "done" });
   assert.ok(!(await w.page()).includes(`data-job="${w.j.id}"`), "no Continue on it");
-  assert.match(await w.page(), /Design 1<\/b> \(this one\)[^]*You asked: Calm\. You approved it/);
+  assert.match(await w.page(), /Design 1<\/b> <span class="tag green">Current<\/span>[^]*You asked: Calm\. You approved it/);
   // Even if it is continued all the same, from a page that was still open.
   w.goOn();
   const liked = w.read(".cache/designs/tide/1/scenes.tsx"), about = w.read(".cache/designs/tide/1/about.json");
@@ -1630,8 +1642,8 @@ test("an approved design is never written over by a job that goes on, and approv
   assert.deepEqual(w.kept(), ["third", "liked"]);
   assert.deepEqual([w.read(".cache/designs/tide/1/scenes.tsx"), w.read(".cache/designs/tide/1/about.json")], [liked, about]);
   w.memory.changeJob(w.j.id, { state: "done" });
-  assert.doesNotMatch(await w.page(), /not finished yet/, "one that was approved was finished");
-  assert.match(await w.page(), /&quot;version&quot;:1}"[^>]*>Go back to/);
+  assert.doesNotMatch(await w.page(), /Not finished/, "one that was approved was finished");
+  assert.match(await w.page(), /&quot;version&quot;:1}"[^>]*>Use this design again/);
   await w.does("back", { version: 1 });
   assert.equal(w.read("topics/tide/scenes.tsx"), liked);
 });
@@ -1646,7 +1658,7 @@ test("a design a person looked at is not written over either, whether or not the
   await w.j.use("draw");
   assert.deepEqual(w.kept(), ["three", "two", "one"], "seen while the next one was made");
   w.memory.changeJob(w.j.id, { state: "done" });
-  const list = (await w.page()).split("Every design, 3 so far")[1].split("<li>").slice(1).map((l) => new RegExp(`, not finished yet: ${ASSISTANT.name} went on to design (\\d+)`).exec(l)?.[1]);
+  const list = (await w.page()).split("All designs (3)")[1].split('<li class="version">').slice(1).map((l) => new RegExp(`\\. Not finished: ${ASSISTANT.name} continued with design (\\d+)`).exec(l)?.[1]);
   assert.deepEqual(list, [undefined, "3", "3"], "only the last is what the job made of it");
 
   const c = await pausing();
@@ -1672,7 +1684,7 @@ test("a design a person looked at is not written over either, whether or not the
   // Every design can still be gone back to when the file itself is gone.
   s.memory.changeJob(s.j.id, { state: "done" });
   rmSync(join(s.root, "topics/tide/scenes.tsx"));
-  assert.match(await s.page(), /Every design, 3 so far[^]*Go back to this one/);
+  assert.match(await s.page(), /All designs \(3\)[^]*Use this design again/);
   await s.does("back", { version: 1 });
   assert.match(s.read("topics/tide/scenes.tsx"), /\/\/ mark one\n/);
 });
@@ -1685,9 +1697,9 @@ test("going back leaves out a sound whose words are gone, and says what a record
   w.put("public/tide/voice.mp3", "voice");
   w.put("topics/tide/voice.json", JSON.stringify({ text: spokenText(other.lines), voice: "abc", lines: [{ from: 0, to: 1 }, { from: 1, to: 2 }] }));
   await w.approve("words", "look", "voice");
-  assert.match(await w.page(), /approve the look and the voice again\. The recording stays/);
+  assert.match(await w.page(), /approve the design and the voice again\. Your recording is kept/);
   const { say } = await w.does("back", { version: 1 });
-  assert.match(say!, /One sound was left out/);
+  assert.match(say!, /One sound was removed/);
   assert.deepEqual((await loadStory(w.root, "tide")).sound, { effects: [{ on: "by morning", play: "bell" }] });
   assert.deepEqual(w.runs()[0].run, [["sound", "tide"], ["frames", "tide"]]);
 });
@@ -1696,7 +1708,7 @@ test("drawing again puts a swapped photo where the old one was", async () => {
   const design = skeleton("story", "photos"), w = world({ design, look: "photos" });
   w.onList({ "line-1b": photo("commons-1"), "line-2": photo("commons-2") });
   await w.approve("words", "photos");
-  assert.match(await w.page(), /One photo was swapped/);
+  assert.match(await w.page(), /You changed one photo after the design was made/);
   await w.does("draw");
   assert.equal(w.read("topics/tide/scenes.tsx"), design.replaceAll(`"line-1"`, `"line-1b"`));
   assert.equal(w.read(".cache/designs/tide/1/scenes.tsx"), design);
@@ -1718,7 +1730,7 @@ test("only pictures of this post are handed over, by names of this step", async 
   w.put("out/carousels/tide/look.jpg", JPEG, new Date(Date.now() + 30_000));
   await w.approve("words", "photos");
   assert.equal((await file("sheet.jpg"))?.type, "image/jpeg");
-  assert.match(await w.page(), /what was wrong was not kept[^]*sheet\.jpg/);
+  assert.match(await w.page(), /the details were lost[^]*sheet\.jpg/);
 });
 
 // ---- what no drawing can put right ----
@@ -1735,19 +1747,20 @@ const room = LONGEST_CAPTION - withCredits("", Object.values(FIVE_PHOTOS)).lengt
 
 test("credits that leave the caption no room are told on the photos page, with the numbers, before anything is drawn", async () => {
   const over = await withPhotos("a".repeat(room + 7)), page = await over.page(), approve = async (w: typeof over) => w.does("approve-photos", { print: (await stateOf(w.memory, w.root, "tide")).prints.photos });
-  assert.match(page, new RegExp(`The caption has ${(room + 7).toLocaleString("en-GB")} letters and the credits of the photos take ${(LONGEST_CAPTION - room).toLocaleString("en-GB")}: 2,207 in all, and an app takes 2,200\\. Make the caption 7 letters shorter`));
-  assert.match(page, /href="\/create\/tide\/words"[^]*disabled>Approve the photos/);
-  await assert.rejects(approve(over), /Make the caption 7 letters shorter/);
+  assert.match(page, /The caption and the photo credits have 2,207 characters together\. The limit is 2,200\. Shorten the caption by 7 characters, or remove a photo/);
+  assert.match(page, /href="\/create\/tide\/words"/);
+  assert.deepEqual(barOf(page), { says: "The caption is too long for the photo credits", buttons: ["main, off: Approve the photos"] });
+  await assert.rejects(approve(over), /Shorten the caption by 7 characters/);
   // To the letter: this is just what the export refuses, and one that fits is let through.
   const fits = await withPhotos("a".repeat(room));
   assert.equal(withCredits("a".repeat(room), Object.values(FIVE_PHOTOS)).length, LONGEST_CAPTION);
-  assert.doesNotMatch(await fits.page(), /letters shorter/);
+  assert.doesNotMatch(await fits.page(), /Shorten the caption/);
   await approve(fits);
   // A photo taken on later, or approved before this was asked: the look is not approved with it either.
   await over.approve("photos");
   over.drawn({ failed: [tooLong(2207, 2200)] });
-  assert.match((await over.page()).split(`id="picture-1"`)[0], /7 letters shorter[^]*Shorten the caption in Words/);
-  await assert.rejects(over.does("approve", { print: (await stateOf(over.memory, over.root, "tide")).prints.look }), /7 letters shorter/);
+  assert.match((await over.page()).split(`id="picture-1"`)[0], /Shorten the caption by 7 characters[^]*Shorten the caption in Research/);
+  await assert.rejects(over.does("approve", { print: (await stateOf(over.memory, over.root, "tide")).prints.look }), /Shorten the caption by 7 characters/);
 });
 
 test("a caption that is too long costs the design no drawing and is not handed to it", async () => {
@@ -1778,15 +1791,16 @@ test("a photo story is told when its credits leave a short caption, and stopped 
   const letters = () => LONGEST_CAPTION - withCredits("", Object.values(photosOf(w.root, "tide"))).length, approve = async () => w.does("approve-photos", { print: (await stateOf(w.memory, w.root, "tide")).prints.photos });
   many(2);
   assert.ok(letters() > 500);
-  assert.doesNotMatch(await w.page(), /letters an app allows/);
+  assert.doesNotMatch(await w.page(), /characters allowed under a video/);
   let n = 2;
   while (letters() >= 500) many(++n);
   assert.ok(letters() > 0);
-  assert.match(await w.page(), new RegExp(`which leaves ${letters()} for the caption`));
-  assert.doesNotMatch(await w.page(), /disabled>Approve the photos/);
+  assert.match(await w.page(), new RegExp(`Only ${letters()} are left for the caption`));
+  assert.doesNotMatch(await w.page(), /disabled[^>]*>(?:<svg.*?<\/svg><span>)?Approve the photos/);
   while (letters() > 0) many(++n);
-  assert.match(await w.page(), /no caption fits beside them[^]*disabled>Approve the photos/);
-  await assert.rejects(approve(), /no caption fits beside them/);
+  assert.match(await w.page(), /No room is left for a caption/);
+  assert.deepEqual(barOf(await w.page()).buttons, ["main, off: Approve the photos"]);
+  await assert.rejects(approve(), /No room is left for a caption/);
 });
 
 // ---- what the pictures show ----
@@ -1824,25 +1838,29 @@ test("a person reads each description beside its slide, changes it there, and a 
   await w.approve("photos");
   w.drawn({ failed: ["slide 1: no description of its picture yet"] });
   const print = async () => (await stateOf(w.memory, w.root, "tide")).prints.look, sent = async (n: number) => JSON.parse((new RegExp(`data-do="look/describe" data-with="([^"]*&quot;n&quot;:${n},[^"]*)"`).exec(await w.page())![1]).replaceAll("&quot;", '"')) as { of: string };
-  assert.match(await w.page(), /Slides 1, 2, 3, 4 and 5 have no description yet of the picture as it is now/);
-  assert.match(await w.page(), /Let [^<]* describe the pictures/);
-  await assert.rejects(w.does("approve", { print: await print() }), /no description yet/);
+  assert.deepEqual(barOf(await w.page()), { says: "Slides 1, 2, 3, 4 and 5 have no up-to-date picture description yet", buttons: [`main: Let ${ASSISTANT.name} describe the pictures`] });
+  await assert.rejects(w.does("approve", { print: await print() }), /no up-to-date picture description yet/);
   for (const s of SEEN) await w.does("describe", { ...s, ...(await sent(s.n)) });
-  await assert.rejects(w.does("describe", { n: 1, text: " ", of: (await sent(1)).of }), /Say in one sentence/);
-  await assert.rejects(w.does("describe", { n: 1, text: "There are 90 boats", of: (await sent(1)).of }), /no source/);
-  await assert.rejects(w.does("describe", { ...SEEN[0], of: "of another picture" }), /drawn again/);
+  await assert.rejects(w.does("describe", { n: 1, text: " ", of: (await sent(1)).of }), /First write what slide 1 shows, in one sentence/);
+  await assert.rejects(w.does("describe", { n: 1, text: "There are 90 boats", of: (await sent(1)).of }), /Slide 1: “There are 90 boats” has a number without a source/);
+  await assert.rejects(w.does("describe", { ...SEEN[0], of: "of another picture" }), /The picture of this slide was made again/);
   assert.match(await w.page(), /<textarea name="text"[^>]*>A fort wall, under a grey sky\.</);
   await w.does("approve", { print: await print() });
   assert.deepEqual((await stateOf(w.memory, w.root, "tide")).approved, ["words", "photos", "look"]);
   // Changing one asks for the look again, and for nothing else.
-  assert.match(await w.page(), /data-do="look\/describe"[^>]*data-ask="You have to approve the look again\."/);
+  assert.match(await w.page(), /data-do="look\/describe"[^>]*data-ask="You will have to approve the design again\."/);
   await w.does("describe", { n: 3, text: "A stone wall by the sea.", of: (await sent(3)).of });
   assert.deepEqual((await stateOf(w.memory, w.root, "tide")).approved, ["words", "photos"]);
   // Another picture on one slide.
   w.put("out/carousels/tide/look/slide-4.jpg", slidePicture(9), new Date(Date.now() + 30_000));
-  await assert.rejects(w.does("approve", { print: await print() }), /^Error: Slide 4 has no description yet|Slide 4 has no description yet/);
-  assert.match(await w.page(), /This was written for another picture/);
+  await assert.rejects(w.does("approve", { print: await print() }), /^Error: Slide 4 has no up-to-date picture description yet/);
+  assert.match(await w.page(), /This describes an older picture\. Check it and correct it/);
   assert.deepEqual(altsMissing(w.root, "tide", FIVE, (n) => createHash("sha256").update(slidePicture(n === 4 ? 9 : n)).digest("hex").slice(0, 16)), ["slide 4: its description was written from another picture"]);
+  // Pictures from before a change: there is nothing to type in, so nothing may look like a field.
+  w.put("topics/tide/slides.tsx", `${w.read("topics/tide/slides.tsx")}// changed\n`, new Date(Date.now() + 60_000));
+  const old = await w.page();
+  assert.match(old, /<p class="soft">You can add it after the pictures are made again\.<\/p>/);
+  assert.doesNotMatch(old, /<div class="note[^>]*>[^<]*(<p>)?You can add it after/);
 });
 
 test("only the descriptions are asked for: the job looks, draws nothing and ends", async () => {
@@ -1861,8 +1879,8 @@ test("only the descriptions are asked for: the job looks, draws nothing and ends
   // A drawn post has its own with the words.
   const drawn = world({ kind: "carousel", design: SLIDES });
   await drawn.approve("words");
-  await assert.rejects(drawn.does("tell"), /written with the words/);
-  await assert.rejects(drawn.does("describe", { n: 1, of: "x", text: "y" }), /written with the words/);
+  await assert.rejects(drawn.does("tell"), /are in the Research step/);
+  await assert.rejects(drawn.does("describe", { n: 1, of: "x", text: "y" }), /are in the Research step/);
 });
 
 test("a post approved before there were such descriptions stays approved, and goes out with those it has", async () => {
@@ -1888,7 +1906,7 @@ test("a line that may be meant is told to the assistant and stands at its slide,
   assert.match(texts(await j.use("draw")), /Every check passed[^]*Whether it is meant can't be told[^]*slide 2: "Go" has a line/);
   w.memory.changeJob(j.id, { state: "done" });
   const html = await w.page();
-  assert.match(html.split(`id="picture-2"`)[1].split(`id="picture-3"`)[0], /not a fault by itself: “?&quot;Go&quot; has a line/);
+  assert.match(html.split(`id="picture-2"`)[1].split(`id="picture-3"`)[0], /<h3>Please check, this may be fine<\/h3><p>&quot;Go&quot; has a line/);
   await w.does("approve", { print: (await stateOf(w.memory, w.root, "tide")).prints.look });
 });
 
@@ -1947,22 +1965,22 @@ test("a design that leaves out what its style needs is not drawn, however it say
 });
 test("in a video with both, photos are looked for, picked and asked about for their own lines alone", async () => {
   const w = told("dark-diagrams");
-  await assert.rejects(w.does("find"), /words/);
+  await assert.rejects(w.does("find"), /Approve the text first/);
   await w.approve("words");
   w.finds({ 1: [found(1)], 3: [found(3)] });
   const html = await w.page();
-  assert.match(html, /2 of its 3 lines are shown with a photo/);
+  assert.match(html, /2 of its 3 lines show a photo/);
   assert.ok(html.includes("Line 1") && html.includes("Line 3") && !html.includes("Line 2"));
   await w.does("pick");
   assert.deepEqual(w.asked.at(-1)!.about.input, { ns: [1, 3] });
-  await assert.rejects(w.does("search", { n: 2, words: "wave" }), /Line 2 is drawn/);
-  await assert.rejects(w.does("swap", { n: 2, id: "commons-1" }), /Line 2 is drawn/);
-  await assert.rejects(w.does("own", { n: 2, path: "/a.jpg" }), /Line 2 is drawn/);
+  await assert.rejects(w.does("search", { n: 2, words: "wave" }), /Line 2 has a drawing, so it can’t have a photo/);
+  await assert.rejects(w.does("swap", { n: 2, id: "commons-1" }), /Line 2 has a drawing, so it can’t have a photo/);
+  await assert.rejects(w.does("own", { n: 2, path: "/a.jpg" }), /Line 2 has a drawing, so it can’t have a photo/);
   assert.doesNotMatch(texts(await w.job("pick-photos").use("list_finds")), /line 2/);
   await assert.rejects(w.does("design"), /photos/);
   for (const j of w.memory.jobs({ slug: "tide" })) w.memory.changeJob(j.id, { state: "done" });
   w.onList({ "line-1": photo("commons-1"), "line-3": photo("commons-3") });
-  assert.doesNotMatch(await w.page(), /no photo\. Approve all the same/);
+  assert.doesNotMatch(await w.page(), /no photo\.[^"]*Approve anyway/);
   const { prints } = await stateOf(w.memory, w.root, "tide");
   assert.deepEqual(await w.does("approve-photos", { print: prints.photos }), { go: "/create/tide/look" });
   await w.does("design");
@@ -1992,7 +2010,7 @@ test("a photo of a line that is drawn now can be seen and taken off, and the des
   const w = told("dark-diagrams");
   await w.approve("words");
   w.onList({ "line-1": photo("commons-1"), "line-2": photo("commons-2"), "line-3": photo("commons-3") });
-  assert.match(await w.page(), /For lines that are drawn now[^]*Line 2[^]*Take this one off/);
+  assert.match(await w.page(), /Photos for lines that now have a drawing[^]*Line 2[^]*<button [^>]*data-do="look\/drop"[^>]* data-bad[^>]*>(?:<svg.*?<\/svg>)<span>Remove photo<\/span>/); // red, as whatever takes something away
   const j = w.job("design"), { ask } = await j.prompt();
   w.memory.changeJob(j.id, { state: "done" });
   assert.ok(ask.includes('"line-1"') && ask.includes('"line-3"') && !ask.includes('"line-2"'));
@@ -2002,12 +2020,12 @@ test("approving fewer photos than the style wants says that it does", async () =
   const w = told("dark-diagrams");
   await w.approve("words");
   w.onList({ "line-3": photo("commons-3") });
-  assert.match(await w.page(), /Line 1 has no photo\. The style wants a photo in the first line, and at least 3 in all\. Approve all the same/);
+  assert.match(await w.page(), /Line 1 has no photo\. This style needs a photo in the first line, and at least 3 photos in total\. Approve anyway\?/);
 });
 test("in a video with photos and drawings too, no look is approved that leaves the caption no room", async () => {
   const w = told("dark-diagrams", { design: DRAWN });
   w.onList(Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`line-1${"abcdefghijklmn"[i]}`, { ...photo(`commons-${i}`), by: `Somebody with a long name ${"x".repeat(120)}` }])));
-  assert.match(lookFaults(w.root, w.memory, "tide", await postOf(w.root, "tide"), w.ctx.now).join(), /no caption fits beside them/);
+  assert.match(lookFaults(w.root, w.memory, "tide", await postOf(w.root, "tide"), w.ctx.now).join(), /No room is left for a caption/);
 });
 test("the Look page of a post in a style says what no check looks at", async () => {
   const w = told("dark-diagrams", { design: DRAWN });
@@ -2015,11 +2033,11 @@ test("the Look page of a post in a style says what no check looks at", async () 
   w.onList({ "line-1": photo("commons-1"), "line-3": photo("commons-3") });
   await w.approve("photos");
   w.drawn({ count: 3 });
-  assert.match(await w.page(), /no check says how well the pictures follow the style “Dark photos and diagrams”, or that a drawn line shows no photo/);
+  assert.match(await w.page(), /Jauntcut can’t check whether the pictures match the style “Dark photos and diagrams”, or whether a line with a drawing shows a photo/);
   const plain = world({ design: DRAWN });
   await plain.approve("words");
   plain.drawn();
-  assert.doesNotMatch(await plain.page(), /no check says/);
+  assert.doesNotMatch(await plain.page(), /can’t check whether/);
 });
 
 // ---- countries on a map ----
@@ -2065,4 +2083,160 @@ test("a design with countries has them cut, keeps the words approved, and leaves
   assert.equal((await bringBack(w.root, "tide", with_, w.ctx.now)).map, true);
   assert.deepEqual((await story())!.borders, { countries: ["Chad"] });
   assert.deepEqual((await drawSteps(w.root, "tide"))[0], ["map", "tide"], "they are cut again before anything is drawn");
+});
+
+// ---- the two parts, and what the page says once ----
+test("a post with photos has two parts, and the second opens once the photos are approved", async () => {
+  const w = world({ look: "photos", design: DRAWN }), nav = async (query = "") => /<nav class="seg"[^>]*>(.*?)<\/nav>/s.exec(await w.page(query))![1].replace(/<svg.*?<\/svg>/g, "");
+  await w.approve("words");
+  w.onList({ "line-1": photo("commons-1"), "line-2": photo("commons-2") });
+  assert.equal(await nav(), '<a href="/create/tide/look?show=photos" aria-current="page"><span>1. Choose photos</span></a><span>2. Look at the pictures<span class="hid"> (after you approve the photos)</span></span>');
+  await w.approve("photos");
+  const done = '<span>1. Choose photos</span><span class="hid">, approved</span></a>';
+  assert.equal(await nav(), `<a href="/create/tide/look?show=photos">${done}<a href="/create/tide/look" aria-current="page">2. Look at the pictures</a>`);
+  assert.equal(await nav("show=photos"), `<a href="/create/tide/look?show=photos" aria-current="page">${done}<a href="/create/tide/look">2. Look at the pictures</a>`);
+  assert.deepEqual(barOf(await w.page("show=photos")), { says: "You approved the photos", buttons: ["main: Continue to the pictures"] });
+  const drawn = world({ design: DRAWN });
+  await drawn.approve("words");
+  assert.doesNotMatch(await drawn.page(), /class="seg"/);
+});
+
+test("pictures that are out of date are said once, at the top, with the one button that helps", async () => {
+  const w = world({ design: DRAWN });
+  await w.approve("words");
+  const none = barOf(await w.page());
+  assert.deepEqual(none, { says: "The pictures are not made yet", buttons: ["main: Make the pictures"] });
+  w.drawn({ late: -3600 });
+  const old = await w.page();
+  assert.equal(old.match(/out of date/g)!.length, 2, "the note, and what is left to do"); // not once more at every picture
+  assert.ok(old.indexOf("These pictures are out of date") < old.indexOf('class="stage"'));
+  assert.deepEqual(barOf(old), { says: "The pictures are out of date", buttons: ["main: Make the pictures again"] });
+  // Something is wrong: the fix is the one next step, and what else can be done stands before it.
+  w.drawn({ failed: ["2. too faint"] });
+  assert.deepEqual(barOf(await w.page()), { says: "1 problem to fix", buttons: ["quiet: Make the pictures again", "main: Fix the problem"] });
+  assert.match(await w.page(), /<div class="big" data-beside="picture-2"><img/, "the page opens at what is to be fixed");
+  w.drawn();
+  assert.deepEqual(barOf(await w.page()), { says: "Ready to approve", buttons: ["main: Approve the design"] });
+  const id = w.memory.addJob({ kind: "design", what: "Making the design", slug: "tide" }, w.ctx.now);
+  w.memory.changeJob(id, { state: "going" });
+  assert.deepEqual(barOf(await w.page()).buttons, ["main, off: Approve the design"], "while it works");
+  w.memory.changeJob(id, { state: "done" });
+  await w.approve("look");
+  assert.deepEqual(barOf(await w.page()), { says: "You approved the design", buttons: ["main: Continue to Voice"] });
+});
+
+test("that the post's file was edited outside is asked before a design is made or changed, and stands nowhere on the page", async () => {
+  const w = world({ design: DRAWN }), loose = (html: string) => html.replace(/data-ask="[^"]*"/g, "");
+  await w.approve("words");
+  w.put("topics/tide/story.ts", `// my own note\n${w.read("topics/tide/story.ts")}`);
+  await w.approve("words");
+  w.drawn();
+  const html = bare(await w.page()), asks = (label: string) => new RegExp(`data-ask="[^"]*edited outside Jauntcut\\. This change can rewrite it[^"]*"[^>]*>${label}<`);
+  for (const label of ["Change this picture", "Change the whole design", "Make a completely new design"]) assert.match(html, asks(label));
+  assert.doesNotMatch(loose(html), /edited outside/);
+  const none = world();
+  await none.approve("words");
+  none.put("topics/tide/story.ts", `// my own note\n${none.read("topics/tide/story.ts")}`);
+  await none.approve("words");
+  assert.match(bare(await none.page()), asks("Make the design"));
+});
+
+test("a job and a design kept under the names of before are still known", async () => {
+  const w = world({ look: "photos" });
+  await w.approve("words");
+  const j = w.memory.addJob({ kind: "run", what: "Picking photos", slug: "tide", input: {} }, w.ctx.now);
+  w.memory.changeJob(j, { state: "failed", why: "It broke off" });
+  assert.match(await w.page(), new RegExp(`data-job="${j}"`));
+  const d = world({ design: DRAWN });
+  await d.approve("words");
+  for (const why of ["The one you approved", "Before the photos were swapped"]) await keepDesign(d.root, "tide", { why, now: d.ctx.now }), d.put("topics/tide/scenes.tsx", `${DRAWN}// ${why}\n`);
+  await keepDesign(d.root, "tide", { why: "A new design", now: d.ctx.now });
+  const html = await d.page();
+  assert.match(html, /You approved this design/);
+  assert.match(html, /Before you changed the photos/);
+  assert.doesNotMatch(html, /The one you approved|photos were swapped/);
+});
+
+test("photos named by hand stand in one grid with a short credit, and the list says that none is matched", async () => {
+  const w = world({ look: "photos" });
+  await w.approve("words");
+  w.onList({ beach: photo("commons-1"), boats: photo("commons-2") });
+  const html = await w.page("show=photos"), grid = /<div class="loose">(.*?<\/section>)<\/div>/s.exec(html)![1];
+  assert.equal(grid.match(/<section>/g)!.length, 2);
+  assert.equal(html.match(/class="loose"/g)!.length, 1);
+  assert.equal(grid.match(/<li>Photo by [^<]+<\/li><li><a href="[^"]+"[^>]*>Licence: CC BY 4\.0<\/a><\/li><li><a href="[^"]+"[^>]*>See the original photo<\/a><\/li><li>Edges cut off<\/li>/g)!.length, 2);
+  for (const n of [1, 2]) assert.match(paneOf(html, "photo", n), /Jauntcut does not know which photo belongs here/);
+  assert.doesNotMatch(html, /No photo chosen/);
+  assert.deepEqual(barOf(html), { says: "2 photos in this post", buttons: ["main: Approve the photos"] });
+  const above = (page: string) => page.split('<div class="lines')[0];
+  assert.match(above(html), /This post already has 2 photos\. They are below the list, because Jauntcut does not know which line they are for\./);
+  assert.doesNotMatch(html, /No other photos yet/, "there is no first one");
+  assert.equal(html.match(/>Search for a photo</g)!.length, STORY.lines.length, "nothing was searched yet");
+  w.onList({ beach: photo("commons-1") });
+  assert.match(above(await w.page("show=photos")), /This post already has 1 photo\. It is below the list, because Jauntcut does not know which line it is for\./);
+  w.onList({ "line-1": photo("commons-1"), boats: photo("commons-2") });
+  const one = await w.page("show=photos");
+  assert.doesNotMatch(one, /This post already has/);
+  assert.equal(one.match(/No other photos yet/g)!.length, 1, "only beside the line that has one");
+  w.finds({ 2: [found(7)] });
+  assert.match(await w.page("show=photos"), />Search with other words</);
+});
+
+test("each piece of a slide stands on a line of its own, and in the list the first one leads", async () => {
+  const w = world({ look: "photos", kind: "carousel" });
+  await w.approve("words");
+  const html = await w.page("show=photos");
+  assert.match(html, /<span>Take the train<\/span><span class="rest"><small>Sit on the right<\/small><\/span>/);
+  assert.match(paneOf(html, "photo", 2), /<p class="quote">Take the train<\/p><p class="also">Sit on the right<\/p>/);
+  const d = world({ kind: "carousel", design: SLIDES });
+  await d.approve("words");
+  const design = await d.page();
+  assert.match(design, /<div class="words">Take the train<br>Sit on the right<\/div>/);
+  assert.match(paneOf(design, "picture", 2), /<p class="quote">Take the train<\/p><p class="also">Sit on the right<\/p>/);
+  for (const h of [html, design]) assert.ok(!h.includes("Take the train / "));
+});
+
+test("a photo list that can't be read is to be repaired, never thrown away with its credits", () => {
+  const w = world({ look: "photos" });
+  for (const broken of ["{", `{"line-1":{"id":"commons-1"}}`]) w.put("topics/tide/photos.json", broken), assert.throws(() => photosOf(w.root, "tide"), (e: Error) => {
+    assert.equal(e.constructor.name, "Refused");
+    assert.match(e.message, /^The photo list of this post can’t be read[^]*Ask \S+ to repair it\. It holds the credits of your photos, so do not delete it$/);
+    assert.doesNotMatch(e.message, /remove it|continues without/);
+    return true;
+  });
+});
+
+test("what is left to do with the photos stands in the bar, with the one next step", async () => {
+  const w = world({ look: "photos" }), bar = async () => barOf(await w.page());
+  await w.approve("words");
+  assert.deepEqual(await bar(), { says: "Choose at least one photo first", buttons: ["main: Find photos for all lines"] });
+  w.finds({ 1: [found(1)] });
+  assert.deepEqual(await bar(), { says: "Choose at least one photo first", buttons: [`main: Let ${ASSISTANT.name} choose the photos`] });
+  assert.match(bare(await w.page()), />Search again for all lines</, "it can still be searched for again");
+  w.onList({ "line-1": photo("commons-1") });
+  assert.deepEqual(await bar(), { says: "1 of 2 lines has a photo", buttons: ["main: Approve the photos"] });
+  assert.match(await w.page(), /data-ask="Line 2 has no photo\. Approve anyway\?"/);
+  w.onList({ "line-1": photo("commons-1"), "line-2": photo("commons-2") });
+  assert.deepEqual(await bar(), { says: "2 of 2 lines have a photo", buttons: ["main: Approve the photos"] });
+  assert.doesNotMatch((await w.page()).split('<div class="bar">')[1], /data-ask/);
+  const id = w.memory.addJob({ kind: "run", what: "Finding photos", slug: "tide" }, w.ctx.now);
+  w.memory.changeJob(id, { state: "going" });
+  assert.deepEqual((await bar()).buttons, ["main, off: Approve the photos"]);
+});
+
+test("a photo that was chosen in the browser is kept whole, and put where it belongs", async () => {
+  const w = world({ look: "photos" }), jpeg = (wide: number, high: number) => { w.put("a.png", png(wide, high)); execFileSync("sips", ["-s", "format", "jpeg", join(w.root, "a.png"), "--out", join(w.root, "a.jpg")], { stdio: "ignore" }); return readFileSync(join(w.root, "a.jpg")); };
+  await w.approve("words");
+  assert.match(await w.page(), /<button data-file data-yes="Use my photo" type="button"[^>]*data-do="look\/own"[^>]*data-ask="Use this photo only if you took it/);
+  const good = jpeg(1200, 1300), sent = (picture: string) => w.does("own", { n: 2, picture });
+  for (const [picture, why] of [["", /./], ["not letters!", /did not arrive whole/], [png(1200, 1300).toString("base64"), /did not arrive whole/], [jpeg(300, 300).toString("base64"), /too small: 300 by 300 pixels/]] as const) await assert.rejects(sent(picture), why);
+  assert.deepEqual(w.runs(), [], "nothing was done with those");
+  await sent(good.toString("base64"));
+  const [, , does, path, name] = w.runs()[0].run![0];
+  assert.deepEqual([does, name], ["own", "line-2"]);
+  assert.ok(path.startsWith(join(w.root, ".cache/own/tide/")));
+  assert.deepEqual(readFileSync(path), good, "byte for byte");
+  // While that is at work its picture is not thrown away for the next one.
+  await assert.rejects(sent(jpeg(1300, 1300).toString("base64")), /still working on this post/);
+  assert.ok(existsSync(path));
 });

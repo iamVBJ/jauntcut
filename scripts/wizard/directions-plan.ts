@@ -5,14 +5,15 @@ import { join } from "node:path";
 import { z } from "zod";
 import { MOST_SLIDES } from "../../src/carousel/schema";
 import { type Language, languageProblems } from "../../src/language";
+import { ASSISTANT } from "../assistant";
 import { HOOK_WORDS, type Idea } from "../idea-rules";
 import type { Memory } from "../memory";
 import { numbersIn } from "../number-rules";
 import { SECONDS } from "../script-rules";
-import { type AnyStyle, DECK, isDeck, STYLE } from "../styles";
+import { type AnyStyle, DECK, isDeck, SERIES, STYLE } from "../styles";
 import { topicDir } from "./files";
 import { firstNotes, NOTED, type Note } from "./directions-notes";
-import { type JobRecord, Refused } from "./types";
+import { type Ctx, type JobRecord, Refused } from "./types";
 
 // What the viewer does with it, how it begins, and the one thing it asks for at the end.
 export const WAYS = { guess: "guess along", dream: "wish they were there", use: "do something better", learn: "understand something", smile: "see themselves in it and smile", follow: "want to know how it ends" } as const;
@@ -161,8 +162,23 @@ export const pickedOf = (root: string, slug: string): Picked | undefined => {
   try {
     return PICKED.parse(JSON.parse(readFileSync(file, "utf8")));
   } catch {
-    throw new Refused("The direction this post was made from can’t be read: topics/…/direction.json was changed by hand. Take that file away, and the post goes on without it");
+    throw new Refused(`The outline of this post can’t be read, because its file was edited outside Jauntcut. Ask ${ASSISTANT.name} to remove it. The post then continues without it`);
   }
+};
+
+// ---- the style they are told in ----
+export const offered = (ctx: Pick<Ctx, "memory">) => ctx.memory.styles().filter((s) => !s.hidden);
+// What may tell a subject that a playful one is wrong for.
+export const seriousOnes = (ctx: Pick<Ctx, "memory">) => ({ serious: Object.fromEntries(offered(ctx).filter((s) => s.style.tone === "serious").map((s) => [s.id, s.style.says])) });
+// What the job gets: the chosen one, or all there are to choose from, whole. So what happens to a style meanwhile changes nothing.
+export const styleIn = (ctx: Pick<Ctx, "memory">, given: unknown) => {
+  const chosen = typeof given === "string" ? given : "", all = ctx.memory.styles(), row = chosen.startsWith(SERIES) ? ctx.memory.series().find((r) => `${SERIES}${r.id}` === chosen) : undefined, one = all.find((s) => s.id === (row?.style ?? chosen) && (row || !s.hidden));
+  if (chosen && !one) throw new Refused("This style was removed. Choose another one");
+  const some = one ? [one] : offered(ctx);
+  return {
+    ...(one ? { style: one.id } : {}), ...(row ? { series: row.id } : {}), styles: Object.fromEntries(some.map((s) => [s.id, s.style])),
+    ...(one?.style.tone === "playful" ? seriousOnes(ctx) : {}),
+  };
 };
 
 // ---- told to the steps after it ----

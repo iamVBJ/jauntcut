@@ -81,7 +81,7 @@ export const lastGathered = (root: string): { day: string; unread: string[] } | 
 
 export const readLeads = (root: string, now: Date): Leads => {
   const day = newestDay(root), since = dayOf(new Date(now.getTime() - OLDEST * 86_400_000));
-  if (!day || day < since) throw new Refused("No leads were gathered today, so there is nothing to make a list from. Press Find new ideas again");
+  if (!day || day < since) throw new Refused("Today’s search found nothing to work with. Press “Find new ideas” again");
   const file = join(root, "ideas", day, "found.json"), f = readJson<File>(file);
   if (!f || typeof f !== "object" || Array.isArray(f)) throw new Error(`${file} is not what npm run ideas writes`);
   const { kinds } = f, languages = f.choice?.languages;

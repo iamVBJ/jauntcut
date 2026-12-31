@@ -109,6 +109,15 @@ export const askShortlist = ({ kinds, languages, day, already }: { kinds: IdeaKi
 2. Choose about one idea for each of these kinds, ${kinds.length === 1 ? "one in all" : `${kinds.length} in all`}: ${kinds.map((k) => `${k} (${nameOfKind(k)})`).join(", ")}. If a kind has no good lead, look for one on the web. If there is still none, leave it out and say so in fewer.${languages.some((l) => l !== "en") ? `\n3. At least one of them is in ${languages.filter((l) => l !== "en").map((l) => NAMES[l]).join(", and at least one in ")}${languages.includes("en") ? ". The others are in English" : ". All of them are in these languages, shared out fairly"}.` : ""}
 A lead only says that people are looking. Research each idea on the web before you hand it in.${already.length ? `\n\nYou handed these in already: ${already.map((t) => `"${t}"`).join(", ")}. Go on with the kinds that are missing.` : ""}`;
 
+// Of a kind that has no ideas yet: three different subjects, all of that kind.
+export const askKind = ({ kind, usual, near, already }: { kind: IdeaKind; usual: Spoken; near: Near[]; already: string[] }) => `The person has no ideas of the kind "${nameOfKind(kind)}" yet, and wants some. Bring back three, each a whole idea.
+
+- All three are of the kind ${kind}, as THE KINDS describes it, and of no other.
+- Three ideas means three different subjects. Begin with two or three searches side by side for what people ask about, read or argue over in this field just now, choose the three from what they found, and open the pages for all three together. Search again only for what an idea still lacks.
+- Write in ${NAMES[usual]}, their usual language.
+- If the sources are too thin for three, hand in what you have and say why in fewer, in one plain sentence. Don't fill up with a weak one.
+${near.length ? `\n${material("what was covered before and is near this field", sayNear(near))}\nChoose subjects that are not among these.\n` : ""}${already.length ? `\nYou handed these in already: ${already.map((t) => `"${t}"`).join(", ")}. Go on from there.` : ""}`;
+
 export const askExplore = ({ topic, usual, near, already }: { topic: string; usual: Spoken; near: Near[]; already: string[] }) => `The person wants to make a post about the topic below. Research it, and bring back three different angles on it, each a whole idea.
 
 ${material("the topic, as the person typed it", topic)}

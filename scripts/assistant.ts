@@ -14,6 +14,8 @@ import { endFamily, plainEnv } from "./mcp-jobs";
 import { type Connected, type JobKind, Refused } from "./wizard/types";
 
 export const ASSISTANT = { name: "Claude", program: "Claude Code", installPage: "https://code.claude.com/docs/en/setup" };
+// Stands in why a job ended between what a person can use and what a program said. The page keeps the second behind "Show details".
+export const DETAILS = "\nDetails: ";
 const SERVER = "jauntcut"; // the name our tools go by
 const WEB = ["WebSearch", "WebFetch"];
 // Not offered anyway. Named so that a version that offers them unasked is refused them too.
@@ -108,10 +110,10 @@ export type Ended = {
 };
 export type Going = { ended: Promise<Ended>; stop(): Promise<void> };
 const SAYS = {
-  missing: `${ASSISTANT.program} isn’t installed on this Mac`, signedout: `Nobody is signed in to ${ASSISTANT.program}`, limit: `The limit of your ${ASSISTANT.name} plan was reached`,
-  turns: `${ASSISTANT.name} took as many steps as this job allows and was not finished`, gone: "The conversation isn’t there any more",
-  cut: `An answer of ${ASSISTANT.name} was cut off because it was too long`,
-  old: `This ${ASSISTANT.program} is too old to leave a conversation unsaved, and what is in this one must not stay on your Mac. Update ${ASSISTANT.program}, then continue`,
+  missing: `${ASSISTANT.program} isn’t installed on this Mac`, signedout: `You are not signed in to ${ASSISTANT.program}`, limit: `You have reached the limit of your ${ASSISTANT.name} plan`,
+  turns: `${ASSISTANT.name} needed too many steps and stopped`, gone: "This can’t be continued. Start it again",
+  cut: `${ASSISTANT.name}’s answer was too long and was cut off`,
+  old: `Your ${ASSISTANT.program} is too old. Update it, then press Continue`,
 };
 
 const TSX = resolve(__dirname, "../node_modules/tsx/dist/cli.mjs"), TSCONFIG = resolve(__dirname, "../tsconfig.json");
@@ -242,7 +244,7 @@ const begin = (g: Given, program: string, without: string[]): Going & { refused?
     before = t;
     if (sure) return;
     const most = phase === "tool" ? silence.tool : told ? silence.told : silence.untold;
-    if (at - heard >= most) return void kill({ how: "stopped", why: `Nothing came from ${ASSISTANT.name} for ${Math.max(1, Math.round(most / 60_000))} minutes, so it was stopped` });
+    if (at - heard >= most) return void kill({ how: "stopped", why: `${ASSISTANT.name} did not answer for ${Math.max(1, Math.round(most / 60_000))} minutes, so Jauntcut stopped it` });
     try {
       g.pulse?.({ at, phase, since, heard, told });
     } catch {
@@ -270,7 +272,7 @@ const begin = (g: Given, program: string, without: string[]): Going & { refused?
       ready = true;
       if (typeof l.session_id === "string") g.began(l.session_id);
     } else if (l.type === "assistant" || l.type === "user") {
-      if (!ready) return void kill({ how: "malformed", why: `${ASSISTANT.program} began without saying which tools it has, so it was stopped` }, 0);
+      if (!ready) return void kill({ how: "malformed", why: `${ASSISTANT.program} did not start correctly. Try again` }, 0);
       const blocks = Array.isArray(l.message?.content) ? l.message.content : [];
       if (l.type === "user") {
         // One answer to a line, else it can't be told which one the code belongs to.
@@ -330,9 +332,9 @@ const begin = (g: Given, program: string, without: string[]): Going & { refused?
     if (result?.is_error && error === "max_output_tokens" && !/context window/i.test(said)) return as("cut");
     const status = result?.api_error_status ?? undefined;
     if (result?.is_error && (status === undefined ? error === "server_error" || error === "overloaded" : status >= 500 || status === 408)) return { how: "lost", why: status === undefined && error !== "overloaded" ? `The connection to ${ASSISTANT.name} was lost` : status === 529 || error === "overloaded" ? `${ASSISTANT.name} is overloaded just now` : `The service of ${ASSISTANT.name} had a fault (${status})`, words };
-    if (result?.is_error) return { how: "failed", why: `${ASSISTANT.name} could not go on: ${said || error || "it did not say why"}`, words };
-    if (code !== 0) return { how: "crashed", why: `${ASSISTANT.program} ended by itself (${signal ?? `exit ${code}`})${err.trim() ? `: ${oneLine(err)}` : ""}`, words };
-    return { how: "malformed", why: `${ASSISTANT.program} answered in a way this version of Jauntcut doesn’t understand${junk ? `: ${junk}` : ""}`, words };
+    if (result?.is_error) return { how: "failed", why: `${ASSISTANT.name} could not continue: ${said || error || "it did not say why"}`, words };
+    if (code !== 0) return { how: "crashed", why: `${ASSISTANT.program} stopped unexpectedly. Try again${DETAILS}${signal ?? `exit ${code}`}${err.trim() ? `: ${oneLine(err)}` : ""}`, words };
+    return { how: "malformed", why: `Jauntcut could not read ${ASSISTANT.name}’s answer. Try again${junk ? `${DETAILS}${junk}` : ""}`, words };
   };
   const ended = new Promise<Ended>((ok) => {
     child.on("error", (e: NodeJS.ErrnoException) => (clearInterval(ticks), ok(e.code === "ENOENT" ? { how: "missing", why: SAYS.missing } : { how: "crashed", why: `${ASSISTANT.program} could not be started: ${e.message}` })));

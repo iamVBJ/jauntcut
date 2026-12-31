@@ -1,65 +1,49 @@
-// The Styles page: every way a video can be told, and your series. The cards of carousel styles are here too, and shown by study-page.ts. What a style may hold is in ../styles.ts. A post has
-// its own copy of its style from the day it was started, so nothing done here changes one that is there.
-import { picturesOf, slugsIn } from "../app-data";
-import { isDeck, type Kept, PICTURES, SERIES, type Row } from "../styles";
-import { FIRST } from "../styles-first";
-import { inWords, lengthOf, list, said, styleFields, styleIn, whole } from "./style-form";
-import { styleOf } from "./style-keep";
-import { HALF, stylesTop } from "./styles-top";
-import { waitingVideos } from "./learn";
-import { type Ctx, number, Refused, type StepModule, text } from "./types";
-import { act, choose, field, group, link, more, note, safe } from "./ui";
+// The Styles page (/styles, and ?for=carousels): a shelf of pictures, and what is known of the style that is chosen on it. Which picture a style
+// has is in style-picture.ts, what a style may hold in ../styles.ts. A post has its own copy of its style from the day it was started, so
+// nothing done here changes one that is there.
+import { ASSISTANT } from "../assistant";
+import { icon } from "../look/icons";
+import { type AnyStyle, isDeck, type Kept, PICTURES, SERIES } from "../styles";
+import { crumb, waitingVideos } from "./learn";
+import { type Made, postsMade, shownBy } from "./made";
+import { letGo, seriesStep, theStyle } from "./series";
+import { waiting } from "./study-add";
+import { MOST_BYTES } from "./study-files";
+import { big, inWords, lengthOf, same, styleFields, styleIn } from "./style-form";
+import { creditsHtml, pictureOf, type Shown, shotOf } from "./style-picture";
+import { copyThumb, dropMine, dropThumb, keepMine, thumbOf } from "./style-thumb";
+import { CHOOSE, type Half, learnNew, nextUses, stylesTop, toStyle } from "./styles-top";
+import { type Ctx, Refused, type StepModule, type StepPage, text } from "./types";
+import { act, facts, group, link, more, moreMenu, note, panels, safe, split, toLink } from "./ui";
 
-const LONGEST = 40; // letters in a name
-
-// ---- what was made with each ----
-type Made = { by: Map<string, string[]>; unread: string[] }; // the posts of each style, newest first
-const made = ({ root, memory }: Ctx): Made => {
-  const by = new Map<string, { slug: string; started: string }[]>(), unread: string[] = [];
-  for (const slug of slugsIn(root)) {
-    try {
-      const s = styleOf(root, slug);
-      if (s) by.set(s.id, [...(by.get(s.id) ?? []), { slug, started: memory.post(slug)?.started ?? "" }]);
-    } catch (e) {
-      if (!(e instanceof Refused)) throw e;
-      unread.push(slug);
-    }
-  }
-  return { by: new Map([...by].map(([id, all]) => [id, all.sort((a, b) => b.started.localeCompare(a.started) || a.slug.localeCompare(b.slug)).map((p) => p.slug)])), unread };
-};
-const toPost = (slug: string) => `<a href="/post/${safe(slug)}">${safe(slug)}</a>`;
-const pictureFor = (root: string, id: string, posts: string[], kind: "story" | "carousel") => {
-  const seen = FIRST.find((f) => f.id === id)?.seen;
-  for (const slug of [...posts, ...(seen && slugsIn(root).includes(seen) ? [seen] : [])]) {
-    const p = picturesOf(root, slug, kind)[0];
-    if (p) return `<a class="shot" href="/post/${safe(slug)}"><img src="/picture/${safe(slug)}/${p.n}?${Math.round(p.made)}" alt="The first picture of ${safe(slug)}" loading="lazy"></a>`;
-  }
-  return `<div class="shot none">${posts.length ? "Nothing is drawn in it yet" : "Not used yet"}</div>`;
-};
+const LONGEST = 40, SHOWN = 3, POSTS = 4; // characters in a name, subjects and posts beside a style before the rest is folded
 
 // ---- one style ----
-const card = (ctx: Ctx, k: Kept, posts: string[], chosen: boolean, rows: Row[]) => {
-  const { id, style: s } = k, mine = rows.filter((r) => r.style === id);
-  const buttons = k.hidden ? act("Show it again", "styles/show", { id }, { quiet: true }) : `${chosen ? act("Don’t use it", "styles/unuse", {}, { quiet: true }) : act("Use it", "styles/use", { style: id })}${act("Hide", "styles/hide", { id }, { quiet: true })}`;
-  const gone = [`Delete “${s.name}”? This can’t be undone.`, posts.length ? "The posts told in it keep it as it is." : ""].filter(Boolean).join(" ");
-  return `<article class="style-card${isDeck(s) ? " deck" : ""}">${pictureFor(ctx.root, id, posts, isDeck(s) ? "carousel" : "story")}<div><h2>${safe(s.name)}</h2><p>${safe(s.says)}.</p><p class="soft">${safe(PICTURES[s.pictures])}, ${s.tone}, ${lengthOf(s)}</p>${k.from?.url ? `<p class="soft">Learned from ${link(k.from.url, k.from.by ? `a post by ${k.from.by}` : "this post")}</p>` : ""}
-${chosen ? note(`The next directions are told in this style. <a href="/create">Pick an idea</a>`) : ""}<div class="good"><div><h3>Good for</h3>${list(s.good)}</div>${s.never.length ? `<div><h3>Never for</h3>${list(s.never)}</div>` : ""}</div>
-${posts.length ? `<p class="soft">Told in it: ${posts.map(toPost).join(", ")}</p>` : ""}${!isDeck(s) && s.frame === "series" && !k.hidden && !mine.length ? `<p class="soft">Its frame shows the name and number of a series. <a href="#series">Start one</a> to have it.</p>` : ""}
-${more("All of it", inWords(s))}<div class="acts">${buttons}${act("Make a copy", "styles/copy", { id }, { quiet: true })}${k.own ? `<a class="b q" href="/styles?change=${safe(id)}">Change</a>${act("Delete", "styles/delete", { id }, { quiet: true, ask: gone })}` : ""}</div></div></article>`;
+const pictureFor = (ctx: Ctx, k: Kept, made: Made[]): Shown => pictureOf(ctx.root, k, shownBy(k.id, made));
+const toPosts = (posts: Pick<Made, "slug" | "title">[]) => posts.map((p) => `<a href="/post/${safe(p.slug)}">${safe(p.title)}</a>`).join(", ");
+const factsOf = (s: AnyStyle) => facts([{ icon: s.pictures === "drawn" ? "drawings" : "photos", text: PICTURES[s.pictures] }, { icon: "mood", text: big(s.tone) }, { icon: isDeck(s) ? "carousel" : "clock", text: lengthOf(s) }]);
+const forWhat = (title: string, items: string[], sign: "tick" | "close") => (items.length ? `<div class="for ${sign}"><h3>${title}</h3><ul>${items.slice(0, SHOWN).map((i) => `<li>${icon(sign)}<span>${safe(big(i))}</span></li>`).join("")}</ul></div>` : "");
+const menuOf = (k: Kept, used: boolean) => {
+  const { id, style: s } = k, gone = [`Delete the style “${s.name}”? You can’t undo this.`, used ? "Posts that use it do not change." : ""].filter(Boolean).join(" ");
+  return moreMenu(s.name, [
+    k.own && !k.hidden && { label: "Edit", icon: "edit", to: `/styles?change=${id}` }, { label: "Make a copy", icon: "copy", does: "styles/copy", given: { id } },
+    k.own && !k.hidden && { label: "Change the picture", icon: "photos", to: `/styles?picture=${id}` }, !k.hidden && { label: "Hide", icon: "eyeoff", does: "styles/hide", given: { id } },
+    k.own && { label: "Delete", icon: "bin", bad: true, does: "styles/delete", given: { id }, ask: gone },
+  ]);
+};
+const about = (k: Kept, shown: Shown, posts: Made[], chosen: boolean) => {
+  const { id, style: s } = k, kind = isDeck(s) ? "carousel" : "video", said = posts.slice(0, POSTS), rest = posts.slice(POSTS);
+  const from = k.from?.url ? `<p class="fine soft">Learned from ${link(k.from.url, k.from.by ? `a post by ${k.from.by}` : "this post")}.</p>` : k.from?.by ? `<p class="fine soft">Learned from a post by ${safe(k.from.by)}.</p>` : "";
+  const whole = `<div class="all-of-it">${inWords(s, SHOWN, !s.never.length)}${rest.length ? `<div><h3>More posts in this style</h3><p>${toPosts(rest)}</p></div>` : ""}${shown.credits?.length ? `<div><h3>In the picture</h3>${creditsHtml(shown.credits)}</div>` : ""}</div>`;
+  return `<div class="about"><div><div class="whose">${shotOf(shown, s, "beside its name")}<div><p class="soft">Selected style</p><h2 class="s">${safe(s.name)}</h2></div></div><p>${safe(big(s.says))}.</p>${factsOf(s)}${said.length ? `<p>Used in ${toPosts(said)}${rest.length ? ` and ${rest.length} more` : ""}</p>` : ""}${from}<p class="fine soft">${safe(shown.says)}</p>
+<div class="acts">${chosen ? `<p class="used">${icon("tick")}<span>Used for your next ${kind}</span></p>${toLink("/create", "Pick an idea", { look: "tint" })}${act(CHOOSE, "styles/unuse", {}, { look: "text" })}` : act(`Use for my next ${kind}`, "styles/use", { style: id }, { icon: "tick", about: s.name })}${menuOf(k, posts.length > 0)}</div></div>${forWhat("Good for", s.good, "tick")}${s.never.length ? forWhat("Not good for", s.never, "close") : `<div class="for"><h3>${same(isDeck(s))}</h3><p>${safe(big(s.holds))}</p></div>`}</div>${more("See all details", whole)}`;
 };
 
-// ---- your series ----
-const seriesHtml = (rows: Row[], all: Kept[], chosen?: string) => {
-  const one = (r: Row) => {
-    const s = all.find((k) => k.id === r.style)?.style, on = chosen === `${SERIES}${r.id}`;
-    return `<li>${group(`<h3>${safe(r.name)}</h3><p class="soft">${s ? `Told as ${safe(s.name)}` : "Its style is gone, so no post can be started in it"}</p>${on ? note(`The next directions are for number ${r.next} of this series. <a href="/create">Pick an idea</a>`) : ""}
-<div class="pair">${field("next", "Number of the next post", { value: String(r.next) })}${act("Save the number", "styles/number", { id: r.id }, { quiet: true })}</div>
-<div class="acts">${s ? (on ? act("Don’t use it", "styles/unuse", {}, { quiet: true }) : act("Make the next one", "styles/use", { style: `${SERIES}${r.id}` })) : ""}${act("Delete the series", "styles/end", { id: r.id }, { quiet: true, ask: `Delete the series “${r.name}”? The posts in it keep its name and their numbers. This can’t be undone.` })}</div>`, `series-${r.id}`)}</li>`;
-  };
-  const shown = all.filter((k) => !k.hidden && !isDeck(k.style));
-  return `<section id="series"><h1 class="s">Your series</h1><p>Videos that belong together: one name, one style, and a number that goes up by itself.</p>${rows.length ? `<ul class="rows">${rows.map(one).join("")}</ul>` : ""}
-${shown.length ? more("Start a series", group(`${field("name", "Its name", { hint: "Lost at sea" })}${choose("style", shown.map(({ id, style: s }) => ({ value: id, label: s.name, note: s.says })), undefined, "The style it is told in")}<div class="acts">${act("Start the series", "styles/start")}</div>`, "series-new"), !rows.length) : `<p class="soft">Show a style first, or make one: a series is told in one.</p>`}</section>`;
-};
+// ---- the shelf ----
+// The same buttons as picks() in ui.ts, as pictures. What is known of the chosen one is in the pane beside them, on a phone right below (look/client-shelf.ts).
+const tile = (k: Kept, shown: Shown, on: boolean, next: boolean) =>
+  `<button type="button" data-pick="style-${safe(k.id)}" data-key="style" data-of="${safe(k.id)}" aria-controls="style-${safe(k.id)}" aria-pressed="${on}"><span class="face-box">${shotOf(shown, k.style, "beside its name")}${next ? `<em>${icon("flag", "s")}Next ${isDeck(k.style) ? "carousel" : "video"}</em>` : ""}</span><b>${safe(k.style.name)}</b></button>`;
+const hiddenRow = (k: Kept, shown: Shown, used: boolean) => `<li>${shotOf(shown, k.style, "beside its name")}<b>${safe(k.style.name)}</b><div class="acts">${act("Show it again", "styles/show", { id: k.id }, { look: "tint", about: k.style.name })}${menuOf(k, used)}</div></li>`;
 
 const copyName = (name: string, taken: string[]) => {
   for (let n = 1; ; n++) {
@@ -67,93 +51,95 @@ const copyName = (name: string, taken: string[]) => {
     if (!taken.includes(one.toLowerCase())) return one;
   }
 };
-const theStyle = ({ memory }: Ctx, id: string): Kept => {
-  const s = memory.style(id);
-  if (!s) throw new Refused("This style isn’t there any more");
-  return s;
+// Your own first, the newest at the front, then those that come with the app.
+const own = (all: Kept[]) => [...all.filter((k) => k.own).reverse(), ...all.filter((k) => !k.own)];
+const shelfPage = async (ctx: Ctx, half: Half, asked: string | null): Promise<StepPage> => {
+  const { memory } = ctx, deck = half === "carousels", all = own(memory.styles().filter((k) => isDeck(k.style) === deck)), made = await postsMade(ctx), next = memory.choices().style, broken = made.filter((p) => p.broken);
+  const shown = all.filter((k) => !k.hidden).map((k) => ({ k, id: k.id, posts: made.filter((p) => p.style === k.id), picture: pictureFor(ctx, k, made) })), hidden = all.filter((k) => k.hidden), one = broken.length === 1;
+  const on = (shown.find((s) => s.id === asked) ?? shown.find((s) => s.id === next) ?? shown[0])?.id;
+  const shelf = shown.length ? `<div class="shelf${deck ? " decks" : ""}" id="style-list" data-picks="style" role="group" aria-label="${deck ? "Carousel" : "Video"} styles">${shown.map((s) => tile(s.k, s.picture, s.id === on, s.id === next)).join("")}</div>` : hidden.length ? "<p>All styles are hidden. Show one to use it.</p>" : "";
+  const pane = shown.length ? `<div data-under="style">${panels("style", shown.map((s) => ({ key: s.id, html: about(s.k, s.picture, s.posts, s.id === next) })), on)}</div>` : "";
+  const work = `${stylesTop(half, memory)}${broken.length ? note(`<span class="unread">The style of ${toPosts(broken)}</span> can’t be read, because ${one ? "its file was" : "their files were"} edited outside Jauntcut. Ask ${safe(ASSISTANT.name)} to remove ${one ? "it. The post then continues without it" : "them. The posts then continue without them"}.`, "warn") : ""}${deck ? waiting(memory) : waitingVideos(memory)}
+${shelf}
+${learnNew(half, !all.length)}
+${hidden.length ? more(`Hidden styles (${hidden.length})`, `<ul class="rows hidden-styles">${hidden.map((k) => hiddenRow(k, pictureFor(ctx, k, made), made.some((p) => p.style === k.id))).join("")}</ul>`, !shown.length || hidden.some((k) => k.id === asked)) : ""}`;
+  return { title: "Styles", body: pane ? split(work, pane, "The style you chose", "styles") : work };
 };
-const theSeries = ({ memory }: Ctx, id: number): Row => {
-  const r = memory.series().find((x) => x.id === id);
-  if (!r) throw new Refused("This series isn’t there any more");
-  return r;
-};
-// Kept for the next directions no longer, once it can't be chosen there.
-const letGo = ({ memory }: Ctx, what: string) => { if (memory.choices().style === what) memory.choose({ style: undefined }); };
 
-// The cards of one half, with those that are hidden folded away.
-export const cardsOf = (ctx: Ctx, deck: boolean, none: string): string => {
-  const all = ctx.memory.styles().filter((k) => isDeck(k.style) === deck), rows = ctx.memory.series(), { by, unread } = made(ctx), chosen = ctx.memory.choices().style, shown = all.filter((k) => !k.hidden), hidden = all.filter((k) => k.hidden);
-  const cards = (some: Kept[]) => `<div class="styles">${some.map((k) => card(ctx, k, by.get(k.id) ?? [], !k.hidden && chosen === k.id, rows)).join("")}</div>`;
-  return `${unread.length ? note(`The style of ${unread.map(toPost).join(", ")} can’t be read. Its file style.json was changed by hand`, "warn") : ""}${shown.length ? cards(shown) : `<p>${none}</p>`}
-${hidden.length ? more(`Hidden (${hidden.length})`, cards(hidden), !shown.length) : ""}`;
+// ---- another picture ----
+const ownStyle = (ctx: Pick<Ctx, "memory">, id: string, why: string): Kept => {
+  const k = theStyle(ctx, id);
+  if (!k.own) throw new Refused(`“${k.style.name}” is a built-in style and ${why}`);
+  return k;
 };
-const halfOf = (k: Kept) => HALF[isDeck(k.style) ? "carousels" : "videos"];
+const KEEPS_ITS = "keeps its picture. Make a copy and change that", NO_EDIT = "can’t be edited. Make a copy and edit that";
+const picturePage = async (ctx: Ctx, id: string): Promise<StepPage> => {
+  const k = ownStyle(ctx, id, KEEPS_ITS), s = k.style, now = pictureFor(ctx, k, await postsMade(ctx)), back = toStyle(id, isDeck(s));
+  return { title: `Picture of ${s.name}`, body: `${crumb(back, "Styles")}<h1>Change the picture</h1><p class="lead">This picture stands for the style “${safe(s.name)}” on the shelf. It is never used in a post.</p>
+<div class="new-picture"><div>${shotOf(now, s)}<p class="fine soft">${safe(now.says)}</p></div><div><div class="drop" data-drop="styles/picture" data-with="${safe(JSON.stringify({ id }))}" data-most="${MOST_BYTES}"><label>${icon("upload")}<span><b>Drop a picture here, or</b> <span class="b q">Choose a file</span><small>${isDeck(s) ? "Upright pictures fit best, 4 to 5." : "Upright pictures fit best, 9 to 16."} The middle is shown.</small></span><input type="file" accept="image/*"></label><p role="status"></p></div>
+<p class="soft">Jauntcut makes it smaller and keeps it on this Mac. The location and time saved in it are removed.</p><div class="acts">${thumbOf(ctx.root, id, "mine") ? act("Remove my picture", "styles/unpicture", { id }, { look: "tint", icon: "undo" }) : ""}${toLink(back, "Back to the style", { look: "tint" })}</div></div></div>` };
+};
 
 export const stylesStep: StepModule = {
   async page(ctx, { query }) {
-    const id = query.get("change");
+    const id = query.get("change"), picture = query.get("picture");
+    if (picture !== null) return picturePage(ctx, picture);
     if (id !== null) {
-      const k = theStyle(ctx, id);
-      if (!k.own) throw new Refused(`${k.style.name} comes with the tool, so it stays as it is. Make a copy, and change that`);
-      return { title: `Change ${k.style.name}`, body: `<p class="soft">Posts that are told in it already keep it as it was.</p>${group(`${styleFields(k.style, isDeck(k.style))}\n<div class="acts">${act("Save", "styles/change", { id })}<a class="b q" href="${halfOf(k)}">Back</a></div>`, `style-${id}`)}` };
+      const k = ownStyle(ctx, id, NO_EDIT);
+      return { title: `Edit ${k.style.name}`, body: `${crumb(toStyle(id, isDeck(k.style)), "Styles")}<h1>Edit “${safe(k.style.name)}”</h1><p class="soft">Posts that already use this style do not change.</p>${group(`${styleFields(k.style, isDeck(k.style))}\n<div class="acts">${act("Save", "styles/change", { id })}${toLink(toStyle(id, isDeck(k.style)), "Cancel", { look: "tint" })}</div>`, `style-${id}`)}` };
     }
-    return { title: "Styles", body: `${stylesTop("videos")}${waitingVideos(ctx.memory)}
-${cardsOf(ctx, false, "Every style is hidden, so directions are made without one.")}${seriesHtml(ctx.memory.series(), ctx.memory.styles(), ctx.memory.choices().style)}` };
+    return shelfPage(ctx, query.get("for") === "carousels" ? "carousels" : "videos", query.get("style"));
   },
   actions: {
     async use(ctx, b) {
       const what = text(b, "style");
-      if (what.startsWith(SERIES)) theStyle(ctx, theSeries(ctx, Number(what.slice(SERIES.length))).style);
-      else if (theStyle(ctx, what).hidden) throw new Refused("This style is hidden. Show it again first");
+      if (what.startsWith(SERIES)) return seriesStep.actions.use(ctx, b);
+      if (theStyle(ctx, what).hidden) throw new Refused("This style is hidden. Show it again first");
       ctx.memory.choose({ style: what });
-      return { go: "/create" };
+      return { say: nextUses(ctx.memory) };
     },
     async unuse(ctx) {
       ctx.memory.choose({ style: undefined });
-      return {};
+      return { say: "Jauntcut chooses a style that fits each idea" };
     },
     async hide(ctx, b) {
       const id = text(b, "id");
       ctx.memory.hideStyle(id, true);
       letGo(ctx, id);
-      return {};
+      return { say: "Hidden. You find it at the end of this page" };
     },
     async show(ctx, b) {
       ctx.memory.hideStyle(text(b, "id"), false);
       return {};
     },
     async copy(ctx, b) {
-      const { style } = theStyle(ctx, text(b, "id")), name = copyName(style.name, ctx.memory.styles().map((s) => s.style.name.toLowerCase()));
-      return { go: `/styles?change=${ctx.memory.addStyle({ ...style, name })}` };
+      const { id: from, style } = theStyle(ctx, text(b, "id")), name = copyName(style.name, ctx.memory.styles().map((s) => s.style.name.toLowerCase())), id = ctx.memory.addStyle({ ...style, name });
+      copyThumb(ctx.root, from, id);
+      return { go: `/styles?change=${id}` };
     },
     async change(ctx, b) {
       const k = theStyle(ctx, text(b, "id"));
       ctx.memory.changeStyle(k.id, styleIn(b, isDeck(k.style)));
-      return { go: halfOf(k) };
+      return { go: toStyle(k.id, isDeck(k.style)), say: "Saved" };
+    },
+    // Made smaller in the browser first, and again here: what is kept is never the file itself.
+    async picture(ctx, b) {
+      const k = ownStyle(ctx, text(b, "id"), KEEPS_ITS);
+      await keepMine(ctx.root, k.id, Buffer.from(typeof b.jpeg === "string" ? b.jpeg : "", "base64"), isDeck(k.style) ? "carousel" : "video");
+      return {};
+    },
+    async unpicture(ctx, b) {
+      dropMine(ctx.root, ownStyle(ctx, text(b, "id"), KEEPS_ITS).id);
+      return {};
     },
     async delete(ctx, b) {
       const id = text(b, "id"), told = ctx.memory.series().filter((r) => r.style === id);
-      if (told.length) throw new Refused(`${told.map((r) => `“${r.name}”`).join(", ")} ${told.length === 1 ? "is a series" : "are series"} told in it. Delete ${told.length === 1 ? "that" : "those"} first, or hide the style`);
-      ctx.memory.deleteStyle(id);
+      if (told.length) throw new Refused(`The series ${told.map((r) => `“${r.name}”`).join(", ")} ${told.length === 1 ? "uses" : "use"} this style. Delete the series first, or hide the style`);
+      ctx.memory.together(() => { ctx.memory.deleteStyle(id); dropThumb(ctx.root, id); }); // both or neither: a picture is never left without its style
       letGo(ctx, id);
       return {};
     },
-    async start(ctx, b) {
-      const style = said(b, "style");
-      if (!style) throw new Refused("Choose the style it is told in");
-      ctx.memory.addSeries({ name: said(b, "name"), style });
-      return {};
-    },
-    async number(ctx, b) {
-      const next = whole(b, "next");
-      ctx.memory.nextNumber(number(b, "id"), next);
-      return { say: `The next one is number ${next}` };
-    },
-    async end(ctx, b) {
-      const id = number(b, "id");
-      ctx.memory.deleteSeries(id);
-      letGo(ctx, `${SERIES}${id}`);
-      return {};
-    },
+    // Where the buttons of a series led before it had its own page.
+    start: seriesStep.actions.start, number: seriesStep.actions.number, end: seriesStep.actions.end,
   },
 };

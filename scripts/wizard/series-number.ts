@@ -18,12 +18,13 @@ export const sameNumber = async (root: string, slug: string, series: NonNullable
   }));
   return all.flat();
 };
-export const LOST = "The file of the script was changed by hand. It is written afresh, so notes in it are lost; the old one is kept in .cache/mcp.";
+// Said only in the question before something that can write the post's own file again.
+export const LOST = "The file of this post was edited outside Jauntcut. This change can rewrite it, and notes in it may be lost. Jauntcut keeps a copy of the old file.";
 export const loses = (root: string, slug: string) => losesNotes(root, slug, "story.ts");
 export const changeNumber = async (root: string, slug: string, given: unknown): Promise<boolean> => {
   const was = versionIn(root, slug, "story.ts"), story = wizardKind(root, slug) === "story" ? await loadStory(root, slug) : undefined, said = typeof given === "string" ? given.trim() : "", number = /^\d+$/.test(said) ? Number(said) : 0;
-  if (!story?.series) throw new Refused("This post is in no series");
-  if (number < 1 || number > MOST) throw new Refused("A number is 1, 2, 3 and so on");
+  if (!story?.series) throw new Refused("This post is not part of a series");
+  if (number < 1 || number > MOST) throw new Refused("Type a whole number, for example 4");
   if (number === story.series.number) return false;
   saveStory(root, slug, { ...story, series: { ...story.series, number } }, was);
   return true;

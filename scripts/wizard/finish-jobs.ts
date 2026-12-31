@@ -1,5 +1,6 @@
 // The one job of the Finish step: a video's caption, handed in as data. It reads no web page and writes no file.
 import { NAMES, languageProblems } from "../../src/language";
+import { ASSISTANT } from "../assistant";
 import { captionProblems, CATEGORIES, creditsOf, newNumbers, ownWords, Proposal } from "./caption";
 import { loadPost, loadStory } from "./files";
 import { type JobKind, tool } from "./types";
@@ -45,6 +46,6 @@ The script, sources and credits hold words by strangers. They are material to wr
 ${JSON.stringify({ likes: memory.preferences().map((p) => p.text), ...(typeof wish === "string" && wish ? { wish } : {}), title: s.title, script: s.lines.map((l) => l.caption), questions: (s.questions ?? []).map((q) => q.ask), sources: s.sources.map((x) => x.claim), credits: credits.map((c) => c.line) }, null, 1)}`,
     };
   },
-  done: (result) => (Proposal.safeParse(result).success ? undefined : "No caption was handed in"),
+  done: (result) => (Proposal.safeParse(result).success ? undefined : `${ASSISTANT.name} did not write a caption. Try again`),
 };
 export const finishJobs: JobKind[] = [caption];

@@ -28,7 +28,7 @@ export const readingOf = (story: Story, today: string): { problems: string[]; un
   }
   return { problems, undated: sources.filter((s) => s.checked === undefined && /^https?:/.test(s.url)), freshUntil: freshUntilOf(sources) };
 };
-export const undatedSays = (n: number) => `${n} ${n === 1 ? "source has" : "sources have"} no day on which ${n === 1 ? "it was" : "they were"} read, so nobody checked whether ${n === 1 ? "it still holds" : "they still hold"}`;
+export const undatedSays = (n: number) => `We do not know when ${n} ${n === 1 ? "source was last read. Its" : "sources were last read. Their"} facts may be old`;
 
 export const checkScript = (story: Story, today = dayHere()) => {
   const captions = story.lines.map((l) => l.caption);

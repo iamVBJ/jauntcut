@@ -37,18 +37,18 @@ ideas -> you pick -> script -> script check -> you approve -> map -> scenes -> s
 
 | Step | Do this | You get |
 | --- | --- | --- |
-| 1. Find | `npm run ideas` | `ideas/<date>/found.json`: raw candidates for history and places, travel, what if, space, how it works, facts, farming, defence and news explained |
+| 1. Find | `npm run ideas` | `ideas/<date>/found.json`: raw candidates for history and places, travel, what if, space, how things work, facts, farming, defence and news explained |
 | | `npm run ideas -- for <countries>`, `npm run ideas -- about <countries>` | who ideas are for, and the countries they are about, kept in `jauntcut.db`. Until you choose: for India, about anywhere |
 | | `npm run ideas -- kinds <kinds, or all>` | the kinds to look for, kept there too. Until you choose: all twelve |
 | | `npm run ideas -- in <languages>` | the languages whose questions, news and Wikipedia lookups are read, kept there too: English, Hindi, Marathi. Until you choose: English |
 | 2. Shortlist | write `ideas/<date>/shortlist.json`, then `npm run ideas -- check`, which takes it into `jauntcut.db` | 8 to 10 ideas, at least one of each kind it was gathered for, and one in Hindi or Marathi if it was gathered in them, scored and ranked |
-| 3. Pick | `npm run ideas -- start <number> <slug>`; for the others press **Later** or **Not for me** in Create post | the post, with the idea's hook, questions and sources in its file. The same idea is not offered twice, and its results are known by kind |
+| 3. Pick | `npm run ideas -- start <number> <slug>`; for the others press **Save for later** or **Remove** in Create post | the post, with the idea's hook, questions and sources in its file. The same idea is not offered twice, and its results are known by kind |
 | 4. Script | write `topics/<slug>/story.ts`, then `npm run script <slug>` | the script by scene, each viewer question beside its answer, and anything missing. Without an idea from the list, start with `npm run new <slug> story` |
 | 5. Map | `npm run map <slug>` | `topics/<slug>/map.json`: the coastline this story needs, and `borders.json` if it asks for country borders |
 | 6. Photos | `npm run photos <slug> find "words"`, then `take <id> <name>` | real photos and old pictures with their licences, if the story wants them: [below](#real-photos-and-old-pictures) |
 | 7. Scenes | write `topics/<slug>/scenes.tsx` | one scene for each line, or for several lines that share it |
 | 8. Look | `npm run frames <slug>`, or `strip` to judge movement | stills in `out/stories/<slug>/`, on [estimated times](#before-the-voice) until there is a voice |
-| 9. Voice | `npm run voice <slug>` | `public/<slug>/voice.mp3` and `topics/<slug>/voice.json` (the time of every letter, matched to the pauses heard in the recording) |
+| 9. Voice | `npm run voice <slug>`. It looks at your ElevenLabs plan first and records nothing on a free one | `public/<slug>/voice.mp3` and `topics/<slug>/voice.json` (the time of every letter, matched to the pauses heard in the recording) |
 | | `npm run frames <slug>` once more | the same stills on the real times |
 | 10. Sound | add `sound` to `story.ts`, then `npm run sound <slug>` | the sounds of the place, effects and any music mixed under the voice, and `out/stories/<slug>/sound.m4a` to listen to |
 | 11. Watch | `npm run studio` | live preview with sound, no file made |
@@ -297,7 +297,11 @@ that was sorted in before a rename.
 | --- | --- | --- |
 | Entry point | `src/Root.tsx` | one composition for each post it is given: all of them for the studio, one for a drawing |
 | Where a post stands | `scripts/status.ts`, `next-step.ts` | works out from the files how far each post is and what comes next |
-| The screen | `scripts/app.ts`, `app-data.ts`, `app-pages.ts` | shows every post, the ideas and the results in the browser, and runs Create post; answers only this Mac |
+| The screen | `scripts/app.ts`, `app-data.ts`, `app-client.ts`, `plain-words.ts` | shows the posts, ideas, series, styles and settings in the browser, and runs Create post; answers only this Mac |
+| How its pages look | `scripts/pages/`, `scripts/look/`, `scripts/wizard/ui.ts` | each page, the frame around it, the style sheet, the icons, what happens in the browser, and the pieces every page is built from |
+| The steps of Create post | `scripts/wizard/`: `idea`, `directions` (shown as Outline), `words` (Research), `look` (Design), `voice`, `preview`, `finish` (Final files) | one file for a step, with its `-jobs` and `-view`; what several share is in `step-parts.ts`, `stands.ts` and `state.ts` |
+| Styles and series | `scripts/styles.ts`, `scripts/wizard/styles-page.ts`, `series.ts`, `made.ts`, `style-picture.ts`, `style-thumb.ts` | the collection, the series, which posts were made in each, and the picture a style is shown with |
+| Put away for now | `scripts/later.ts` | what is built and not shown: how posts did. Set `views` to true and all of it is back |
 | Languages | `src/language.ts`, `src/devanagari.ts`, `src/numbers.ts` | speaking speed, dates, typefaces and numbers in words, for English, Hindi and Marathi |
 | Start, rename and file away | `scripts/new-topic.ts`, `start-topic.ts`, `rename-topic.ts`, `post-topic.ts`; `topic-files.ts` knows what belongs to a topic | makes a new topic, gives one another name, and moves a finished one out of the way and back |
 | Which reels | `scripts/reels.ts` | finds the reels a command is to work on, and says why one can't be used |
@@ -311,6 +315,7 @@ that was sorted in before a rename.
 | Story format | `src/story/schema.ts` | what `story.ts` contains |
 | Story timing | `src/story/timing.ts` | when each line and phrase is spoken, and which lines share a scene |
 | Script rules | `scripts/script-rules.ts` | what a script needs before its voice is recorded |
+| The ElevenLabs plan | `scripts/voice-plan.ts` | reads which plan it is, and for which days it is known to be a paid one: only a recording made on such a day may go in a post |
 | Sound | `scripts/sound.ts`, `mix-rules.ts`, `effects.ts`, `audio.ts` | makes and mixes the sounds under the voice, and measures them |
 | Scene kit | `src/story/kit.tsx`, `motion.ts`, `path.ts`, `picture.ts` | photos, routes, timelines, counters, labels and words |
 | More parts for a scene | `src/story/steady.tsx`, `short.ts`, `series.ts`, `paper.tsx`, `torn.ts`, `borders.ts` | short captions, the frame of a series, cut paper, country borders |
@@ -319,7 +324,7 @@ that was sorted in before a rename.
 | Map maths | `src/story/geo.ts` | places to pixels, camera moves, coastlines |
 | Carousels | `src/carousel/`, `scripts/carousel.ts`, `carousel-rules.ts` | checks the facts, days and slides of a carousel, draws and exports it |
 | Photos | `scripts/photos.ts`, `photo-rules.ts`, `src/carousel/Photo.tsx` | finds real photos for a carousel, keeps their licence and credit |
-| Idea rules | `scripts/idea-rules.ts`, `kinds.ts`, `knowledge-rules.ts`, `idea-languages.ts` | the kinds, the languages, what each needs, scoring, dates, spotting sudden interest |
+| Idea rules | `scripts/idea-rules.ts`, `idea-timing.ts`, `kinds.ts`, `knowledge-rules.ts`, `idea-languages.ts` | the kinds, the languages, what each needs, scoring, dates, when an idea goes out of date, spotting sudden interest |
 | Results | `scripts/results.ts`, `result-rules.ts` | notes how posts did, and what that says about each kind of idea |
 | Vision tools | `scripts/*.swift` | faces, cutouts, depth, steadying, on this Mac only |
 | Render | `scripts/render.sh` | runs the steps above in order |
@@ -339,18 +344,22 @@ that was sorted in before a rename.
 | `inbox/`, `music/`, `places.json` | your footage, songs and places | **no** |
 | `public/<slug>/` | prepared media and recorded voice | **no** |
 | `review/`, `.cache/` | working files, can be made again | **no** |
+| `.cache/styles/` | the pictures of your own styles: what stayed of the post one was learned from, one you put there, one Jauntcut drew. They can't be made again, and are in the backup | **no** |
+| `.cache/own/<post>/` | the last photo you chose from this Mac, made smaller, until the next one | **no** |
+| `brand/styles/` | the examples of the four styles that come with the tool, and whose photos are in them (`credits.json`) | yes |
 | `out/` | masters; upload copies are in `out/instagram/` | **no** |
 | `posted/` | posts you have finished with | **no** |
 | `.env` | your keys | **no** |
 | `jauntcut.db` | your ideas, what was covered, choices, approvals and how your posts did | **no** |
 
 The repository is public, so your own work is left out on purpose. That also means **git does
-not back it up**. **Settings, Back up** copies most of it, and [how to bring it back](../README.md#what-it-remembers-and-keeping-a-copy)
+not back it up**. **Settings, Backup** copies most of it, and [how to bring it back](../README.md#what-it-remembers-and-keeping-a-copy)
 is in the README. Keep `music/`, `inbox/` and the finished videos in `out/` elsewhere yourself.
 
 ## Learning from results
 
-No account is connected. You read the numbers in the app and type them:
+No account is connected. You read the numbers in Instagram or YouTube and type them. The page for this is put away for now (`scripts/later.ts`); the command, the numbers
+and the ranking of ideas are not:
 
 ```bash
 npm run results tide-pools insta views=12.4K saves=310 shares=95 posted=2027-01-26
@@ -381,7 +390,7 @@ A better kind is a hint, not a cause: the hook, the day and the place change bet
 | Service | Used for | Sent | Key |
 | --- | --- | --- | --- |
 | Wikipedia and its sister sites, Google's suggestions, trends and news, NASA, The Space Devs' launch list, UK and German travel advice | topic finder | dates, countries, places and page names, the first words of a question | none |
-| ElevenLabs | story voice | the script | `ELEVENLABS_API_KEY` |
+| ElevenLabs | story voice; which plan you have, and the voices of your account | the script | `ELEVENLABS_API_KEY` |
 | Apple iTunes search | finding a song | the search words | none |
 
 Raw footage is never uploaded: all picture analysis runs on this Mac.
@@ -416,8 +425,11 @@ Raw footage is never uploaded: all picture analysis runs on this Mac.
 | Whether words can be read | `src/measure.ts`, `scripts/legible.ts`, `scripts/photo-rules.ts` | `npm run story-test` and `npm run drawn-test` |
 | A quality rule | `scripts/check.ts`, `scripts/qa.py`, `scripts/reel-rules.ts`, `src/config.ts` | `npm run gates-test` and `npm run reel-test` |
 | A language: its numbers, dates, speed or typefaces | `src/language.ts`, `src/devanagari.ts`, `src/numbers.ts` | `npm run language-test` and `npm run letters-test` |
-| The screen, its pages and what a button may do | `scripts/app*.ts`, `scripts/wizard/ui.ts` | `npm run app-test` |
-| A step of Create post | `scripts/wizard/<step>.ts` and its `-jobs`; what the steps share is in `types.ts` and `state.ts` | `npm run wizard-test` |
+| The screen, its pages and what a button may do | `scripts/app*.ts`, `scripts/pages/`, `scripts/look/`, `scripts/wizard/ui.ts` | `npm run app-test` and `npm run wizard-test` |
+| Whether how posts did is shown | `scripts/later.ts` | `npm run app-test`, `npm run wizard-test` and `npm run ideas-test` |
+| A step of Create post | `scripts/wizard/<step>.ts` and its `-jobs` and `-view`; what the steps share is in `types.ts`, `state.ts` and `step-parts.ts` | `npm run wizard-test` |
+| Styles, their pictures, series, and learning a style | `scripts/styles*.ts`, `scripts/wizard/style*.ts`, `series.ts`, `learn*.ts`, `study*.ts`, `brand/styles/` | `npm run styles-test` and `npm run study-test` |
+| The ElevenLabs plan, and which recordings may go in a post | `scripts/voice-plan.ts` | `npm run wizard-test` and `npm run posting-test` |
 | How Claude is run, and what a job may do | `scripts/assistant.ts`, `scripts/runner.ts`, `scripts/job-tools.ts` | `npm run wizard-test` |
 | What a design may contain | `scripts/wizard/design-check.ts` | `npm run wizard-test` |
 | Where a design runs and what it can reach, or a new version of Remotion | `scripts/walls.ts`, `drawing.ts`, `bundle.ts`, `browser.sb` | `npm run wall-test` |
@@ -437,6 +449,5 @@ compare with. It covers footage reels only, not stories.
 - **Trending videos as an idea source.** This needs a YouTube key.
 - **Hindi and Marathi** for the titles of footage reels.
 - **Reels from your own clips in Create post.** They are made with the commands below.
-- **Typing straight into the words** in Create post. You ask for a change and accept the new version.
 - **City maps** for carousels and stories. The map data has coastlines only.
 - **Automatic tests on GitHub.** Tests run on this Mac, by hand.

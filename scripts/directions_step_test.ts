@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { MOST_SLIDES } from "../src/carousel/schema";
-import { ASSISTANT } from "./assistant";
+import { ASSISTANT, DETAILS } from "./assistant";
 import type { Idea } from "./idea-rules";
 import type { Found } from "./photo-rules";
 import { loadCarousel, loadStory } from "./wizard/files";
@@ -132,8 +132,9 @@ test("no two forms on the page share the name of a choice, and each has one chos
   const u = setUp(), id = add(u);
   for (const had of [false, true]) {
     if (had) made(u, id);
-    const sets = [...(await page(u.ctx, id)).matchAll(/<fieldset class="choose">(.*?)<\/fieldset>/gs)].map((m) => ({ name: /name="(\w+)"/.exec(m[1])![1], on: m[1].match(/ checked/g)?.length }));
-    assert.ok(sets.length >= 4);
+    const html = await page(u.ctx, id), sets = [...html.matchAll(/<fieldset class="(?:choose|seg)">(.*?)<\/fieldset>|<select (name="\w+">.*?)<\/select>/gs)].map((m) => ({ name: /name="(\w+)"/.exec(m[1] ?? m[2])![1], on: (m[1] ?? m[2]).match(/ (checked|selected)/g)?.length }));
+    assert.deepEqual(sets.map((s) => s.name).sort(), ["kind", "language", "look", "told", "tongue"]);
+    assert.equal(html.match(/<(fieldset|select)\b/g)?.length, sets.length, "none of them was passed over");
     assert.equal(new Set(sets.map((s) => s.name)).size, sets.length, JSON.stringify(sets));
     assert.ok(sets.every((s) => s.on === 1), JSON.stringify(sets));
   }
@@ -197,7 +198,7 @@ test("it searches for the idea alone, says when a site is busy, and stops at its
 });
 
 // An archive that answers some searches and turns others down, as Wikimedia does when it has too much to do.
-const TIRED = "Wikimedia’s search has too much to do";
+const TIRED = "Wikimedia’s search is busy";
 const searching = (u: Up, job: number, answer: (words: string[]) => { code: number; said: string }) => {
   const t = tools(u, job);
   t.ctx.command = async (...words) => (t.ctx.ran.push(words.join(" ")), answer(words.slice(3, -1)));
@@ -214,14 +215,14 @@ test("a busy archive is waited for once in all, for what it did not answer yet, 
   const first = String(await use("find_photos", { searches: ["place 1", "salt", "sand"] }));
   assert.deepEqual(ctx.ran, [`${rough} place 1 salt sand --no-wait`, `${rough} salt sand --no-wait`]);
   assert.match(first, /"place 1":\n {2}commons-1: 3000x3000/, "what was found is still there to use");
-  assert.match(first, /too much to do[^]*Go on without more photos/);
-  assert.deepEqual(said().filter((l) => l.includes(TIRED)), [`${TIRED}: goes on in 1 second`, `${TIRED}: goes on without more photos`]);
+  assert.match(first, /search is busy[^]*Go on without more photos/);
+  assert.deepEqual(said().filter((l) => l.includes(TIRED)), [`${TIRED}. Trying again in 1 second`, `${TIRED}. Continuing without more photos`]);
   // The time it asked for is not over: it isn't asked at all.
   assert.match(String(await use("find_photos", { searches: ["mud"] })), /Go on without more photos/);
   assert.equal(ctx.ran.length, 2);
   await new Promise((ok) => setTimeout(ok, 1100));
   assert.match(String(await use("find_photos", { searches: ["mud"] })), /Go on without more photos/);
-  assert.deepEqual([ctx.ran.length, said().filter((l) => /goes on in/.test(l)).length, said().filter((l) => /without more/.test(l)).length], [3, 1, 1], "asked once more, and not waited for again");
+  assert.deepEqual([ctx.ran.length, said().filter((l) => /Trying again in/.test(l)).length, said().filter((l) => /without more/.test(l)).length], [3, 1, 1], "asked once more, and not waited for again");
   await new Promise((ok) => setTimeout(ok, 1100));
   open = true;
   assert.doesNotMatch(String(await use("find_photos", { searches: ["mud"] })), /Go on without/);
@@ -251,9 +252,10 @@ test("directions made while the archive was busy may have empty places, and the 
   const got = directionsFor(u.memory, idea, place)!;
   assert.deepEqual(got.directions.map((p) => p.busy), [TIRED, TIRED, undefined], "a drawn one misses nothing");
   const html = await page(u.ctx, idea);
-  assert.match(html, /9 slides have no photo yet: Wikimedia’s search has too much to do/);
-  assert.match(html, /6 slides have no photo yet/);
+  assert.match(html, /9 slides have no photo yet\. The photo site is busy\. Jauntcut searches again in the Design step\./);
+  assert.match(html, /6 slides have no photo yet\./);
   assert.equal(html.match(/<b>No photo yet<\/b>/g)?.length, 15);
+  assert.equal(html.match(/<span class="hid">Drawing: <\/span>/g)?.length, list().parts.length, "a tile without a photo says that it is a drawing");
   // Changing the drawn one leaves the other two as they were taken.
   const { job: next } = await act(u, "one", { idea, job, n: 3, wish: "Shorter" }), t = tools(u, next!);
   assert.match(String(await t.use("save_directions", { care: "none", directions: [asGiven(list({ name: "Shorter" }))] })), /^Taken/);
@@ -290,12 +292,16 @@ test("the page shows all slides of all three, with a photo or an empty place, an
   const u = setUp(), idea = add(u), plans = three();
   plans[0].parts[3] = { ...plans[0].parts[3], says: "<b>Built in 1560</b>", photo: undefined };
   const job = made(u, idea, plans), html = await page(u.ctx, idea);
-  assert.equal(html.match(/class="tile[ "]/g)?.length, 11 + 6 + 7);
+  assert.equal(html.match(/<div class="fr (ph|wait|dr)">/g)?.length, 11 + 6 + 7);
   assert.equal(html.match(/data-do="directions\/pick"/g)?.length, 3);
   assert.ok(html.includes(`/create/directions/${idea}/file/commons-1.jpg`) && html.includes("&lt;b&gt;Built in 1560") && !html.includes("<b>Built in"));
   assert.match(html, /<b>No photo<\/b>/);
-  assert.match(html, /class="tile unsure[^]*Built in 1560/);
-  for (const w of ["Guess the country", "Carousel", "11 slides", "Narrated video", "90 seconds", "real photos", "drawn", "Person 1", "CC BY 4.0", `${NOTES.find((n) => n.key === "rule")!.seen} of ${NOTES.find((n) => n.key === "rule")!.of}`, "None of these"]) assert.ok(html.includes(w), w);
+  assert.match(html, /<li class="unsure"><div class="fr wait">(?:(?!<\/li>)[^])*Built in 1560(?:(?!<\/li>)[^])*Fact not checked yet<\/span><\/li>/);
+  assert.equal(html.match(/Fact not checked yet/g)?.length, 2, "that one, and the year in the video");
+  for (const w of ["Guess the country", "Carousel of 11 slides", ">Video<", "90 seconds", "Real photos", "7 drawings", "Person 1", "CC BY 4.0", `${NOTES.find((n) => n.key === "rule")!.seen} of ${NOTES.find((n) => n.key === "rule")!.of}`, "None of these fits?", "Photo credits"]) assert.ok(html.includes(w), w);
+  // Every small fact of an outline has its picture, as on the list of posts.
+  const facts = [...html.matchAll(/<ul class="facts">(.*?)<\/ul>/g)].slice(-3).flatMap((m) => m[1].split("</li>").filter(Boolean));
+  assert.ok(facts.length > 8 && facts.every((f) => /^<li><svg /.test(f)), facts.join("\n"));
   assert.ok(html.includes(`&quot;job&quot;:${job}`));
   assert.match(html, /directions\/start/, "it can still be chosen by hand");
 });
@@ -304,25 +310,97 @@ test("while three are being made the page waits for nothing, and earlier ones ca
   const u = setUp(), idea = add(u);
   await act(u, "make", { idea, tongue: "en" });
   assert.deepEqual([u.asked[0].think, u.asked[0].about.input], ["directions", { idea, language: "en", styles: STYLES, studied: studiedFor(u.memory, place) }]);
-  await assert.rejects(act(u, "make", { idea, tongue: "en" }), /on their way already/);
+  await assert.rejects(act(u, "make", { idea, tongue: "en" }), /already being made/);
   const html = await page(u.ctx, idea);
   assert.match(html, /data-job=/);
   assert.match(html, /directions\/start/);
   const v = setUp(), i = add(v), job = made(v, i);
-  await assert.rejects(act(v, "others", { idea: i, job, wrong: " ", tongue: "en" }), /Say what is wrong first/);
   await act(v, "others", { idea: i, job, wrong: "Too loud", tongue: "hi" });
   assert.deepEqual(v.asked[0].about.input, { idea: i, language: "hi", styles: STYLES, studied: studiedFor(v.memory, place), from: job, wrong: "Too loud" });
   assert.equal((await page(v.ctx, i)).match(/data-do="directions\/pick"/g)?.length, 3);
 });
 
+test("three new ones can be asked for without a reason, and are to differ either way", async () => {
+  for (const [wrong, kept] of [[undefined, undefined], [" ", undefined], ["Too loud", "Too loud"]] as const) {
+    const u = setUp(), idea = add(u), from = made(u, idea), { job } = await act(u, "others", { idea, job: from, tongue: "en", ...(wrong === undefined ? {} : { wrong }) });
+    assert.equal((u.asked[0].about.input as { wrong?: string }).wrong, kept);
+    const { ask } = await prompt(u, directionsJobs[0], job!);
+    assert.match(ask, /Not the same three in other words: other directions/);
+    assert.equal(ask.includes("what the person says is wrong with them"), !!kept);
+  }
+  const u = setUp(), idea = add(u), job = made(u, idea);
+  await assert.rejects(act(u, "others", { idea, job, tongue: "en", wrong: "x".repeat(601) }), /Your text has 601 characters\. The limit is 600/);
+  await assert.rejects(act(u, "one", { idea, job, n: 1, wish: " " }), /First write what should change/);
+  assert.doesNotMatch((await prompt(u, directionsJobs[0], newJob(u, idea))).ask, /Not the same three/, "the first three have none before them");
+});
+
+test("what an outline is stands first on the page, before the idea, and only until there are some", async () => {
+  const u = setUp(), idea = add(u, wave), says = "Jauntcut writes three short outlines of your idea. You choose one. Nothing else is made before that.", first = await page(u.ctx, idea);
+  assert.ok(first.indexOf(says) < first.indexOf(wave.hook) && first.indexOf(says) > 0);
+  assert.equal(first.split(says).length, 2);
+  await act(u, "make", { idea, tongue: "en" });
+  assert.equal((await page(u.ctx, idea)).split(says).length, 2, "while they are being made it still says what is coming");
+  made(u, idea, three().map((p) => ({ ...p, learned: [] })));
+  const html = await page(u.ctx, idea);
+  assert.ok(html.includes("Three short outlines of your idea") && !html.includes(says));
+});
+
+test("the page says what each is after in three short rows, and says the rest once", async () => {
+  const u = setUp(), idea = add(u, wave), plain = (p: Plan): Plan => ({ ...p, learned: [] }), first = await page(u.ctx, idea);
+  assert.match(first, /plan\. You can go on working\.<\/p>/, "how long it takes, at the button that starts it");
+  made(u, idea, [plain(game()), plain(longing()), plain(list())]);
+  const html = await page(u.ctx, idea), [one] = html.split('id="direction-2"');
+  const row = (label: string, says: string) => `<small>${label}</small>${says}</span>`, last = html.slice(html.indexOf('id="direction-3"'));
+  for (const w of [row("Why people keep swiping", "They guess along"), row("Opens with", "A question"), row("Asks people to", "Leave a comment"), row("Mood", "Surprise that all of it is one country"), row("On every slide", "One photo a slide, its place told only at the end"), row("Why it could work", "The photos do the work")]) assert.ok(one.includes(w), w);
+  for (const w of [row("Why people keep watching", "They want to know how it ends"), row("In every picture", "One traveller, one road")]) assert.ok(last.includes(w), w);
+  assert.ok(!last.includes("Asks people to"), "it asks for nothing, so nothing is said");
+  assert.ok(html.indexOf("Three short outlines of your idea. Choose one to start the post. Its facts are checked in the next step, Research.") < html.indexOf("Guess the country"));
+  assert.match(html, /<summary>More about this idea<\/summary>/);
+  assert.equal(html.match(/When these outlines were made, Jauntcut had not learned from a carousel on this kind of topic\./g)?.length, 1);
+  assert.doesNotMatch(html, /You can go on working|It uses nothing from the carousels/);
+  assert.ok(html.includes('aria-label="Use this outline: Guess the country"') && html.includes('aria-label="Ask for this change: Guess the country"'));
+  assert.match(html, /<h2>None of these fits\?<\/h2>[^]*<label class="field"><span>Style<\/span><select name="told">/);
+});
+
+test("an outline has at most one rank of button beside it, and the green one is for going on", async () => {
+  const u = setUp(), idea = add(u), main = (html: string) => [...html.matchAll(/<(?:button|a)[^>]*class="b"[^>]*>(?:<svg.*?<\/svg>)?(?:<span>)?([^<]+)/gs)].map((m) => m[1]);
+  assert.deepEqual(main(await page(u.ctx, idea)), ["Show me three outlines"]);
+  const job = made(u, idea);
+  assert.deepEqual(main(await page(u.ctx, idea)), [], "three of one weight to choose from");
+  const slug = (await act(u, "pick", { idea, made: 0, job, n: 1 })).go!.split("/")[2];
+  assert.deepEqual(main(await page(u.ctx, idea, `post=${slug}`)), ["Continue with this outline"]);
+});
+
+test("a day is said only of an idea that goes out of date, and never where it is on a map", async () => {
+  const u = setUp(), old = add(u, { ...place, kind: "tip", title: "The new visa", now: { why: "the rule changes", date: "2027-01-08" }, official: { url: "https://gov.example/visa", read: TODAY } } as unknown as Idea), any = add(u);
+  assert.match(await page(u.ctx, old), /<span class="tag yellow">.*?Post by 8 January<\/span>/s);
+  const html = await page(u.ctx, any);
+  assert.doesNotMatch(html, /Post by|Post on|Post around/);
+  assert.match(html, /<div class="marks">[^]*<span>India<\/span>/);
+});
+
+test("a language is never said to have no voice: each has one from the start", async () => {
+  const u = setUp(), idea = add(u);
+  assert.doesNotMatch(await page(u.ctx, idea), /no voice yet/);
+  u.memory.choose({ narrators: { en: { id: "a", name: "A" } } });
+  assert.doesNotMatch(await page(u.ctx, idea), /no voice yet/);
+});
+
 test("one that stopped says why, and one that can’t be read is not shown", async () => {
   const u = setUp(), idea = add(u), job = u.memory.addJob({ kind: "directions", what: "p", input: { idea } }, u.ctx.now);
   u.memory.changeJob(job, { state: "failed", why: "The line was cut" });
-  assert.match(await page(u.ctx, idea), /The line was cut/);
+  let html = await page(u.ctx, idea);
+  assert.match(html, /<p class="note warn">The outlines could not be made: The line was cut\.<\/p>/);
+  assert.doesNotMatch(html, /Show details/, "there are none");
+  // The words of the program are for who asks for them.
+  u.memory.changeJob(job, { state: "failed", why: `It stopped unexpectedly. Try again${DETAILS}exit 1: <b>TypeError` });
+  html = await page(u.ctx, idea);
+  assert.match(html, /<p class="note warn">The outlines could not be made: It stopped unexpectedly\. Try again\.<\/p><details class="more"><summary>Show details<\/summary><p>exit 1: &lt;b&gt;TypeError<\/p><\/details>/);
+  assert.ok(!html.includes(DETAILS.trim()) && !html.includes("<b>TypeError"));
   for (const result of [null, {}, { idea, language: "en", care: "none", directions: [game()] }, { idea: idea + 1, language: "en", care: "none", directions: three() }, { idea, language: "en", care: "none", directions: [game({ asks: "send" }), longing(), list()] }]) {
     u.memory.changeJob(job, { state: "done", result });
     assert.equal(directionsFor(u.memory, idea, place), undefined);
-    assert.match(await page(u.ctx, idea), /can’t be read/);
+    assert.match(await page(u.ctx, idea), /The newest outlines could not be opened\. Ask for three new ones/);
   }
 });
 
@@ -348,7 +426,7 @@ test("picking makes the post as that direction has it, and keeps the direction w
   assert.equal(go, `/create/${slug}/words`);
   assert.deepEqual([(await loadCarousel(u.root, slug)).type, u.memory.post(slug)?.look, u.memory.idea(idea)?.state], ["tips", "photos", "made"]);
   assert.deepEqual([pickedOf(u.root, slug)!.plan, pickedOf(u.root, slug)!.care], [game(), "none"]);
-  await assert.rejects(act(u, "pick", { idea, made: 0, job, n: 2 }), /started from this idea meanwhile/);
+  await assert.rejects(act(u, "pick", { idea, made: 0, job, n: 2 }), /was just started from this idea/);
   const video = (await act(u, "pick", { idea, made: 1, job, n: 3 })).go!.split("/")[2];
   assert.ok((await loadStory(u.root, video)).lines.length);
   assert.equal(pickedOf(u.root, video)!.plan.name, "Told in a voice");
@@ -362,7 +440,7 @@ test("what can’t be picked makes nothing", async () => {
 
 test("a post without words can take another direction, or none, and keeps only the last", async () => {
   const u = setUp(), idea = add(u), job = made(u, idea), slug = (await act(u, "pick", { idea, made: 0, job, n: 1 })).go!.split("/")[2];
-  assert.match(await page(u.ctx, idea, `post=${slug}`), /You picked this one/);
+  assert.match(await page(u.ctx, idea, `post=${slug}`), /<span class="tag green">.*?You chose this outline<\/span>[^]*Continue with this outline[^]*Use this outline instead/s);
   assert.equal((await act(u, "pick", { slug, idea, job, n: 3 })).go, `/create/${slug}/words`);
   assert.equal(pickedOf(u.root, slug)!.plan.name, "Told in a voice");
   await act(u, "change", { slug, idea, kind: "carousel", look: "drawn", language: "en" });
@@ -374,7 +452,7 @@ test("a post without words can take another direction, or none, and keeps only t
 test("a kept direction that was changed by hand is said, not passed over", async () => {
   const u = setUp(), idea = add(u), slug = (await act(u, "pick", { idea, made: 0, job: made(u, idea), n: 1 })).go!.split("/")[2];
   writeFileSync(join(u.root, "topics", slug, "direction.json"), "{}");
-  assert.throws(() => pickedOf(u.root, slug), /can’t be read/);
+  assert.throws(() => pickedOf(u.root, slug), /can’t be read, because its file was edited outside Jauntcut/);
 });
 
 // ---- the steps after it ----
@@ -426,9 +504,9 @@ test("the Words page says which direction it follows, and still opens when that 
   const u = setUp(), idea = add(u), job = made(u, idea);
   await act(u, "pick", { idea, made: 0, job, n: 1 });
   const slug = u.memory.idea(idea)!.posts[0], words = async () => (await wordsStep.page(u.ctx, { slug, query: new URLSearchParams() })).body;
-  assert.match(await words(), /They follow the direction you picked, “Guess the country”/);
+  assert.match(await words(), /It follows the outline you chose, “Guess the country”/);
   writeFileSync(join(u.root, "topics", slug, "direction.json"), "{");
-  assert.match(await words(), /can’t be read.*Write the words/s);
+  assert.match(await words(), /can’t be read.*Research and write the text/s);
 });
 
 // ---- what was studied ----
@@ -463,7 +541,7 @@ test("directions keep the notes they were made with, whatever happens to a patte
   await use("see_photos", { ids: ALL.slice(12).map((n) => `commons-${n}`) });
   assert.match(String(await use("save_directions", { care: "none", directions: [asGiven(game({ learned: ["rule", key] })), asGiven(longing()), asGiven(list())] })), /^Taken/);
   u.memory.changeJob(job!, { state: "done" });
-  assert.match(await page(u.ctx, idea), /Hunch one \(1 of 1, seen in few so far\)/);
+  assert.match(await page(u.ctx, idea), /Hunch one \(in 1 of 1, a small sample\)/);
   assert.match((await act(u, "pick", { idea, made: 0, job: job!, n: 1 })).go!, /words$/);
   // One that is changed goes by the same notes as the two that stay.
   await act(u, "one", { idea, job: job!, n: 3, wish: "Shorter" });
@@ -479,11 +557,13 @@ test("three made before there was a Study page are checked against the first nin
 });
 test("the page says what they are built on, with a way to it, and where nothing was studied it says that", async () => {
   const u = setUp(), a = add(u), b = add(u, wave), html = await page(u.ctx, a), empty = await page(u.ctx, b);
-  assert.match(html, /what 9 carousels on this kind of topic have in common: 9 things most of them do\./);
-  assert.match(html, /href="\/styles\?for=carousels&shelf=go"/);
-  assert.match(html, /href="\/styles\/learn\/carousel\?shelf=go"/);
-  assert.match(empty, /has learned from no carousel on this kind of topic yet/);
-  assert.match(empty, /href="\/styles\/learn\/carousel\?shelf=history"/);
+  assert.match(html, /They will be based on 9 carousels on this kind of topic: 9 things most of them do\./);
+  assert.match(html, /href="\/styles\/learned\?shelf=go"/);
+  assert.match(html, /href="\/styles\/learn\/from-carousel\?shelf=go"/);
+  assert.match(empty, /Jauntcut has not learned from a carousel on this kind of topic yet\. <a [^>]*>Learn from a carousel<\/a>/);
+  made(u, b, [game({ learned: [] }), longing({ learned: [] }), list({ learned: [] })]);
+  assert.match(await page(u.ctx, b), /When these outlines were made, Jauntcut had not learned from a carousel on this kind of topic\. <a [^>]*>Learn from a carousel<\/a>/);
+  assert.match(empty, /href="\/styles\/learn\/from-carousel\?shelf=history"/);
   made(u, a);
-  assert.match(await page(u.ctx, a), /Built on what 9 carousels/);
+  assert.match(await page(u.ctx, a), /Based on 9 carousels on this kind of topic: 9 things/);
 });

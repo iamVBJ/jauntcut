@@ -1,5 +1,5 @@
 // Thinks up three rough versions of a post for an idea, out of photos that are really there. It reads no web page and
-// hands in data only: the strips are drawn by direction-view.ts. Its facts count for nothing until the Words step.
+// hands in data only: the strips are drawn by direction-view.ts. Its facts count for nothing until the Research step.
 import { existsSync, readFileSync } from "node:fs";
 import { z } from "zod";
 import { MOST_SLIDES } from "../../src/carousel/schema";
@@ -29,13 +29,13 @@ const languageOf = (job: JobRecord): Language | "en" => LANGUAGE.safeParse(job.i
 // The styles it may tell in, as they were when it was asked, and the one the person chose for all three.
 const toldOf = (job: JobRecord): Told & { series?: number } => {
   const given = job.input.styles && typeof job.input.styles === "object" ? (job.input.styles as Record<string, AnyStyle>) : {}, styles = Object.fromEntries(Object.entries(given).filter(([, s]) => !styleProblems(s).length)), style = typeof job.input.style === "string" ? job.input.style : undefined;
-  if (style !== undefined && !Object.hasOwn(styles, style)) throw new Refused("The chosen style can’t be read any more. Choose again");
+  if (style !== undefined && !Object.hasOwn(styles, style)) throw new Refused("The style could not be opened. Choose another one");
   return { styles, ...(style === undefined ? {} : { style }), ...(typeof job.input.series === "number" ? { series: job.input.series } : {}) };
 };
 // The three this job starts from, and which of them alone it is to change.
 const fromOf = ({ memory, job }: { memory: Memory; job: JobRecord }) => {
   const k = theIdea({ memory, job }), was = typeof job.input.from === "number" ? directionsIn(memory.job(job.input.from), k.id, k.idea) : undefined, n = z.number().int().min(1).max(3).safeParse(job.input.n).data;
-  if (n && !was) throw new Refused("The directions to change aren’t there any more");
+  if (n && !was) throw new Refused("These outlines are out of date. Reload the page");
   return { was, n };
 };
 
@@ -74,7 +74,7 @@ const findPhotos = tool({
     const { id } = theIdea(ctx), words = [...new Set(given.searches.map((s) => s.replace(/\s+/g, " ")))], run = runOf(ctx), had = run.searches;
     if (had + words.length > SEARCHES) return had >= SEARCHES ? "No search is left. Build the directions from what there is, and leave a slide empty where nothing fits" : `Only ${SEARCHES - had} searches are left: ask for fewer`;
     run.searches += words.length;
-    ctx.say(`Looks for photos of ${words.join(", ")}`);
+    ctx.say(`Searching for photos: ${words.join(", ")}`);
     // What was answered isn't asked twice. Where all was, it is the other site that is busy.
     const open = () => { const finds = findsOf(ctx.root, id), rest = words.filter((w) => !Object.hasOwn(finds, titlesFor(w)[0])); return rest.length ? rest : words; };
     const search = async (some: string[]) => {
@@ -85,7 +85,7 @@ const findPhotos = tool({
     let r: Awaited<ReturnType<typeof politely>> = run.busy && Date.now() < run.busy.until ? { code: 0, said: "", tooBusy: run.busy.why, seconds: 0 } : await search(words);
     while ("again" in r) r = await search(open());
     if ("tooBusy" in r) {
-      if (!run.busy) ctx.say(`${r.tooBusy}: goes on without more photos`);
+      if (!run.busy) ctx.say(`${r.tooBusy}. Continuing without more photos`);
       run.busy = { why: r.tooBusy, until: Math.max(run.busy?.until ?? 0, Date.now() + r.seconds * 1000) };
     } else run.busy = undefined;
     const finds = findsOf(ctx.root, id), wrong = "tooBusy" in r ? `${r.tooBusy}. ${WITHOUT}` : r.code ? r.said.split("\n").filter((l) => l.startsWith("FAIL")).join("\n") || r.said.trim().split("\n").at(-1) || "it broke off" : "";
@@ -102,7 +102,7 @@ const seePhotos = tool({
   input: z.strictObject({ ids: z.array(z.string().regex(PHOTO_ID)).min(1).max(SEEN_AT_ONCE) }),
   async run(ctx, { ids }) {
     const { id } = theIdea(ctx), { seen } = runOf(ctx);
-    ctx.say(`Looks at ${ids.length} ${ids.length === 1 ? "photo" : "photos"}`);
+    ctx.say(`Checking ${ids.length} ${ids.length === 1 ? "photo" : "photos"}`);
     return ids.flatMap((p): Exclude<ToolReply, string> => {
       const file = smallFile(ctx.root, id, p);
       if (!existsSync(file)) return [{ text: `${p}: there is no picture of it, so it can't be used` }];
@@ -157,12 +157,12 @@ const saveDirections = tool({
     const all = n ? was!.directions.map((p, i) => (i === n - 1 ? given[0] : p)) : given, heed = n && was!.care !== "none" ? was!.care : care;
     wrong.push(...wrongWith(all, { idea, care: heed, language, notes: studied.notes, ...told }));
     if (wrong.length) {
-      ctx.say(`The check found ${wrong.length} ${wrong.length === 1 ? "thing" : "things"} to put right`);
+      ctx.say(`The check found ${wrong.length === 1 ? "1 problem. Fixing it now" : `${wrong.length} problems. Fixing them now`}`);
       return `Not taken yet. Put this right and hand ${n ? "it" : "all three"} in again:\n${[...new Set(wrong)].map((w) => `- ${w}`).join("\n")}`;
     }
     const used = Object.entries(told.styles ?? {}).filter(([s]) => all.some((p) => p.style === s));
     ctx.handIn({ idea: id, language, care: heed, ...(told.style === undefined ? {} : { style: told.style }), ...(told.series === undefined ? {} : { series: told.series }), ...(used.length ? { styles: Object.fromEntries(used) } : {}), studied, directions: all } satisfies Directions);
-    ctx.say(n ? "The changed one passed the check" : "Three directions passed the check");
+    ctx.say(n ? "The new outline passed the check" : "All three outlines passed the check");
     return "Taken. The person sees them side by side and picks one. You are done.";
   },
 });
@@ -243,18 +243,18 @@ export const directionsJobs: JobKind[] = [{
   name: "directions", web: false, code: false, draws: false, turns: 40, effort: "medium", tools: [findPhotos, seePhotos, saveDirections, notThisStyle],
   async prompt(ctx) {
     const { memory, job } = ctx, k = theIdea(ctx), language = languageOf(job), { was, n } = fromOf(ctx), wrong = wordsIn(job, "wrong"), wish = wordsIn(job, "wish"), all = was?.directions.map((p, i) => `DIRECTION ${i + 1}\n${sayPlan(p)}`).join("\n\n");
-    memory.sayInJob(job.id, n ? "Reading the direction to change" : "Thinking of three ways to tell it");
+    memory.sayInJob(job.id, n ? "Reading the outline to change" : "Thinking of three ways to tell it");
     return {
       system: system(ctx, language),
       ask: [
         material("the idea", `${sayIdea(k.idea)}${"format" in k.idea ? `\nThe list has it as: ${k.idea.format === "carousel" ? "a carousel" : "a narrated video"}` : ""}`),
-        `It is a ${nameOfKind(k.idea.kind ?? "story")} idea.${k.posts.length ? " It was made before, and this is for another way." : ""}`,
+        `Its kind of topic: ${nameOfKind(k.idea.kind ?? "story")}.${k.posts.length ? " It was made before, and this is for another way." : ""}`,
         ...(all ? [`${n ? "The three as they are" : "The three the person turned down"}:\n${material("the directions before", all)}`] : []),
         ...(n ? [`Change direction ${n} and leave the others.\n${material("what the person asks of it", wish)}\nKeep its good photos where they still fit: you may use those it has without looking again. Hand in that one alone, whole. It still may not open like the other two, or ask for the same.`]
-          : [...(wrong ? [`${material("what the person says is wrong with them", wrong)}\nMake three others that are free of it. Not the same three in other words: other directions.`] : []),
+          : [...(was ? [`${wrong ? `${material("what the person says is wrong with them", wrong)}\nMake three others that are free of it.` : "Make three others."} Not the same three in other words: other directions.`] : []),
             "Decide the three directions first, in your head. Then search for all of them side by side, look at the finds, and drop a direction the archives can't carry. Hand all three in together."]),
       ].join("\n\n"),
     };
   },
-  done: (result) => (result === undefined ? "It stopped without any directions" : DIRECTIONS.safeParse(result).success || UNFIT.safeParse(result).success ? undefined : "What it handed in can’t be read"),
+  done: (result) => (result === undefined ? "It stopped without any outlines" : DIRECTIONS.safeParse(result).success || UNFIT.safeParse(result).success ? undefined : "The result could not be opened"),
 }];

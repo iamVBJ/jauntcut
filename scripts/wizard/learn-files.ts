@@ -1,33 +1,51 @@
 // What is there of a post while its style is learned, beside the slides of study-files.ts: where it is from, and the stills
 // of a video. All in the same folder, .cache/study/<draft>/, and gone with it: when the style is saved or thrown away, and
-// at the latest a day after the last picture came.
+// at the latest a day after the last picture came. What stays of a saved one is the small collage of style-thumb.ts.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { linkOf } from "../study-rules";
+import { isShelf, linkOf, type Shelf } from "../study-rules";
+import type { Kind } from "./style-thumb";
 import { folder, isJpeg, isOver, slidesOf } from "./study-files";
 import { Refused } from "./types";
 
 export const MOST_SECONDS = 180, A_SECOND = 2, MOST_SEEN = 40, LEAST_STILLS = 10, STILL_BYTES = 300_000;
 const MOST_CUTS = 28; // of the 40: the rest is spread evenly, so that a video of quick cuts is seen to its end
-const POST = z.object({ site: z.enum(["youtube", "instagram"]), id: z.string().regex(/^[\w-]{5,40}$/), url: z.string(), as: z.enum(["video", "either"]) });
-export type Post = z.infer<typeof POST>;
+// as: what the person said it is, from the first page on. shelf: the topic they came from, for a carousel.
+const POST = z.object({ site: z.enum(["youtube", "instagram"]), id: z.string().regex(/^[\w-]{5,40}$/), url: z.string(), as: z.enum(["video", "carousel", "either"]), shelf: z.string().refine(isShelf).optional() });
+export type Post = { site: "youtube" | "instagram"; id: string; url: string; as: Kind; shelf?: Shelf };
+export const FROM = { video: "/styles/learn/from-video", carousel: "/styles/learn/from-carousel" } as const; // where each begins
+// With the topic somebody came from, which is then chosen beforehand.
+export const fromSlides = (shelf?: Shelf) => `${FROM.carousel}${shelf ? `?shelf=${shelf}` : ""}`;
+export const LEARN_FROM = { video: "Learn from a video", carousel: "Learn from a carousel" } as const;
 
 const YOUTUBE = ["youtube.com", "youtu.be", "youtube-nocookie.com"], INSTAGRAM = ["instagram.com", "instagr.am"];
-// Which post a link leads to. Nothing is fetched: it is only read.
-export const postIn = (typed: string): Post => {
+const notSlides = () => new Refused("This link leads to a video, not to a carousel", { go: FROM.video, label: LEARN_FROM.video });
+// Which post a link leads to. Nothing is fetched: it is only read. An Instagram /p/ link can be either, and is what the person said.
+export const postIn = (typed: string, as: Kind): Post => {
   const url = linkOf(typed), u = new URL(url), host = u.host.replace(/^(www|m|music)\./, ""), parts = u.pathname.split("/").filter(Boolean);
   if (YOUTUBE.includes(host)) {
     const id = host === "youtu.be" ? parts[0] : ["shorts", "embed", "live"].includes(parts[0]) ? parts[1] : parts[0] === "watch" ? u.searchParams.get("v") : undefined;
-    if (!id || !/^[\w-]{11}$/.test(id)) throw new Refused("This link leads to no single YouTube video. Open the video, and copy its link");
-    return { site: "youtube", id, url: `https://www.youtube.com/watch?v=${id}`, as: "video" };
+    if (!id || !/^[\w-]{11}$/.test(id)) throw new Refused("This is not a link to one YouTube video. Open the video and copy its link");
+    if (as === "carousel") throw notSlides();
+    return { site: "youtube", id, url: `https://www.youtube.com/watch?v=${id}`, as };
   }
   if (INSTAGRAM.includes(host)) {
     const at = parts.findIndex((p) => ["p", "reel", "reels", "tv"].includes(p)), id = at < 0 || at > 1 ? undefined : parts[at + 1];
-    if (!id || !/^[\w-]{5,40}$/.test(id)) throw new Refused("This link leads to no single Instagram post. Open the post, and copy its link");
-    return { site: "instagram", id, url: `https://instagram.com/${parts[at] === "p" ? "p" : "reel"}/${id}`, as: parts[at] === "p" ? "either" : "video" };
+    if (!id || !/^[\w-]{5,40}$/.test(id)) throw new Refused("This is not a link to one Instagram post. Open the post and copy its link");
+    if (as === "carousel" && parts[at] !== "p") throw notSlides();
+    return { site: "instagram", id, url: `https://instagram.com/${parts[at] === "p" ? "p" : "reel"}/${id}`, as };
   }
-  throw new Refused("Jauntcut can open links to YouTube and Instagram. For any other post, use a recording of the video or screenshots of the slides");
+  throw new Refused(as === "video" ? "Jauntcut can open videos on YouTube and Instagram. For other videos, add a screen recording" : "Jauntcut can open carousels on Instagram. For other carousels, add screenshots");
+};
+// For a link that comes with screenshots, which may be to any site: only one that is certainly a video is refused.
+export const refuseVideo = (link: string) => {
+  try {
+    postIn(link, "video");
+  } catch {
+    return; // of another site, and nothing can be said of it
+  }
+  postIn(link, "carousel");
 };
 // The page of the post that its own site makes for showing it elsewhere. No other address is ever put in a frame.
 export const FRAMES = { youtube: "https://www.youtube-nocookie.com", instagram: "https://www.instagram.com" } as const;
@@ -44,7 +62,10 @@ export const linkedPost = (root: string, draft: string): Post | undefined => {
   const file = join(folder(root, draft), "post.json");
   if (!existsSync(file)) return undefined;
   try {
-    return POST.parse(JSON.parse(readFileSync(file, "utf8")));
+    const post = POST.parse(JSON.parse(readFileSync(file, "utf8")));
+    // "either" is from before each had its own page: what was taken of it tells, if anything was.
+    const as = post.as !== "either" ? post.as : slidesOf(root, draft).length ? "carousel" : stillsOf(root, draft).length ? "video" : undefined;
+    return as && ({ ...post, as } as Post);
   } catch {
     return undefined;
   }
@@ -61,9 +82,9 @@ export const stillsOf = (root: string, draft: string): Still[] => {
   return all.sort((a, b) => a.n - b.n);
 };
 export const putStill = (root: string, draft: string, n: number, cut: boolean, jpeg: Buffer) => {
-  if (!Number.isInteger(n) || n < 0 || n >= SLOTS) throw new Refused(`A video may be ${MOST_SECONDS / 60} minutes at most`);
+  if (!Number.isInteger(n) || n < 0 || n >= SLOTS) throw new Refused(`Videos can be up to ${MOST_SECONDS / 60} minutes long`);
   if (jpeg.length > STILL_BYTES) throw new Refused("This still is too large");
-  if (!isJpeg(jpeg)) throw new Refused("This isn’t a picture Jauntcut can use");
+  if (!isJpeg(jpeg)) throw new Refused("This file is not a usable picture");
   const dir = open(root, draft), had = [`t${n}.jpg`, `t${n}c.jpg`].find((f) => existsSync(join(dir, f)));
   if (!had) writeFileSync(join(dir, `t${n}${cut ? "c" : ""}.jpg`), jpeg, { mode: 0o600 }); // played again, it fills only the holes
 };

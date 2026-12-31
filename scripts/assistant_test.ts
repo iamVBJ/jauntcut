@@ -11,7 +11,7 @@ import { BlockList, connect } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
-import { ASSISTANT, cleanEnv, connected, type Ended, findProgram, type Given, mayRead, onTheWeb, openSignIn, options, plain, type Pulse, start } from "./assistant";
+import { ASSISTANT, cleanEnv, connected, DETAILS, type Ended, findProgram, type Given, mayRead, onTheWeb, openSignIn, options, plain, type Pulse, start } from "./assistant";
 import { Memory } from "./memory";
 import { makeRunner } from "./runner";
 import { type JobKind, type JobState, Refused } from "./wizard/types";
@@ -94,6 +94,12 @@ test("every other way to end is told apart, whatever it calls itself", async () 
   }
   assert.equal((await give("/nowhere/claude")).how, "missing");
   assert.equal((await give(fake("console.log(1); process.kill(process.pid, 'SIGKILL');"))).how, "crashed");
+  // What a person can do comes first, and what the program said behind it.
+  const why = async (lines: unknown[], code: number) => (await give(prints(lines, code))).why!.split(DETAILS);
+  assert.deepEqual(await why([INIT], 3), [`${ASSISTANT.program} stopped unexpectedly. Try again`, "exit 3"]);
+  assert.deepEqual(await why(["Update available"], 0), [`Jauntcut could not read ${ASSISTANT.name}’s answer. Try again`, "Update available"]);
+  assert.deepEqual(await why([], 0), [`Jauntcut could not read ${ASSISTANT.name}’s answer. Try again`]);
+  assert.deepEqual(await why([CALL, INIT, DONE], 0), [`${ASSISTANT.program} did not start correctly. Try again`]);
 });
 
 test("lines that come in pieces, in any language, are put together", async () => {
@@ -232,7 +238,7 @@ test("a job that keeps no conversation asks for that, the others for nothing new
   // Too old for it: it says why, and is not started without it.
   const o = older([N], print(INIT, DONE)), r = await give(o.program, { kept: false });
   assert.deepEqual([r.how, r.sessions, o.seen().length], ["failed", [], 1]);
-  assert.match(r.why!, /too old to leave a conversation unsaved.*Update/);
+  assert.match(r.why!, /is too old\. Update it, then press Continue$/);
   assert.equal((await give(o.program)).how, "done", "any other job goes on as before");
   // Too old for more than that: the others are left out first, and then it ends all the same.
   const older2 = older(["--effort", N], print(INIT, DONE)), r2 = await give(older2.program, { kept: false, effort: "low" });
@@ -299,7 +305,7 @@ test("one from which nothing comes any more is ended with a reason, and one that
   const quiet = (...lines: unknown[]) => fake(`${print(...lines)} setTimeout(() => { ${print(DONE)} }, 3000);`), silence = { told: 1000, untold: 60_000, tool: 60_000 };
   const t = Date.now(), r = await give(quiet(INIT, BEGIN), { silence });
   assert.equal(r.how, "stopped");
-  assert.match(r.why!, /^Nothing came from .* for \d+ minutes, so it was stopped$/);
+  assert.match(r.why!, / did not answer for \d+ minutes, so Jauntcut stopped it$/);
   assert.ok(Date.now() - t < 2900, `${Date.now() - t} ms`);
   assert.equal((await give(quiet(INIT, CALL), { silence })).how, "done", "a tool was at work");
   assert.equal((await give(quiet(INIT, CALL), { silence: { ...silence, tool: 1000 } })).how, "stopped");
@@ -672,13 +678,13 @@ test("the installed program says when nobody is signed in, when it took too many
   out.mode = "nobody";
   const a = out.runner.think("try", { what: "Try" });
   await out.is(a, "failed", "done");
-  assert.match(out.memory.job(a)!.why!, /Nobody is signed in/);
+  assert.match(out.memory.job(a)!.why!, /You are not signed in/);
   out.reached();
   const s = setUp({ turns: 1 });
   s.mode = "slow";
   const b = s.runner.think("try", { what: "Try" });
   await s.is(b, "failed", "done");
-  assert.match(s.memory.job(b)!.why!, /as many steps as this job allows/);
+  assert.match(s.memory.job(b)!.why!, /needed too many steps and stopped/);
   s.memory.changeJob(b, { session: "00000000-0000-4000-8000-000000000000" });
   s.mode = "ok";
   s.runner.goOn(b);
@@ -697,7 +703,7 @@ test("a key in this session doesn't make the installed program look signed in", 
 
 test("the installed program goes on by itself after a lost connection or an answer that was too long, and keeps what was handed in", skip, async () => {
   const last = () => JSON.stringify(asked.at(-1)!.body.messages!.at(-1));
-  for (const [mode, line, told] of [["lost", /was lost\. It is tried again/, /The connection was lost while you were answering/], ["over", /overloaded just now\. It is tried again/, /The connection was lost/], ["long", /cut off because it was too long\. It is asked to work in smaller steps/, /Your last answer was cut off.*Work in smaller steps/]] as const) {
+  for (const [mode, line, told] of [["lost", /was lost\. It is tried again/, /The connection was lost while you were answering/], ["over", /overloaded just now\. It is tried again/, /The connection was lost/], ["long", /was too long and was cut off\. It is asked to work in smaller steps/, /Your last answer was cut off.*Work in smaller steps/]] as const) {
     const s = setUp();
     s.mode = mode;
     s.then = ["ok"];
@@ -725,7 +731,7 @@ test("the installed program is tried three times, not more, and then the job can
   await s.is(id, "done", "failed", "stopped", "paused");
   const j = s.memory.job(id)!;
   assert.deepEqual([j.state, j.settled, j.result], ["failed", false, { title: "Tides" }]);
-  assert.match(j.why!, /was lost\. It was tried 3 times\. What was handed in is kept/);
+  assert.match(j.why!, /was lost\. Jauntcut tried 3 times\. Finished parts are saved/);
   s.reached();
   s.mode = "ok";
   s.runner.goOn(id);

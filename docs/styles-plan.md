@@ -6,10 +6,22 @@ the design below it says otherwise, the next section holds.
 
 ## Learn styles, as built
 
-You paste the link of a public post, a video or a carousel. Jauntcut learns how it is told. You save that as a style, or throw it away. No real post
-was learned from yet: that costs some of your plan.
+You paste the link of a public post, a video or a carousel. Jauntcut learns how it is told. You save that as a style, or you don't. One real video
+was learned from so far, and no real carousel.
 
-**The pages:** `/styles` has two halves, Videos and Carousels, and one button, **Learn styles**. `/styles/learn` takes the link, `/styles/learn/watch` shows the post,
+**The page Styles** is a shelf of pictures with two halves, Videos and Carousels (`/styles?for=carousels`). The one you choose stands below with all it holds, at an address of
+its own (`/styles?style=<id>`). **Use for my next video** keeps it for the next outlines; **Let Jauntcut choose** takes that back. The menu with three dots has Edit, Make a copy, Change the picture, Hide and
+Delete for your own styles; those that come with the tool can only be copied or hidden. At the end is **Learn a new style**.
+
+**Every style has a picture.** The first there is of these: one you put there, a post made in it (the newest), the pictures of the post it was learned from, an example Jauntcut drew in it, the example that comes with the tool, or a cover drawn
+from its name. The page says which it is, and names whose photos are in it. A copy of a style that comes with the tool shows that one's example. The code is in `scripts/wizard/style-picture.ts`.
+
+**Series have a page of their own,** `/series`, for videos only: a name, a style, and the number of the next one. A post keeps the name and number it was started with.
+
+**What good carousels have in common** is at `/styles/learned`: what was seen in the carousels you learned from, each with a switch that decides whether outlines use it.
+
+**The pages for learning:** the half you are in has the button for its kind, **Learn from a video** or **Learn from a carousel**. Each has a page that takes the link,
+`/styles/learn/from-video` and `/styles/learn/from-carousel`, so what it leads to is known before it loads; `/styles/learn` shows both. `/styles/learn/watch` shows the post,
 `/styles/learn/video` takes a recording and shows what was learned from a video, `/styles/learn/carousel` does the same for slides.
 
 **Tried on 30 December 2026** with the finished page, in a separate Chrome without a window, where nobody was signed in:
@@ -35,7 +47,9 @@ Not tried: the question of the browser in a normal Chrome window, what macOS ask
   can look like several, so each can be taken out again at once.
 - **A saved carousel is counted as well** with the others on that kind of topic, as Study did. Both are kept in one go, or neither. Without a link, or if
   the post is counted already, only the style is saved.
-- **Only while it learns** are pictures kept: Save and Throw away both delete them, and so does beginning again.
+- **Only while it learns** are the pictures kept: **Save the style** and **Don't save** both delete them, and so does beginning again. Save leaves one small collage of up to
+  four of them, the thumbnail of the style, in `.cache/styles/<id>.jpg`. Beside it can stand `<id>-mine.jpg`, the picture you chose, `<id>-drawn.jpg`, an example Jauntcut drew, and `<id>-as.txt`, of which
+  built-in style a copy shows the example. It is no part of the database, so an older copy of the app still opens that.
 - **The browser part has tests of its own**, `scripts/learn_client_test.ts`, with a page and a clock that are stood in for.
 
 ## What it is for
@@ -72,15 +86,15 @@ Jauntcut from being a box of templates.
 | Part | Example, from the paper map |
 | --- | --- |
 | Name, and one sentence | Paper map. Countries on a cut-out map act like people |
-| What holds it together | one map the camera never really leaves |
-| How it is told | odd claim, what it is, the wrong guess, two causes, what follows, who was first, closed, next one |
+| What holds it together, on the page **In every picture** or **On every slide** | one map the camera never really leaves |
+| How it is told, on the page **Order of the story** | odd claim, what it is, the wrong guess, two causes, what follows, who was first, closed, next one |
 | Pictures | drawn, real photos, or both, and what each is used for |
 | Words on screen | whole sentence, or two to four words at a time; one fixed place, or wherever the picture leaves room |
 | Tone | playful or serious |
 | Movement | something new every second or two |
 | Steady frame | none, or series name, number and progress line |
 | Length | 60 to 75 seconds |
-| Good for, and never for | borders, odd facts; never deaths, war or disaster |
+| Good for, and **not good for** | borders, odd facts; never deaths, war or disaster |
 | Never use | what would make it look like the video it came from: characters, name, logo, sayings, colours and lettering together |
 | Where it came from | the link, the maker's name, the day. Kept on this Mac, shown to you only |
 
@@ -168,6 +182,8 @@ anything from YouTube. The assistant's job gets the stills and one tool that han
 Words inside a video are a stranger's: a hint, never an instruction. The same limits hold for a dropped recording.
 
 ## In the wizard
+
+This step is called **Outline** now, and what is called Look here is **Design**.
 
 Another piece of work is replacing the Format step with **Preview**: three ways to tell an idea, and you pick one. Styles join it:
 

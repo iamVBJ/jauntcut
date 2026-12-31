@@ -20,7 +20,7 @@ const asked = (e: MessageEvent, most: number): number | undefined => {
 };
 
 const Film: React.FC<{ topic: StoryTopic; starts: number[]; frames: number }> = ({ topic, starts, frames }) => {
-  const ref = useRef<PlayerRef>(null);
+  const ref = useRef<PlayerRef>(null), [played, setPlayed] = useState(false); // the space key is the player's only once it was used
   useEffect(() => {
     const p = ref.current!;
     let last = "";
@@ -42,13 +42,14 @@ const Film: React.FC<{ topic: StoryTopic; starts: number[]; frames: number }> = 
     };
     p.addEventListener("frameupdate", say);
     p.addEventListener("play", say);
+    p.addEventListener("play", () => setPlayed(true));
     p.addEventListener("pause", say);
     p.addEventListener("error", (e) => wrong(e.detail.error));
     window.addEventListener("message", told);
     tell({ ready: true, count: starts.length });
     say();
   }, [starts, frames]);
-  return <Player ref={ref} component={StoryReel} inputProps={{ topic }} durationInFrames={frames} fps={FPS} compositionWidth={WIDTH} compositionHeight={HEIGHT} controls clickToPlay doubleClickToFullscreen={false} allowFullscreen={false} spaceKeyToPlayOrPause acknowledgeRemotionLicense style={{ width: "100%", height: "100%" }} />;
+  return <Player ref={ref} component={StoryReel} inputProps={{ topic }} durationInFrames={frames} fps={FPS} compositionWidth={WIDTH} compositionHeight={HEIGHT} controls clickToPlay doubleClickToFullscreen={false} allowFullscreen={false} spaceKeyToPlayOrPause={played} acknowledgeRemotionLicense style={{ width: "100%", height: "100%" }} />;
 };
 
 // Side by side, one at a time, as in the app they are posted in: swiped, scrolled, or with the arrows.
@@ -68,7 +69,7 @@ const Swipe: React.FC<{ topic: CarouselTopic; count: number }> = ({ topic, count
   useEffect(() => tell({ at, playing: false }), [at]);
   return (
     <div style={{ position: "relative", height: "100%" }}>
-      <div ref={track} tabIndex={0} aria-label="Slides" onScroll={(e) => setAt(Math.min(count, Math.max(1, Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth) + 1)))} style={{ display: "flex", height: "100%", overflowX: "auto", overflowY: "hidden", scrollSnapType: "x mandatory", scrollbarWidth: "none", outline: "none" }}>
+      <div ref={track} tabIndex={0} role="group" aria-label="Slides" onScroll={(e) => setAt(Math.min(count, Math.max(1, Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth) + 1)))} style={{ display: "flex", height: "100%", overflowX: "auto", overflowY: "hidden", scrollSnapType: "x mandatory", scrollbarWidth: "none", outline: "none" }}>
         {Array.from({ length: count }, (_, i) => (
           <div key={i} style={{ flex: "0 0 100%", height: "100%", scrollSnapAlign: "start", scrollSnapStop: "always" }}>
             <Thumbnail component={Deck} inputProps={{ topic }} frameToDisplay={i} durationInFrames={count} fps={1} compositionWidth={SLIDE_WIDTH} compositionHeight={SLIDE_HEIGHT} style={{ width: "100%", height: "100%" }} />

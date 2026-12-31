@@ -2,12 +2,15 @@
 // is wrong. No network.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
+import { Memory } from "./memory";
+import { dayOf } from "./next-step";
 import { pack } from "./pack";
 import { passed } from "./post-files";
+import { hadPaid, type PlanChoices, seen } from "./voice-plan";
 
 const roots: string[] = [];
 after(() => roots.forEach((r) => rmSync(r, { recursive: true, force: true })));
@@ -22,7 +25,7 @@ const folder = (files: Record<string, string | Buffer>, made: Record<string, str
       utimesSync(join(root, f), when, when);
     }
   const read = (f: string) => readFileSync(join(root, "out/packs/tide", f), "utf8");
-  return { root, read, make: () => pack("tide", root, now), list: () => (existsSync(join(root, "out/packs/tide")) ? readdirSync(join(root, "out/packs/tide")).sort() : []) };
+  return { root, read, make: (views?: boolean) => pack("tide", root, now, views), list: () => (existsSync(join(root, "out/packs/tide")) ? readdirSync(join(root, "out/packs/tide")).sort() : []) };
 };
 const made = (args: string[], name: string) => {
   const dir = mkdtempSync(join(tmpdir(), "made-"));
@@ -64,8 +67,16 @@ test("a carousel needs no post.ts, and its slides, words and steps are in one fo
   assert.equal(s.read("caption.txt"), CAPTION, "exactly the caption, so all of it can be copied");
   assert.match(s.read("descriptions.txt"), /1\. The gate of the fort\n+2\. The tower/);
   const page = s.read("steps.html");
-  for (const words of ["Slow &lt;b&gt;days&lt;/b&gt; in Galle &amp; around.", "slide-01.jpg", "slide-05.jpg", "The tower of the fort", "npm run results tide", "npm run post-topic tide"]) assert.ok(page.includes(words), words);
+  for (const words of ["Slow &lt;b&gt;days&lt;/b&gt; in Galle &amp; around.", "slide-01.jpg", "slide-05.jpg", "The tower of the fort", "How to post “Galle”", "Archive the post “", "(tide): run npm run post-topic tide."]) assert.ok(page.includes(words), words);
   assert.ok(!page.includes("<b>days"));
+  assert.doesNotMatch(page, /npm run results/, "its views are added in the app");
+  assert.match(page, /Once it is posted everywhere, archive it\. Copy these instructions/);
+  assert.doesNotMatch(page, /\bviews\b/i, "views are put away: later.ts");
+  await s.make(true);
+  const withViews = s.read("steps.html");
+  assert.ok(withViews.includes("open this post in Jauntcut and add its views"));
+  assert.match(withViews, /Once it is posted everywhere and you have added its views, archive it\./, "one that is archived has no page to add them on");
+  assert.doesNotMatch(withViews, /npm run results/);
   assert.doesNotMatch(page, /YouTube/);
   assert.equal(page.match(/src="data:image\/jpeg;base64,/g)?.length, 5, "small pictures, to tap them in order");
   assert.doesNotMatch(page, /(src|href)="http/, "it loads nothing from anywhere");
@@ -111,12 +122,13 @@ test("a story needs only its words", async () => {
   assert.ok(readFileSync(join(s.root, "out/packs/tide/tide.mp4")).equals(film));
   assert.match(s.read("steps.html"), /Turn on the AI label/);
   assert.doesNotMatch(s.read("steps.html"), /YouTube/);
+  assert.match(s.read("steps.html"), /How to post “The wave”/);
 });
 test("news past the day it was good until is not packed, whatever kind of post it is", async () => {
   for (const make of [(until: string) => video("story", `${PAID}, goodUntil: ${until}`), (until: string) => video("reel", `, goodUntil: ${until}`), (until: string) => carousel({ post: `export const post = { goodUntil: ${until} };` })]) {
     const s = make('"2026-12-25"');
     assert.deepEqual((await s.make()).problems, [], "the day itself still counts");
-    assert.match(s.read("steps.html"), /fresh until <b>25 December 2026/);
+    assert.match(s.read("steps.html"), /If you post after <b>25 December 2026<\/b>, check the facts again first/);
     assert.match((await make('"2026-12-24"').make()).problems.join(), /good until 2026-12-24/);
     assert.match((await make('"soon"').make()).problems.join(), /"soon".*not a day/);
   }
@@ -126,11 +138,11 @@ test("a video whose sources were read too long ago is not packed, and one whose 
   assert.match((await from("2026-11-24").make()).problems.join(), /example\.org\/fare: checked 31 days ago, 30 at most/);
   const fresh = from("2026-11-25"), undated = from();
   assert.deepEqual((await fresh.make()).problems, []);
-  assert.match(fresh.read("steps.html"), /fresh until <b>25 December 2026/);
-  assert.doesNotMatch(fresh.read("steps.html"), /no day on which/);
+  assert.match(fresh.read("steps.html"), /If you post after <b>25 December 2026<\/b>, check the facts again first/);
+  assert.doesNotMatch(fresh.read("steps.html"), /no check date/);
   const { problems, undated: many } = await undated.make();
   assert.deepEqual([problems, many], [[], 1]);
-  assert.match(undated.read("steps.html"), /1 source has no day on which it was read, so nobody checked whether it still holds/);
+  assert.match(undated.read("steps.html"), /We do not know when 1 source was last read\. Its facts may be old\. Check them again before posting\./);
 });
 test("with a YouTube title it has YouTube's words and steps too", async () => {
   const s = video("story", `${PAID}, youtube: { title: "The wave", category: "education" }`);
@@ -149,6 +161,18 @@ test("a reel whose song is added in the app can be posted this way, with how to 
   assert.equal(s.read("add-the-song.txt"), card);
   assert.match(s.read("steps.html"), /Funky &lt;Town&gt;/);
   assert.match((await video("reel", "", { body }).make()).problems.join(), /tide-audio\.txt is missing/);
+});
+test("once the plan was looked at, a date in post.ts does not vouch for a recording of a day that was not paid", async () => {
+  const s = video("story", PAID), day = statSync(join(s.root, "public/tide/voice.mp3")).mtime, on = dayOf(day), next = dayOf(new Date(day.getTime() + 86_400_000));
+  const know = (change: (c: PlanChoices) => PlanChoices) => { const m = new Memory(s.root); m.choose(change(m.choices())); m.close(); };
+  assert.deepEqual((await s.make()).problems, [], "nothing was ever asked: the date in post.ts is all there is");
+  know((c) => seen(c, { tier: "creator", status: "active" }, next));
+  assert.match((await s.make()).problems.join(), /no paid ElevenLabs plan on the day the voice was recorded/);
+  assert.deepEqual(s.list(), []);
+  know((c) => hadPaid(c, on));
+  assert.deepEqual((await s.make()).problems, [], "its owner said so");
+  know((c) => seen(c, { tier: "free", status: "free" }, next));
+  assert.deepEqual((await s.make()).problems, [], "free later takes nothing from it");
 });
 test("a post that did not pass a check is refused, with the reason", async () => {
   assert.match((await video("story", PAID, { unchecked: true }).make()).problems.join(), /has not passed its last check/);
