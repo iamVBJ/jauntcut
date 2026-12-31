@@ -12,10 +12,10 @@ import { SECONDS } from "../script-rules";
 import { type AnyStyle, isDeck, sayStyle, styleProblems } from "../styles";
 import { isWhole } from "./idea-check";
 import { material, preferencesIn, sayIdea } from "./idea-prompts";
-import { politely, WAITS } from "./politely";
+import { politely } from "./politely";
 import { NOTED, type Noted, shelfFor, studiedFor } from "./directions-notes";
 import { SHELVES } from "../study-rules";
-import { ABOUT, ASKS, CARES, findsFile, LEAST, OPENS, type Part, PHOTO_ID, type Plan, directionsIn, DIRECTIONS, LEAST_PHOTOS, type Directions, notedOf, said, sayPlan, smallFile, SORT, SORTS, type Told, UNFIT, WAYS, wrongWith } from "./directions-plan";
+import { ABOUT, ASKS, CARES, emptyIn, findsFile, LEAST, OPENS, type Part, PHOTO_ID, type Plan, directionsIn, DIRECTIONS, LEAST_PHOTOS, type Directions, notedOf, said, sayPlan, smallFile, SORT, SORTS, type Told, UNFIT, WAYS, wrongWith } from "./directions-plan";
 import { type JobKind, type JobRecord, Refused, tool, type ToolCtx, type ToolReply } from "./types";
 
 const ONCE = 6, SEARCHES = 24, SEEN_AT_ONCE = 12;
@@ -55,26 +55,45 @@ const findsOf = (root: string, idea: number): Record<string, Found[]> => {
   }
 };
 const here = (root: string, idea: number, all: Found[]) => [...new Map(all.filter((f) => PHOTO_ID.test(f.id) && existsSync(smallFile(root, idea, f.id))).map((f) => [f.id, f])).values()];
-const searched = new Map<number, number>(), looked = new Map<number, Set<string>>(); // by job: how many searches, and what it saw
+// Of each job: how many searches it made, what it saw, and that a photo site was too busy: why, and until when it asked to be left alone.
+type Run = { searches: number; seen: Set<string>; waited: boolean; busy?: { why: string; until: number } };
+const runs = new WeakMap<Memory, Map<number, Run>>();
+const runOf = ({ memory, job }: { memory: Memory; job: JobRecord }): Run => {
+  const all = runs.get(memory) ?? new Map<number, Run>(), run = all.get(job.id) ?? { searches: 0, seen: new Set<string>(), waited: false };
+  runs.set(memory, all.set(job.id, run));
+  return run;
+};
+const LONGEST = 30; // s. A busy site is waited for once in a whole job, and no longer than this
+const WITHOUT = "Go on without more photos, and don't search again. Use what was found where it really fits. A direction that can do without photos is drawn. Where the thing has to be seen, or the style has photos, leave photo null in the places that have none: the person is told why, and it isn't held against you. The first slide may be empty too.";
 
 const findPhotos = tool({
   name: "find_photos",
   description: `Searches the free photo archives, up to ${ONCE} searches at once and ${SEARCHES} in all. Two or three plain English words each, as an archive titles a picture: the place or thing by name. Ask for all you can in one call.`,
   input: z.strictObject({ searches: z.array(z.string().trim().max(60).regex(/^[\p{L}\p{N}][\p{L}\p{M}\p{N}'’ -]*$/u, "plain words, with nothing but letters and numbers in them")).min(1).max(ONCE) }),
   async run(ctx, given) {
-    const { id } = theIdea(ctx), words = [...new Set(given.searches.map((s) => s.replace(/\s+/g, " ")))], had = searched.get(ctx.job.id) ?? 0;
+    const { id } = theIdea(ctx), words = [...new Set(given.searches.map((s) => s.replace(/\s+/g, " ")))], run = runOf(ctx), had = run.searches;
     if (had + words.length > SEARCHES) return had >= SEARCHES ? "No search is left. Build the directions from what there is, and leave a slide empty where nothing fits" : `Only ${SEARCHES - had} searches are left: ask for fewer`;
-    searched.set(ctx.job.id, had + words.length);
+    run.searches += words.length;
     ctx.say(`Looks for photos of ${words.join(", ")}`);
-    const left = { waits: WAITS };
-    let r = await politely(ctx, left, String(id), "rough", ...words);
-    while ("again" in r) r = await politely(ctx, left, String(id), "rough", ...words);
-    const finds = findsOf(ctx.root, id), wrong = "tooBusy" in r ? r.tooBusy : r.code ? r.said.split("\n").filter((l) => l.startsWith("FAIL")).join("\n") || r.said.trim().split("\n").at(-1) || "it broke off" : "";
+    // What was answered isn't asked twice. Where all was, it is the other site that is busy.
+    const open = () => { const finds = findsOf(ctx.root, id), rest = words.filter((w) => !Object.hasOwn(finds, titlesFor(w)[0])); return rest.length ? rest : words; };
+    const search = async (some: string[]) => {
+      const left = { waits: run.waited ? 0 : 1, most: LONGEST }, r = await politely(ctx, left, String(id), "rough", ...some);
+      run.waited ||= !left.waits;
+      return r;
+    };
+    let r: Awaited<ReturnType<typeof politely>> = run.busy && Date.now() < run.busy.until ? { code: 0, said: "", tooBusy: run.busy.why, seconds: 0 } : await search(words);
+    while ("again" in r) r = await search(open());
+    if ("tooBusy" in r) {
+      if (!run.busy) ctx.say(`${r.tooBusy}: goes on without more photos`);
+      run.busy = { why: r.tooBusy, until: Math.max(run.busy?.until ?? 0, Date.now() + r.seconds * 1000) };
+    } else run.busy = undefined;
+    const finds = findsOf(ctx.root, id), wrong = "tooBusy" in r ? `${r.tooBusy}. ${WITHOUT}` : r.code ? r.said.split("\n").filter((l) => l.startsWith("FAIL")).join("\n") || r.said.trim().split("\n").at(-1) || "it broke off" : "";
     const lists = words.map((w) => {
       const all = here(ctx.root, id, titlesFor(w).flatMap((t) => (Object.hasOwn(finds, t) ? shownOf(t, finds[t]) : [])));
       return `"${w}":\n${all.map((f) => `  ${f.id}: ${f.width}x${f.height}${roomIn(cameAs(f), "carousel") < 1 ? ", too small to fill a slide" : ""}${f.people ? ", shows people who can be recognised" : ""}, titled ${JSON.stringify(f.title.slice(0, 100))}`).join("\n") || "  nothing that may be used"}`;
     });
-    return `${lists.join("\n")}${wrong ? `\nNot all of it could be fetched: ${wrong}` : ""}\n${SEARCHES - had - words.length} searches are left`;
+    return `${lists.join("\n")}${wrong ? `\nNot all of it could be fetched: ${wrong}` : ""}\n${run.busy ? "" : `${SEARCHES - had - words.length} searches are left`}`.trim();
   },
 });
 const seePhotos = tool({
@@ -82,8 +101,7 @@ const seePhotos = tool({
   description: `Shows the found photos with these ids, up to ${SEEN_AT_ONCE} at once. Use none that you have not seen.`,
   input: z.strictObject({ ids: z.array(z.string().regex(PHOTO_ID)).min(1).max(SEEN_AT_ONCE) }),
   async run(ctx, { ids }) {
-    const { id } = theIdea(ctx), seen = looked.get(ctx.job.id) ?? new Set<string>();
-    looked.set(ctx.job.id, seen);
+    const { id } = theIdea(ctx), { seen } = runOf(ctx);
     ctx.say(`Looks at ${ids.length} ${ids.length === 1 ? "photo" : "photos"}`);
     return ids.flatMap((p): Exclude<ToolReply, string> => {
       const file = smallFile(ctx.root, id, p);
@@ -121,7 +139,7 @@ const saveDirections = tool({
     directions: z.array(GIVEN).min(1).max(3),
   }),
   async run(ctx, { care, directions }) {
-    const { id, idea } = theIdea(ctx), language = languageOf(ctx.job), { was, n } = fromOf(ctx), told = toldOf(ctx.job), studied = notedIn(ctx), wrong: string[] = [], seen = looked.get(ctx.job.id) ?? new Set<string>();
+    const { id, idea } = theIdea(ctx), language = languageOf(ctx.job), { was, n } = fromOf(ctx), told = toldOf(ctx.job), studied = notedIn(ctx), wrong: string[] = [], { seen, busy } = runOf(ctx);
     if (n && directions.length !== 1) return "Not taken yet: hand in only the one that was asked to be changed. The other two stay as they are.";
     const found = new Map(Object.entries(findsOf(ctx.root, id)).flatMap(([title, all]) => all.map((f) => [f.id, { f, words: /"([^"]+)"/.exec(title)?.[1] ?? "" }] as const)));
     const photoOf = (p: string): Part["photo"] => {
@@ -135,7 +153,7 @@ const saveDirections = tool({
     const given = directions.map(({ sort, seconds, style, parts, ...p }): Plan => ({
       ...p, ...(sort ? { sort } : {}), ...(seconds === null ? {} : { seconds }), ...(style ? { style } : {}),
       parts: parts.map(({ photo, made, ...x }) => { const it = photo === null ? undefined : photoOf(photo); return { ...x, ...(made ? { made } : {}), ...(it ? { photo: it } : {}) }; }),
-    }));
+    })).map((p) => (busy && emptyIn(p).length ? { ...p, busy: busy.why } : p));
     const all = n ? was!.directions.map((p, i) => (i === n - 1 ? given[0] : p)) : given, heed = n && was!.care !== "none" ? was!.care : care;
     wrong.push(...wrongWith(all, { idea, care: heed, language, notes: studied.notes, ...told }));
     if (wrong.length) {

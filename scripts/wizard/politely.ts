@@ -5,10 +5,11 @@ import type { ToolCtx } from "./types";
 
 export const WAITS = 3; // how often one call waits, for all it fetches
 const SAID = 15; // s
-export const politely = async (ctx: ToolCtx, left: { waits: number }, ...words: string[]) => {
+// `most`: the longest it waits at once, in seconds. Asked for more, it gives up instead.
+export const politely = async (ctx: ToolCtx, left: { waits: number; most?: number }, ...words: string[]) => {
   const r = await ctx.command("photos", ...words, "--no-wait"), slow = slowIn(r);
   if (!slow) return r;
-  if (!left.waits) return { ...r, tooBusy: slow.why };
+  if (!left.waits || slow.seconds > (left.most ?? Infinity)) return { ...r, tooBusy: slow.why, seconds: slow.seconds };
   left.waits--;
   for (let s = slow.seconds; s > 0; s -= SAID) {
     ctx.say(waitText(slow.why, s));

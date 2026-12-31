@@ -35,7 +35,7 @@ export const ABOUT = {
   promise: z.object({ words: said(80), many: z.number().int().min(1).max(MOST_SLIDES), parts: z.array(z.number().int()) }).nullable(),
 };
 export const SORT = z.enum(keys(SORTS));
-export const PLAN = z.object({ ...ABOUT, sort: SORT.optional(), seconds: z.number().optional(), style: z.string().optional(), parts: z.array(PART) }); // style: the id of the one it is told in
+export const PLAN = z.object({ ...ABOUT, sort: SORT.optional(), seconds: z.number().optional(), style: z.string().optional(), busy: z.string().optional(), parts: z.array(PART) }); // style: the id of the one it is told in. busy: why photos could not be searched for, where it has places without one
 export type Plan = z.infer<typeof PLAN>;
 export type Part = z.infer<typeof PART>;
 const LANGUAGE = z.enum(["en", "hi", "mr"]), CARE = z.enum(CARES);
@@ -58,6 +58,8 @@ const isSaid = (words: string, n: number, l: Language | "en") => numbersIn(words
 export const toCheck = (p: Part, l: Language | "en" = "en") => p.check || numbersIn(p.says, inIts(l)).some((n) => !(Number(n.value) <= MOST_SLIDES));
 
 type About = Told & { idea: Idea; care: Directions["care"]; language: Language | "en"; notes: Note[] }; // notes: those they were made with
+// The places that are to have a real photo and have none yet.
+export const emptyIn = (p: Plan): number[] => p.parts.flatMap((x, i) => (!x.photo && (p.look === "photos" || (p.look === "both" && x.made === "photo")) ? [i + 1] : []));
 const wrongWithStyle = (p: Plan, { care, style: chosen, styles = {} }: About): string[] => {
   const s = p.style !== undefined && Object.hasOwn(styles, p.style) ? styles[p.style] : undefined, wrong: string[] = [];
   if (chosen !== undefined && p.style !== chosen) wrong.push(`the person chose the style ${JSON.stringify(chosen)}: all three are told in it`);
@@ -67,7 +69,7 @@ const wrongWithStyle = (p: Plan, { care, style: chosen, styles = {} }: About): s
   if (s?.tone === "playful" && care === "grief") wrong.push(`${s.name} is playful, which is wrong where people died or grieve${chosen === undefined ? "" : ": end with not_this_style"}`);
   if (p.look === "both" && !s) wrong.push("photos and drawings come together only in a style that asks for both");
   if (p.look !== "both") return p.parts.some((x) => x.made) ? [...wrong, "made is only for a video with both photos and drawings"] : wrong;
-  const list = (f: (x: Part) => boolean) => p.parts.flatMap((x, i) => (f(x) ? [i + 1] : [])).join(", "), unsaid = list((x) => !x.made), empty = list((x) => x.made === "photo" && !x.photo), odd = list((x) => x.made === "drawing" && !!x.photo);
+  const list = (f: (x: Part) => boolean) => p.parts.flatMap((x, i) => (f(x) ? [i + 1] : [])).join(", "), unsaid = list((x) => !x.made), empty = p.busy ? "" : emptyIn(p).join(", "), odd = list((x) => x.made === "drawing" && !!x.photo);
   if (unsaid) wrong.push(`scene ${unsaid}: say in made whether it is a photo or a drawing`);
   if (empty) wrong.push(`scene ${empty} is a photo and has none: find one, or make it a drawing`);
   if (odd) wrong.push(`scene ${odd} is a drawing and has a photo: it is one or the other`);
@@ -93,7 +95,7 @@ const wrongWithOne = (p: Plan, about: About): string[] => {
   const photos = p.parts.flatMap((x, i) => (x.photo ? [{ id: x.photo.id, at: i + 1 }] : []));
   if (p.look === "drawn" && photos.length) say("a drawn one shows no photo");
   for (const id of new Set(photos.filter((x, i) => photos.findIndex((o) => o.id === x.id) !== i).map((x) => x.id))) say(`${id} is on two ${unit}s`);
-  if (p.look === "photos") {
+  if (p.look === "photos" && !p.busy) {
     if (!first?.photo) say(`its first ${unit} has no photo`);
     if (photos.length < n * ENOUGH) say(`real photos for only ${photos.length} of ${n} ${unit}s: find more, choose ${unit}s that there are photos of, or have it drawn`);
   }
@@ -168,7 +170,7 @@ export const sayPlan = (p: Plan): string => [
   `Name: ${p.name}`, `${p.kind === "carousel" ? `A carousel of ${p.parts.length} slides, ${SORTS[p.sort ?? "tips"]}` : `A narrated video of about ${p.seconds} seconds`}, ${{ photos: "with real photos", drawn: "drawn", both: "with real photos and drawings" }[p.look]}`,
   `It wants the viewer to ${WAYS[p.way]}, opens ${OPENS[p.opens]}, and asks ${ASKS[p.asks]}`, `The rule that runs through it: ${p.rule}`, `The feeling it is after: ${p.feeling}`,
   ...(p.promise ? [`It promises ${p.promise.many} ("${p.promise.words}"), kept by ${unitOf(p)}s ${p.promise.parts.join(", ")}`] : []),
-  ...p.parts.map((x, i) => `${unitOf(p)} ${i + 1}: ${x.says ? JSON.stringify(x.says) : "no words"}. Seen${x.made ? `, a ${x.made}` : ""}: ${x.shows}${x.photo ? `. Photo ${x.photo.id}, titled ${JSON.stringify(x.photo.title)}, found with "${x.photo.words}"` : p.look === "photos" ? ". No photo yet" : ""}`),
+  ...p.parts.map((x, i) => `${unitOf(p)} ${i + 1}: ${x.says ? JSON.stringify(x.says) : "no words"}. Seen${x.made ? `, a ${x.made}` : ""}: ${x.shows}${x.photo ? `. Photo ${x.photo.id}, titled ${JSON.stringify(x.photo.title)}, found with "${x.photo.words}"` : emptyIn(p).includes(i + 1) ? ". No photo yet" : ""}`),
 ].join("\n");
 // Whether one layout runs through all of it on purpose, so that the eye knows where to look.
 export const repeats = (p: Plan | undefined) => p?.kind === "carousel" && ["tips", "list", "game", "message"].includes(p.sort ?? "");

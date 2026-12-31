@@ -315,7 +315,7 @@ Press **Create post** and go through the steps: seven for a video, six for a car
 | Step | You | Behind it |
 | --- | --- | --- |
 | Idea | pick one from your list, or type any topic | finds new ideas, or reads up on yours and brings back three angles with their sources |
-| Directions | choose a [style](#styles) or let Jauntcut choose, and the language; then pick one of three rough versions, built on what [good carousels have in common](#learn-styles), change one, or ask for three others. Or choose video or carousel, drawn or photos, yourself | looks for free photos and thinks up three ways to tell the idea, slide by slide. Small copies go into `.cache/directions/` |
+| Directions | choose a [style](#styles) or let Jauntcut choose, and the language; then pick one of three rough versions, built on what [good carousels have in common](#learn-styles), change one, or ask for three others. Or choose video or carousel, drawn or photos, yourself | looks for free photos and thinks up three ways to tell the idea, slide by slide. Small copies go into `.cache/directions/`. If the photo archive is too busy, it goes on without and marks the places that still need a photo |
 | Words | read them line by line; ask for a change, a shorter line or a better source | writes them from pages it opened, and checks every number |
 | Look | see the stills; pick and swap photos; ask for a change | designs the scenes or slides for this subject, and keeps every earlier design |
 | Voice | press Record, for a video | records once for each yes with the narrator you chose for that language in Settings, then mixes the sounds of the place |

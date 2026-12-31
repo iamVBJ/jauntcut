@@ -11,7 +11,7 @@ import type { AnyStyle, Deck, Style } from "./styles";
 import { FIRST } from "./styles-first";
 import { directionsStep } from "./wizard/directions";
 import { directionsJobs } from "./wizard/directions-jobs";
-import { type Directions, directionsFor, findsFile, type Plan, smallFile, wrongWith } from "./wizard/directions-plan";
+import { type Directions, directionsFor, findsFile, type Plan, sayPlan, smallFile, wrongWith } from "./wizard/directions-plan";
 import { loadStory, saveStory } from "./wizard/files";
 import { approve, stateOf } from "./wizard/state";
 import { wordsStep } from "./wizard/words";
@@ -129,6 +129,19 @@ test("the assistant is told the chosen style alone, and the rules on people and 
   assert.match(paper.system, /60 to 75 seconds/);
   assert.match(paper.system, /sea-chart \(/, "the serious ones it may offer instead");
   assert.equal(paper.system.match(/<material about/g)?.length, paper.system.match(/<\/material>/g)?.length);
+});
+test("with photos and drawings, a photo that could not be searched for is an empty place and no drawing", async () => {
+  const none = (i: number) => ({ ...both(i), parts: both(i).parts.map(({ photo: _, ...x }) => x) });
+  assert.match(wrong(three(none)), /scene 1, 2, 4 is a photo and has none/);
+  const busy = three((i) => ({ ...none(i), busy: "The archive is busy" }));
+  assert.equal(wrong(busy), "");
+  assert.match(wrong([change(busy[0], 0, { made: "drawing" }), busy[1], busy[2]]), /the first scene is a photo/);
+  const u = setUp(), idea = add(u);
+  made(u, idea, busy, { style: "dark-diagrams" });
+  const html = await page(u, idea);
+  assert.deepEqual([html.match(/<b>No photo yet<\/b>/g)?.length, html.match(/<b>Drawing<\/b>/g)?.length], [9, 9]);
+  assert.match(html, /3 scenes have no photo yet: The archive is busy/);
+  assert.match(sayPlan(busy[0]), /scene 1: [^\n]*No photo yet[^]*scene 3: [^\n]*a drawing: Scene 2$/m);
 });
 test("three are taken in with a whole copy of the style they are told in", async () => {
   const u = setUp(), idea = add(u), { job } = await act(u, "make", { idea, tongue: "en", told: "dark-diagrams" }), all = [1, 2, 3, 11, 12, 13, 21, 22, 23];

@@ -196,6 +196,69 @@ test("it searches for the idea alone, says when a site is busy, and stops at its
   assert.match(String(await use("find_photos", { searches: ["place 1"] })), /No search is left/);
 });
 
+// An archive that answers some searches and turns others down, as Wikimedia does when it has too much to do.
+const TIRED = "Wikimedia’s search has too much to do";
+const searching = (u: Up, job: number, answer: (words: string[]) => { code: number; said: string }) => {
+  const t = tools(u, job);
+  t.ctx.command = async (...words) => (t.ctx.ran.push(words.join(" ")), answer(words.slice(3, -1)));
+  return t;
+};
+const slowBy = (seconds: number) => ({ code: 75, said: `> noise\nSLOW ${seconds} ${TIRED}\n` });
+const newJob = (u: Up, idea: number, more: object = {}) => u.memory.addJob({ kind: "directions", what: "p", input: { idea, language: "en", ...more } }, u.ctx.now);
+
+test("a busy archive is waited for once in all, for what it did not answer yet, and then it goes on without", async () => {
+  const u = setUp(), idea = add(u), job = newJob(u, idea);
+  putFinds(u, idea, [1]);
+  let open = false;
+  const { ctx, use } = searching(u, job, () => (open ? { code: 0, said: "" } : slowBy(1))), rough = `photos ${idea} rough`, said = () => u.memory.job(job)!.said;
+  const first = String(await use("find_photos", { searches: ["place 1", "salt", "sand"] }));
+  assert.deepEqual(ctx.ran, [`${rough} place 1 salt sand --no-wait`, `${rough} salt sand --no-wait`]);
+  assert.match(first, /"place 1":\n {2}commons-1: 3000x3000/, "what was found is still there to use");
+  assert.match(first, /too much to do[^]*Go on without more photos/);
+  assert.deepEqual(said().filter((l) => l.includes(TIRED)), [`${TIRED}: goes on in 1 second`, `${TIRED}: goes on without more photos`]);
+  // The time it asked for is not over: it isn't asked at all.
+  assert.match(String(await use("find_photos", { searches: ["mud"] })), /Go on without more photos/);
+  assert.equal(ctx.ran.length, 2);
+  await new Promise((ok) => setTimeout(ok, 1100));
+  assert.match(String(await use("find_photos", { searches: ["mud"] })), /Go on without more photos/);
+  assert.deepEqual([ctx.ran.length, said().filter((l) => /goes on in/.test(l)).length, said().filter((l) => /without more/.test(l)).length], [3, 1, 1], "asked once more, and not waited for again");
+  await new Promise((ok) => setTimeout(ok, 1100));
+  open = true;
+  assert.doesNotMatch(String(await use("find_photos", { searches: ["mud"] })), /Go on without/);
+});
+
+test("an archive that asks for minutes is not waited for", async () => {
+  const u = setUp(), idea = add(u), job = newJob(u, idea), { ctx, use } = searching(u, job, () => slowBy(240)), at = Date.now();
+  assert.match(String(await use("find_photos", { searches: ["salt"] })), /Go on without more photos/);
+  assert.ok(Date.now() - at < 5000);
+  assert.equal(ctx.ran.length, 1);
+});
+
+test("directions made while the archive was busy may have empty places, and the page says why", async () => {
+  const u = setUp(), idea = add(u), job = newJob(u, idea), empty = (p: Plan, keep: number): Plan => ({ ...p, parts: p.parts.map((x, i) => (i < keep ? x : { ...x, photo: undefined })) });
+  putFinds(u, idea, [1, 2]);
+  let open = true;
+  const { use } = searching(u, job, () => (open ? { code: 0, said: "" } : slowBy(240)));
+  await use("see_photos", { ids: ["commons-1", "commons-2"] });
+  const given = { care: "none", directions: [empty(game(), 2), empty(longing(), 0), list()].map(asGiven) };
+  await use("find_photos", { searches: ["salt"] });
+  assert.match(String(await use("save_directions", given)), /real photos for only 2 of 11/, "a search that works leaves no excuse");
+  open = false;
+  await use("find_photos", { searches: ["sand"] });
+  assert.match(String(await use("save_directions", { ...given, directions: [asGiven(empty(game({ parts: game().parts.slice(0, 3) }), 2)), ...given.directions.slice(1)] })), /3 slides, 5 to 20 are possible/, "all else is still checked");
+  assert.match(String(await use("save_directions", given)), /^Taken/);
+  u.memory.changeJob(job, { state: "done" });
+  const got = directionsFor(u.memory, idea, place)!;
+  assert.deepEqual(got.directions.map((p) => p.busy), [TIRED, TIRED, undefined], "a drawn one misses nothing");
+  const html = await page(u.ctx, idea);
+  assert.match(html, /9 slides have no photo yet: Wikimedia’s search has too much to do/);
+  assert.match(html, /6 slides have no photo yet/);
+  assert.equal(html.match(/<b>No photo yet<\/b>/g)?.length, 15);
+  // Changing the drawn one leaves the other two as they were taken.
+  const { job: next } = await act(u, "one", { idea, job, n: 3, wish: "Shorter" }), t = tools(u, next!);
+  assert.match(String(await t.use("save_directions", { care: "none", directions: [asGiven(list({ name: "Shorter" }))] })), /^Taken/);
+});
+
 test("changing one leaves the other two as they are", async () => {
   const u = setUp(), idea = add(u), first = made(u, idea), { job } = await act(u, "one", { idea, job: first, n: 3, wish: "Make it a list to keep" });
   assert.deepEqual(u.asked[0].about.input, { idea, language: "en", styles: STYLES, studied: firstNotes(place), from: first, n: 3, wish: "Make it a list to keep" });
