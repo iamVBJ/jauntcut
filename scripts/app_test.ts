@@ -72,7 +72,7 @@ test("the logo is brand/mark.svg everywhere, never drawn again by hand", async (
   for (const f of ["site/index.html", "site/start.html", "site/404.html"]) {
     const brands = read(f).match(/<a class="brand".*?<\/a>/gs) ?? [];
     assert.ok(brands.length > 0, f);
-    for (const b of brands) assert.match(b, /<img src="\/?favicon\.svg\?v=\d+"/, f);
+    for (const b of brands) assert.equal(/<svg[^>]*viewBox="0 0 32 32"[^>]*>(.*)<\/svg>/s.exec(b)?.[1], inside, f); // in the page itself, so that its line can move
   }
 });
 test("each post is a card with its own words, and one that can't be read says so instead of vanishing", async () => {

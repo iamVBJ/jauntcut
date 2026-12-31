@@ -25,7 +25,11 @@ code { font: 500 .88em var(--code); }
 .nav { position: sticky; top: 0; z-index: 50; background: var(--lit); }
 .nav .wrap { display: flex; align-items: center; gap: 48px; min-height: 68px; }
 .brand { display: flex; align-items: center; gap: 11px; color: var(--text); font-size: 20px; font-weight: 700; letter-spacing: -.01em; text-decoration: none; }
-.brand img { width: 30px; height: 30px; }
+.brand svg { width: 30px; height: 30px; flex: none; }
+/* The two paths of the logo are its yellow line: it slides along the timeline under the pointer */
+.brand svg path { transition: transform .6s var(--ease); }
+.brand:hover svg path, .brand:focus-visible svg path { transform: translateX(-6px); }
+@media (prefers-reduced-motion: reduce) { .brand svg path { transition: none; } .brand:hover svg path, .brand:focus-visible svg path { transform: none; } }
 .nav ul { display: flex; align-items: center; gap: 28px; flex: 1; }
 .nav li:nth-last-child(2) { margin-left: auto; }
 .nav li a { color: var(--text-2); font-size: 16px; text-decoration: none; padding: 10px 0; }

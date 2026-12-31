@@ -30,7 +30,7 @@ const CSS = `
 :root{--table:#e6ebee;--lit:#f8fafb;--ink:#14232b;--soft:#4d616b;--line:#c6d0d5;--go:#0a5f7a;--fix:#a8321a;color-scheme:light}
 body{background:var(--table);color:var(--ink);font:500 16px/1.45 "Avenir Next",system-ui,sans-serif;font-variant-numeric:lining-nums;overflow-wrap:anywhere}
 header{display:flex;align-items:center;gap:52px;min-height:68px;padding:0 48px;background:var(--lit)}
-.brand{display:flex;align-items:center;gap:10px;color:inherit;text-decoration:none;min-height:44px}header b{font-size:20px;font-weight:700;letter-spacing:-.01em}
+.brand{display:flex;align-items:center;gap:10px;color:inherit;text-decoration:none;min-height:44px}header b{font-size:20px;font-weight:700;letter-spacing:-.01em}@media (prefers-reduced-motion:no-preference){.brand svg path{transition:transform .6s cubic-bezier(.2,.8,.2,1)}.brand:hover svg path,.brand:focus-visible svg path{transform:translateX(-6px)}}
 header nav{display:flex;gap:28px}header nav a{color:var(--soft);line-height:68px;text-decoration:none}header nav a:hover{color:var(--ink)}header nav [aria-current]{color:var(--ink);font-weight:600;box-shadow:inset 0 -3px var(--ink)}
 main{max-width:1440px;margin:0 auto;padding:32px 48px 64px}
 h1{font-size:34px;line-height:1.15;font-weight:700;letter-spacing:-.02em;text-wrap:balance}h2{font-size:19px;line-height:1.3;font-weight:700}h3{font-size:15px;font-weight:700;margin-bottom:6px}
