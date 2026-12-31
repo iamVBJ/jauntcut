@@ -71,7 +71,7 @@ screen does not.
 The design is code, so it runs in a sealed frame, at an address of its own that the app's page and its secret are closed to. It can
 reach its own photos, sounds and typefaces, and nothing else. See `scripts/live.ts`.
 
-**Finish.** The files are packed for posting by hand. **I posted it** asks where and when, so the post counts as covered.
+**Finish.** The files are packed for posting by hand. **I posted it** asks where and when, so the post counts as covered. It then stands under “out” on the Posts page. The same button is on the page of every packed post, also of one made without these steps.
 
 **Going back.** Changing something approved undoes its own approval and those after it. The screen says first what that costs.
 

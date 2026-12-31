@@ -51,7 +51,7 @@ a{color:var(--go)}.card{display:block;color:inherit;text-decoration:none}.card:h
 .big{--tall:min(68vh,640px);display:flex;justify-content:center}.post .big{--tall:min(60vh,640px)}.big img{max-height:var(--tall);width:auto;height:auto}.big video{width:min(100%,calc(var(--tall)*.5625));aspect-ratio:9/16;background:var(--ink)}.post .note{margin-top:14px}.big .words{width:360px;height:var(--tall);font-size:26px;padding:40px 30px;line-height:1.3}
 .film{display:flex;gap:4px;justify-content:center;flex-wrap:wrap;margin-top:18px}.film button{font:inherit;font-size:14px;background:none;border:0;padding:3px;cursor:pointer;color:var(--soft)}.film img,.film .play{width:52px;margin-bottom:3px}.film .play{display:grid;place-items:center;height:92px;background:var(--ink);color:#fff;font-size:26px}.film .play::before{margin:0 0 0 3px}.film .has{color:var(--fix);font-weight:700}.film [aria-pressed=true]{box-shadow:0 0 0 2.5px var(--ink);color:var(--ink)}
 .todo>li{display:flex;gap:14px;padding:12px 0;border-bottom:1px solid var(--line)}.todo button{font:inherit;font-weight:700;color:var(--fix);background:none;border:0;cursor:pointer;min-width:36px;min-height:36px;margin:-6px 0;text-align:left;text-decoration:underline;text-underline-offset:3px;align-self:start}.todo i{font-style:normal;min-width:36px}
-.side>*+*{margin-top:14px}.side h3{margin:26px 0 0}.panel{background:var(--lit);border-radius:9px;padding:16px 18px;white-space:pre-wrap;max-height:240px;overflow:auto;font-size:15px}
+.side>*+*{margin-top:14px}.noted{margin:8px 0 28px;padding-top:26px;border-top:1px solid var(--line)}.side h3{margin:26px 0 0}.panel{background:var(--lit);border-radius:9px;padding:16px 18px;white-space:pre-wrap;max-height:240px;overflow:auto;font-size:15px}
 .hand{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:clamp(36px,5vw,64px);align-items:start}
 .swipe{position:relative;max-width:560px;margin-top:22px}.track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}.track::-webkit-scrollbar{display:none}.track img{width:100%;flex:none;scroll-snap-align:start}
 .swipe .go{position:absolute;top:calc(50% - 32px);width:38px;height:38px;border:0;border-radius:50%;background:#ffffffe6;color:var(--ink);font:700 20px/1 system-ui;cursor:pointer}.go.back{left:10px}.go.on{right:10px}.go[hidden]{display:none}
@@ -174,7 +174,7 @@ export const postsPage = (all: Card[], given: IdeaList | { why: string } | undef
   const dates = why !== undefined ? `<aside class="dates"><h2>Dates coming up</h2><p class="fix">${safe(why)}</p></aside>` : soon.length ? `<aside class="dates"><h2>Dates coming up</h2><ul>${soon.slice(0, 5).map((i) => `<li><b>${date(i.now.date!, { day: "numeric", month: "short" })}</b><span>${safe(i.title)}</span></li>`).join("")}</ul><p><a href="/ideas">See all ${ideas!.ideas.length} ideas</a></p></aside>` : "";
   const first = `<section><div class="top"><h1>${all.length ? `${many(ready.length, "post is", "posts are")} ready to go out` : "No posts yet"}</h1><a class="b" href="/create">Create post</a></div>${ready.length ? `<div class="making ready">${ready.map(small).join("")}</div>` : `<p class="soft">${all.length ? "What is being made is below." : "Create post takes you from an idea to a folder ready to post."}</p>`}</section>`;
   return page("Posts", "Posts", `${first}
-${row(`${COUNT[unread.length] ?? unread.length} can’t be read`, unread)}${row(many(making.length, "is being made", "are being made"), making)}${row(many(out.length, "is out or on its way", "are out or on their way"), out)}${dates}
+${row(`${COUNT[unread.length] ?? unread.length} can’t be read`, unread)}${row(many(making.length, "is being made", "are being made"), making)}${row(many(out.length, "is out", "are out"), out)}${dates}
 ${filed.length ? `<section><h1 class="s">Filed away</h1><p class="soft">${filed.map(safe).join(", ")}</p></section>` : ""}`);
 };
 
@@ -190,7 +190,7 @@ export const requestFor = ({ card, fixes }: Detail) => [
 const inWizard = (c: Card) => c.kind === "story" || c.kind === "carousel";
 const stepList = (d: Detail) => `<ol class="steps">${d.steps.map((s) => `<li class="${s.state === "fix" ? "fix-it" : s.state}"><b>${s.name}</b><span>${safe(s.says)}</span></li>`).join("")}</ol>`;
 
-const handPage = (d: Detail) => {
+const handPage = (d: Detail, posted: string) => {
   const { card: c } = d, h = d.hand!, slides = c.kind === "carousel", n = c.pictures.length;
   const steps: [string, string][] = [
     h.packed
@@ -205,14 +205,15 @@ const handPage = (d: Detail) => {
     ? `<div class="swipe"><div class="track" tabindex="0" aria-label="The slides, in order">${c.pictures.map((p) => `<img src="${pictureAt(c, p)}" alt="${safe(h.alts[p.n - 1] ?? `Picture ${p.n}`)}">`).join("")}</div><button type="button" class="go back" aria-label="The one before">‹</button><button type="button" class="go on" aria-label="The next one">›</button><div class="dots">${c.pictures.map(() => "<i></i>").join("")}</div></div>`
     : "";
   return page(c.title, "Posts", `<div class="hand"><div><p class="soft">${sort(c)}${h.freshUntil ? `. Its facts count as fresh until ${date(h.freshUntil)}` : ""}${h.undated ? `. ${undatedSays(h.undated)}` : ""}</p><h1>${safe(c.title)}</h1>${d.video && !slides ? `<div class="big" style="margin-top:22px">${player(c)}</div>` : film}</div>
-<div><ol class="do">${steps.map(([title, body], i) => `<li><b>${i + 1}</b><div><h2>${title}</h2>${body}</div></li>`).join("")}</ol>${h.packed ? `<p><a href="/steps/${c.slug}" target="_blank">Every step in full, app by app</a></p>` : ""}${notes(c)}${inWizard(c) ? `<p><a class="b q" href="/create/${c.slug}">Change this post</a></p>` : ""}</div></div>`);
+<div><ol class="do">${steps.map(([title, body], i) => `<li><b>${i + 1}</b><div><h2>${title}</h2>${body}</div></li>`).join("")}</ol>${posted ? `<section class="side noted">${posted}</section>` : ""}${h.packed ? `<p><a href="/steps/${c.slug}" target="_blank">Every step in full, app by app</a></p>` : ""}${notes(c)}${inWizard(c) ? `<p><a class="b q" href="/create/${c.slug}">Change this post</a></p>` : ""}</div></div>`);
 };
 // `inSteps`: the steps beside them say some already.
 const notes = (c: Card, inSteps = false) => c.notes.filter((n) => !inSteps || !/^(no caption yet|\d+ problems? in the script)/.test(n)).map((n) => `<p class="soft">${safe(big(n))}</p>`).join("");
 
-export const detailPage = (d: Detail) => {
+// `posted`: where it was noted as posted, and the button for that. Empty until it is packed.
+export const detailPage = (d: Detail, posted = "") => {
   const { card: c, fixes } = d;
-  if (d.hand) return handPage(d);
+  if (d.hand) return handPage(d, posted);
   const wrong = new Set(fixes.map((f) => f.at)), n = c.pictures.length;
   const drawn = (at?: number) => c.pictures.find((p) => p.n === at), start = fixes.map((f) => drawn(f.at)).find((p) => p) ?? c.pictures[0];
   // The video comes first where there is one, and the pictures are under it to choose from.
@@ -225,7 +226,7 @@ export const detailPage = (d: Detail) => {
   };
   return page(c.title, "Posts", `<div class="post"><div class="about"><p class="soft">${sort(c)}</p><h1 class="s">${safe(c.title)}</h1></div><section>${shown}</section>
 <div class="side"><h2>${fixes.length ? `${fixes.length} thing${fixes.length === 1 ? "" : "s"} to fix` : "Where it stands"}</h2><p${c.phase === "unread" ? ' class="fix"' : ""}>${safe(plainly(c.stage))}.</p>${list("Pictures")}${list("Slides")}${list("Words")}${notes(c, true)}
-${inWizard(c) && c.phase === "making" ? `<p><a class="b" href="/create/${c.slug}">${big(nextFor(c)!.says)}</a></p>` : inWizard(c) && c.phase === "out" ? `<p><a class="b q" href="/create/${c.slug}">Change this post</a></p>` : ""}${c.phase === "out" ? "" : `<p>${copy("Copy as a request", requestFor(d), c.kind === "story" || c.kind === "carousel")}</p><p class="soft">Paste it to your assistant. It fixes the files, and this page follows.</p>`}</div>${stepList(d)}</div>`);
+${inWizard(c) && c.phase === "making" ? `<p><a class="b" href="/create/${c.slug}">${big(nextFor(c)!.says)}</a></p>` : inWizard(c) && c.phase === "out" ? `<p><a class="b q" href="/create/${c.slug}">Change this post</a></p>` : ""}${c.phase === "out" ? "" : `<p>${copy("Copy as a request", requestFor(d), c.kind === "story" || c.kind === "carousel")}</p><p class="soft">Paste it to your assistant. It fixes the files, and this page follows.</p>`}${c.phase === "out" ? posted : ""}</div>${stepList(d)}</div>`);
 };
 
 // ---- ideas ----

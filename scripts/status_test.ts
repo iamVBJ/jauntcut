@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
 import { estimateVoice } from "../src/story/timing";
+import { Memory } from "./memory";
 import { type Step, stepOf } from "./next-step";
 import { pack } from "./pack";
 import { passed } from "./post-files";
@@ -83,6 +84,37 @@ test("a carousel is followed from its first word to filing away", async () => {
   says(await s.step(), /packed/, /out\/packs\/tide\/steps\.html.*npm run results tide/);
   s.put({ "results.json": JSON.stringify([{ post: "tide", where: "insta", kind: "tip", format: "carousel", posted: "2026-12-10", read: "2026-12-20", views: 10 }]) });
   says(await s.step(), /results/, /npm run post-topic tide/);
+});
+test("a post is out as soon as it is noted as posted, wherever that was, and ready again when the note is taken back", async () => {
+  const s = folder(), at = async () => { const { phase, stage, next } = await s.step(); return { phase, stage, next }; };
+  s.put({
+    "topics/tide/carousel.ts": carousel(), "topics/tide/slides.tsx": "", "topics/tide/map.json": "[]", "out/carousels/tide/look.jpg": jpg,
+    "out/carousels/tide/caption.txt": "Slow days in Galle. #galle\n", ...Object.fromEntries(SLIDES.map((_, i) => [`out/carousels/tide/${i + 1}.jpg`, jpg])),
+  });
+  await s.packed();
+  const ready = await at(), memory = new Memory(s.root);
+  try {
+    assert.equal(ready.phase, "ready");
+    assert.match(ready.stage, /^packed.*not noted as posted/);
+    memory.addPosted({ post: "coast", where: "Instagram", day: "2026-12-23" });
+    assert.deepEqual(await at(), ready, "another post's note says nothing of this one");
+    memory.addPosted({ post: "tide", where: "Instagram", day: "2026-12-23" });
+    const out = await at();
+    assert.deepEqual([out.phase, out.stage], ["out", "posted on Instagram, 23 December 2026"]);
+    assert.match(out.next, /a week after.*npm run results tide Instagram views=/);
+    assert.deepEqual(await stepOf("tide", s.root, NOW, memory), await s.step(), "with the memory that is open, or its own");
+    memory.addPosted({ post: "tide", where: "My blog", day: "2026-12-24" });
+    assert.equal((await at()).stage, "posted on Instagram, 23 December 2026, and on My blog, 24 December 2026");
+    s.put({ "topics/tide/slides.tsx": "// changed since" });
+    assert.equal((await at()).phase, "out", "how its files stand no longer matters");
+    s.put({ "topics/tide/slides.tsx": "", "out/carousels/tide/look.jpg": jpg, ...Object.fromEntries(SLIDES.map((_, i) => [`out/carousels/tide/${i + 1}.jpg`, jpg])) });
+    await s.packed();
+    memory.dropPosted("tide", "Instagram");
+    memory.dropPosted("tide", "My blog");
+    assert.deepEqual(await at(), ready);
+  } finally {
+    memory.close();
+  }
 });
 test("a map asked for in the words is cut before the slides are designed", async () => {
   const s = folder();

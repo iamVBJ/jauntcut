@@ -27,6 +27,7 @@ import { type StudyStep, studyStep } from "./wizard/study-page";
 import { learnActions, learnStart, videoPage, watchPage } from "./wizard/learn";
 import { stillsOf } from "./wizard/learn-files";
 import { loadCarousel, loadStory } from "./wizard/files";
+import { postedActions, postedPart } from "./wizard/posted";
 import { stateOf } from "./wizard/state";
 import { MODULES } from "./wizard/steps";
 import { styleWrong } from "./wizard/style-keep";
@@ -66,7 +67,7 @@ const find = async (root: string, url: URL, now: Date, memory: Memory): Promise<
     return real ? { file: real, type: file.endsWith(".png") ? "image/png" : "image/jpeg" } : undefined;
   }
   if (n !== undefined) return undefined;
-  if (what === "post") return { html: detailPage(await detail(slug, root, now, memory)) };
+  if (what === "post") return { html: detailPage(await detail(slug, root, now, memory), postedPart({ root, now, memory }, slug)) };
   if (what === "video") {
     const file = really(root, join(root, videoOf(slug)), join("out", "instagram"));
     return file ? { file, type: "video/mp4" } : undefined;
@@ -215,8 +216,9 @@ const checkStep = async (ctx: Ctx, step: string, slug: unknown): Promise<string>
   if (typeof slug !== "string" || !slugsIn(ctx.root).includes(slug)) throw new No(404, "This post isn’t there, or it was filed away");
   return slug;
 };
+const NOTED = Object.values(postedActions); // what was done outside waits for no approval
 const answer = async (ctx: Ctx, step: string, run: Action, body: Body): Promise<Reply> => {
-  if (isStep(step) && step !== "idea" && step !== "directions") {
+  if (!NOTED.includes(run) && isStep(step) && step !== "idea" && step !== "directions") {
     const { open } = await stateOf(ctx.memory, ctx.root, body.slug as string);
     if (!open.includes(step)) throw new No(409, "This step isn’t open yet: approve the one before it first");
     const wrong = styleWrong(ctx.root, body.slug as string);

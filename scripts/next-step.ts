@@ -10,18 +10,22 @@ import { spokenText } from "../src/story/timing";
 import { ALTS, hasPhotos } from "./alts";
 import { checkCarousel } from "./carousel-rules";
 import { type Kind, MAIN, SLUG } from "./mcp-files";
-import { type Memory, resultsIn } from "./memory";
+import { type Memory, postedIn, resultsIn } from "./memory";
 import { readyToPack } from "./pack";
 import { changedSince, hasPassed } from "./post-files";
 import { type HandPost, tooOld } from "./post-rules";
 import { checkScript } from "./script-rules";
 import { list, readJson } from "./topic-files";
 
-// `phase`: still being made, ready for you to post, or sent, on its way out or posted.
+// `phase`: still being made, ready for you to post, or noted as posted.
 export type Step = { kind?: Kind; phase: "making" | "ready" | "out"; stage: string; next: string; notes: string[] };
 
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 export const dayOf = (d: Date) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+
+const longDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+// A place can have any name, and stands in a command to copy.
+const inCommand = (where: string) => (/^[\w@.-]+$/.test(where) ? where : `'${where.replace(/'/g, "'\\''")}'`);
 
 // Whether a file was made after all it was made from.
 export const newest = (root: string, made: string, from: string[]) => {
@@ -62,6 +66,8 @@ export const stepOf = async (slug: string, root: string, now: Date, memory?: Mem
   const noted = resultsIn(root, memory).filter((r) => r.post === slug).map((r) => r.where);
   const results = (where: string) => `a week after it went out: npm run results ${slug} ${where} views=...`;
   if (noted.length) return out(`posted, results noted for ${[...new Set(noted)].join(", ")}`, `once you are done with it: npm run post-topic ${slug}`);
+  const posted = postedIn(root, memory).filter((p) => p.post === slug);
+  if (posted.length) return out(`posted on ${posted.map((p) => `${p.where}, ${longDay(p.day)}`).join(", and on ")}`, results(inCommand(posted[0].where)));
 
   // ---- making it ----
   const post: HandPost = has(mine("post.ts")) ? ((await load("post.ts")).post ?? {}) : {};
@@ -128,7 +134,7 @@ export const stepOf = async (slug: string, root: string, now: Date, memory?: Mem
   if (problems.length) return say(`can't be packed: ${problems[0]}${problems.length > 1 ? `, and ${count(problems.length - 1, "more problem")}` : ""}`, `put it right, then: npm run pack ${slug}`);
   const steps = `out/packs/${slug}/steps.html`;
   if (!newer(steps, [file, mine("post.ts"), mine(ALTS)])) return say("ready to pack for posting by hand", `npm run pack ${slug}`, "ready");
-  return say("packed. Whether you posted it by hand is not known here", `open ${steps} and post it. Then, ${results("<account>")}`, "ready");
+  return say("packed, and not noted as posted", `open ${steps} and post it. Then, ${results("<account>")}`, "ready");
 };
 
 // For the end of a command that went well.

@@ -486,3 +486,12 @@ export const resultsIn = (root: string, memory?: Memory): Reading[] => {
     if (!memory) open?.close();
   }
 };
+// Where and when posts were noted as posted, for who only looks.
+export const postedIn = (root: string, memory?: Memory): Posted[] => {
+  const open = memory ?? (existsSync(join(root, DB)) ? new Memory(root) : undefined);
+  try {
+    return open?.posted() ?? [];
+  } finally {
+    if (!memory) open?.close();
+  }
+};

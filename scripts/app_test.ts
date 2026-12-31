@@ -1,7 +1,7 @@
 // What the screen in the browser shows, worked out from real files in a folder of its own. That looking at it
 // changes nothing, that only its own pages can ask it to do something, and that the wizard's steps keep their order.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -13,6 +13,8 @@ import { CLIENT } from "./app-client";
 import { cards, detail, ideaList, picturesOf } from "./app-data";
 import { type AppOptions, appServer } from "./app";
 import { plainly } from "./app-pages";
+import { Memory } from "./memory";
+import { pack } from "./pack";
 import { approve, stateOf } from "./wizard/state";
 import { setUp } from "./wizard/testing";
 import { type Body, type Ctx, Refused, type StepModule, type StepName, STEPS } from "./wizard/types";
@@ -669,4 +671,46 @@ test("closing it stops the jobs before the memory is closed", async () => {
   const s = await serve(root, () => NOW, { memory: Object.assign(w.memory, {}), runner: { ...w.ctx.runner, close: async () => { await new Promise((ok) => setTimeout(ok, 20)); order.push(`runner, ${w.memory.jobs().length} jobs`); } } });
   await Promise.all([(s as ReturnType<typeof appServer>).finish(), (s as ReturnType<typeof appServer>).finish()]);
   assert.deepEqual(order, ["runner, 0 jobs"]);
+});
+
+// ---- noting that a post is out ----
+test("a packed post is noted as posted on its own page, also one nobody approved step by step", async () => {
+  const { root, put } = folder(), slide = (kind: string, what: string) => ({ kind, alt: `The ${what} of the fort`, words: { a: `About the ${what}` } });
+  const slides = [slide("cover", "gate"), slide("tip", "tower"), slide("tip", "wall"), slide("tip", "well"), slide("summary", "lighthouse")];
+  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=red:s=1080x1350", "-frames:v", "1", "-update", "1", "-pix_fmt", "yuvj420p", "-bitexact", join(root, "a.jpg")]);
+  const jpg = readFileSync(join(root, "a.jpg")), made = (slug: string) => ({
+    [`topics/${slug}/carousel.ts`]: `export const carousel = ${JSON.stringify({ slug, title: "Galle", type: "tips", slides, caption: "Slow days in Galle. #galle", facts: [] })};`, [`topics/${slug}/slides.tsx`]: "",
+  });
+  for (const slug of ["fort", "wall"]) {
+    put(made(slug));
+    put({ [`out/carousels/${slug}/look.jpg`]: jpg });
+    put({ [`out/carousels/${slug}/caption.txt`]: "Slow days in Galle. #galle\n", ...Object.fromEntries(slides.map((_, i) => [`out/carousels/${slug}/${i + 1}.jpg`, jpg])) });
+  }
+  assert.deepEqual((await pack("fort", root, NOW)).problems, []);
+  const memory = new Memory(root), s = await serve(root, () => NOW, { memory }), { port } = s.address() as AddressInfo;
+  try {
+    const page = async (path: string) => (await ask(s, path)).body.toString().replace(/<(script|style)\b.*?<\/\1>/gs, "");
+    const secret = /name="jauntcut" content="([^"]+)"/.exec(await page("/"))![1];
+    const press = async (name: string, body: object) => {
+      const r = await ask(s, `/do/finish/${name}`, { method: "POST", headers: { origin: `http://localhost:${port}`, "content-type": "application/json", "x-jauntcut": secret }, body: JSON.stringify(body) });
+      return [r.status, (JSON.parse(r.body.toString()) as { why?: string }).why];
+    };
+    const button = (name: string) => new RegExp(`data-do="finish/${name}"`);
+    assert.match(await page("/post/fort"), button("posted"));
+    assert.doesNotMatch(await page("/post/wall"), button("posted"), "not packed yet");
+    assert.match((await press("posted", { slug: "wall", where: "Instagram", day: "2026-12-28" })).join(" "), /Make the files first/);
+    assert.equal((await press("pack", { slug: "fort" }))[0], 409, "what makes files still waits for the approvals");
+    assert.deepEqual(await press("posted", { slug: "fort", where: "Instagram", day: "2026-12-28" }), [200, undefined]);
+    assert.deepEqual(memory.posted(), [{ post: "fort", where: "Instagram", day: "2026-12-28" }]);
+    const list = await page("/"), out = list.indexOf("One is out<");
+    assert.ok(out > 0 && list.indexOf('href="/post/fort"') > out && list.indexOf('href="/post/wall"') < out, "only the one noted has moved");
+    // It can still be put right, noted for another place, or taken back.
+    for (const name of ["posted", "put-right", "not-posted"]) assert.match(await page("/post/fort"), button(name), name);
+    assert.deepEqual(await press("put-right", { slug: "fort", was: "Instagram", where: "YouTube", day: "2026-12-27" }), [200, undefined]);
+    assert.deepEqual(await press("not-posted", { slug: "fort", was: "YouTube" }), [200, undefined]);
+    assert.doesNotMatch(await page("/"), /One is out/);
+    assert.match((await press("posted", { slug: "../fort", where: "Instagram", day: "2026-12-28" })).join(" "), /^404 /);
+  } finally {
+    memory.close();
+  }
 });
