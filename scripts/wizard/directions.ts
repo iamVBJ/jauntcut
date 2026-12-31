@@ -16,6 +16,7 @@ import { isWhole, likeNotes } from "./idea-check";
 import { aboutIdea, big, coveredBy, coveredNote, inTongue, lastDay, marks, notReady, oldNotes, toPost } from "./idea-view";
 import { type Directions, type Picked, pickedOf, PHOTO_ID, directionsIn, directionsJobsFor, directionsFor, notedOf, offered, seriousOnes, smallFile, styleIn, unfitIn } from "./directions-plan";
 import { studiedFor } from "./directions-notes";
+import { startsWith } from "./styles-top";
 import { besides, builtOn, factsOf, inLanguage, KIND, strips, track } from "./directions-view";
 import { whole } from "./stands";
 import { type Format, refuseIfUsed, restartPost, settled, startPost } from "./start-post";
@@ -41,6 +42,16 @@ const oneOf = <T extends string>(b: Body, name: string, all: Record<T, unknown>,
   return v as T;
 };
 const formatIn = (b: Body): Format => ({ kind: oneOf(b, "kind", KIND, "Choose a video or a carousel"), look: oneOf(b, "look", LOOK, "Choose drawings or real photos"), language: oneOf(b, "language", NAMES, "Choose a language") });
+// Without an outline: in the style that was asked for, which says the format too, or as it was filled in. Whether a playful one suits the
+// subject is checked while outlines are made, so without them there is none.
+const PLAYFUL = "is a playful style, and only outlines are checked for whether it suits the subject";
+const byHand = (ctx: Ctx, b: Body): Format => {
+  const { style: id, series, styles } = b.told ? styleIn(ctx, b.told) : { styles: {} as Record<string, AnyStyle> };
+  if (id === undefined) return formatIn(b);
+  const style = styles[id];
+  if (style.tone === "playful") throw new Refused(`“${style.name}” ${PLAYFUL}. Make outlines first, or choose another style`);
+  return { kind: isDeck(style) ? "carousel" : "story", look: style.pictures, language: oneOf(b, "language", NAMES, "Choose a language"), style: { id, style }, ...(series === undefined ? {} : { series }) };
+};
 const theSlug = (ctx: Ctx, slug: string) => {
   if (!SLUG.test(slug) || !slugsIn(ctx.root).includes(slug)) throw new Refused("This post does not exist or was archived");
   return slug;
@@ -152,8 +163,12 @@ ${made && !other ? `<section class="direction"><div class="oh"><div><h2 class="s
     const styles = styleOptions(ctx, here && now!.kind === "story" ? (await loadStory(ctx.root, post)).series : undefined), wanted = ctx.memory.choices().style ?? (got?.series === undefined ? got?.style : `${SERIES}${got.series}`), told = styleField(styles, wanted !== undefined && styles.some((s) => s.value === wanted) ? wanted : "");
     const unfit = going ? undefined : unfitIn(last), other_ = unfit?.instead ? offered(ctx).find((s) => s.id === unfit.instead) : undefined;
     const picked = got && was?.job === got.job ? was.n : undefined, title = got ? "Choose an outline" : "Three ways to tell it";
-    const skip = more("Skip the outline", group(`<p>You choose the format here. The next step is ${STEP.words}, where the text is written.</p>${choose("kind", kindOptions(i), chosen.kind, "Format")}${choose("look", LOOKS, chosen.look, "Pictures")}${languages(ctx, i, "language", chosen.language)}
-<div class="acts">${post ? act(here ? "Start again with these choices" : "Use this idea", "directions/change", start, { look: "tint", ...(here ? { ask: "Start again with these choices? Jauntcut keeps a copy of the old version." } : {}) }) : act("Start without an outline", "directions/start", start, { look: "tint" })}</div>`, `format-${k.id}`), !!off && !got);
+    // What was asked for on the Styles or Series page, as long as it is there: the outlines that are shown may be older, and may have none of it.
+    const kept = ctx.memory.choices().style, waits = kept && styles.some((s) => s.value === kept) ? styleIn(ctx, kept) : undefined, its = waits?.style === undefined ? undefined : waits.styles[waits.style], row = ctx.memory.series().find((r) => r.id === waits?.series);
+    const elsewhere = its && got && !going && !unfit && kept !== (got.series === undefined ? got.style : `${SERIES}${got.series}`) ? `<div class="note"><p>These outlines are not ${row ? `for the series “${safe(row.name)}”` : `in the style “${safe(its.name)}”`}.</p><div class="acts">${act("Make new outlines", "directions/make", { idea: k.id, tongue: language, told: kept! }, { look: "tint", icon: "same", off })}</div></div>` : "";
+    const gets = its && its.tone !== "playful" ? { told: kept! } : {}, format = "told" in gets ? startsWith(ctx.memory, !!post) : `${its ? `<p>“${safe(its.name)}” ${PLAYFUL}. A post you start here does not use it.</p>` : ""}${choose("kind", kindOptions(i), chosen.kind, "Format")}${choose("look", LOOKS, chosen.look, "Pictures")}`;
+    const skip = more("Skip the outline", group(`<p>${"told" in gets ? "" : "You choose the format here. "}The next step is ${STEP.words}, where the text is written.</p>${format}${languages(ctx, i, "language", chosen.language)}
+<div class="acts">${post ? act(here ? "Start again with these choices" : "Use this idea", "directions/change", { ...start, ...gets }, { look: "tint", ...(here ? { ask: "Start again with these choices? Jauntcut keeps a copy of the old version." } : {}) }) : act("Start without an outline", "directions/start", { ...start, ...gets }, { look: "tint" })}</div>`, `format-${k.id}`), !!off && !got);
     return {
       title,
       body: `${head(title, { lead: got ? `Three short outlines of your idea${inLanguage(got.language)}. ${here ? "You can still choose another one" : `Choose one to start the post${post ? " again" : ""}`}. Its facts are checked in the next step, ${STEP.words}.` : "Jauntcut writes three short outlines of your idea. You choose one. Nothing else is made before that." })}
@@ -163,7 +178,7 @@ ${post ? `<div class="note"><p>If you ${here ? "change this" : "use this idea"},
 ${coveredNote(ctx, warned)}${warned.length ? `<div class="acts">${act("Find a different idea on this topic", "directions/angle", { idea: k.id, post: warned[0].post }, { look: "tint", icon: "ideas", off })}</div>` : ""}${oldNotes(i, dayOf(ctx.now))}
 ${going ? `${jobBox(going)}${askedWith(going)}<p class="soft">Jauntcut looks for photos first, so this takes a few minutes. You can leave this page${got ? ", or choose one of the outlines below" : ""}.</p>` : broke ? `${note(safe(broke), "warn")}${last.state === "failed" && raw ? more("Show details", `<p>${safe(raw)}</p>`) : ""}` : ""}
 ${unfit ? `${note(`<b>${safe(unfit.name)} doesn’t suit this subject.</b> ${safe(unfit.why)}`, "warn")}${other_ ? `<div class="acts">${act(`Use the style ${other_.style.name} instead`, "directions/make", { idea: k.id, tongue: language, told: other_.id }, { look: got ? "tint" : "main", off })}</div>` : ""}` : ""}
-${got ? `${strips({ id: k.id, root: ctx.root, idea: i, got, pick: start, says: here ? "Use this outline instead" : "Use this outline", picked, go: post && `/create/${post}`, off, busy })}
+${elsewhere}${got ? `${strips({ id: k.id, root: ctx.root, idea: i, got, pick: start, says: here ? "Use this outline instead" : "Use this outline", picked, go: post && `/create/${post}`, off, busy })}
 <section class="tint fits"><h2>None of these fits?</h2>${group(`<div class="op"><div>${field("wrong", "What is wrong with them? (optional)", { rows: 2, hint: "Example: too loud, too much like an advert, I have seen this before" })}<p class="soft fine">What you write is also remembered for later posts.</p>${builtOn(notedOf(got, i), i, true)}</div><div>${told}${tongue}</div></div><div class="acts">${act("Make three new outlines", "directions/others", { idea: k.id, job: got.job }, { look: "tint", icon: "same", off: off ?? busy })}</div>`, `others-${k.id}`)}${skip}</section>`
     : going ? skip : `<section class="tint fits">${group(`<div class="op even"><div>${told}</div><div>${tongue}</div></div>${builtOn(studiedFor(ctx.memory, i), i, false)}<div class="acts">${act("Show me three outlines", "directions/make", { idea: k.id }, { look: unfit && other_ ? "tint" : "main", icon: "outline", off })}</div>${off ? "" : workNote()}`, `make-${k.id}`)}${skip}</section>`}`,
     };
@@ -198,13 +213,13 @@ ${got ? `${strips({ id: k.id, root: ctx.root, idea: i, got, pick: start, says: h
       return think(ctx, k, `Changing the outline “${plan.name}”`, { language: got.language, ...again(ctx, got), studied: notedOf(got, k.idea), from: job, n, wish });
     },
     async start(ctx, body) {
-      const k = theIdea(ctx, number(body, "idea")), f = formatIn(body);
+      const k = theIdea(ctx, number(body, "idea")), f = byHand(ctx, body);
       notMeanwhile(k, body);
       return { go: `/create/${await startPost(ctx, k, f)}/words` };
     },
     async change(ctx, body) {
       const slug = theSlug(ctx, text(body, "slug"));
-      return { go: `/create/${await restartPost(ctx, slug, theIdea(ctx, number(body, "idea")), formatIn(body))}/words` };
+      return { go: `/create/${await restartPost(ctx, slug, theIdea(ctx, number(body, "idea")), byHand(ctx, body))}/words` };
     },
     async look(ctx, body) {
       const slug = theSlug(ctx, text(body, "slug")), look = oneOf(body, "look", LOOK, "Choose drawings or real photos"), was = ctx.memory.post(slug);

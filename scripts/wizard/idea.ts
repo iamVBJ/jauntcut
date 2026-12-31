@@ -15,6 +15,7 @@ import { nearestIn } from "../similar";
 import { studiedFor } from "./directions-notes";
 import { directionsJobsFor, styleIn } from "./directions-plan";
 import { lastGathered } from "./leads";
+import { startsWith } from "./styles-top";
 import { type Body, type Ctx, type JobRecord, type KeptIdea, number, Refused, type StepModule, text } from "./types";
 import { act, empty, filterBox, group, head, jobBox, KIND_ICON, more, moreMenu, note, safe, sided, sideMenu, split, tag } from "./ui";
 
@@ -194,7 +195,7 @@ export const ideaStep: StepModule = {
       ...ORDER.filter((k) => !count(k)).map((k) => none(k, empty(big(nameOfKind(k)), KIND[k].is, act(`Find ideas about ${about(k)}`, "idea/explore", { topic: about(k), kind: k }, { icon: "find", off })))),
     ].join("");
     const typed = (main: boolean) => act("Find new ideas about “@@”", "idea/explore", {}, { look: main ? "main" : "tint", icon: "find", off }).replace("@@", "<span data-typed></span>");
-    const work = `${head(name)}
+    const work = `${head(name)}${startsWith(ctx.memory, !!post)}
 ${off ? note(`${safe(ASSISTANT.name)} is not connected, so Jauntcut can’t look for new ideas. <a href="/settings?part=assistant">Connect it in Settings</a>. You can still use the ideas in your list.`) : ""}${post ? note(`Choose a different idea for ${toPost(ctx.root, post)}.`) : ""}
 ${group(`<div class="look-for">${filterBox(LIST, SEARCH, { name: "topic", hint: SEARCH })}${ideas.length ? find(false) : ""}</div>
 ${before.join("")}${why ? note(`Your results could not be read, so the order does not use them: ${safe(why)}`, "warn") : ""}${broken.length ? note(`${many(broken.length, "idea")} could not be opened and ${broken.length === 1 ? "is" : "are"} not shown${named(broken)}.`, "warn") : ""}

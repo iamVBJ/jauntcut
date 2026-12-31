@@ -239,7 +239,7 @@ test("saved, it stands with the video styles under the name you gave it, and not
   assert.equal(go, `/styles?style=${own[0].id}`, "to the style itself, chosen on the shelf");
   assert.deepEqual([own.length, own[0].style.name, (own[0].style as Style).seconds, own[0].from], [1, "My line", [60, 75], { url: "https://www.youtube.com/watch?v=71Iau3a2L6w", by: "Some Maker", day: "2026-12-30" }]);
   nothingLeft(w, draft, job);
-  assert.match((await w.get("/styles")).body, /<h2 class="s">My line<\/h2>[^]*Learned from <a href="https:\/\/www\.youtube\.com\/watch\?v=71Iau3a2L6w"[^>]*>a post by Some Maker</);
+  assert.match((await w.get("/styles")).body, /<h2 class="s" id="name-[^"]+">My line<\/h2>[^]*Learned from <a href="https:\/\/www\.youtube\.com\/watch\?v=71Iau3a2L6w"[^>]*>a post by Some Maker</);
   refused(await w.press("save", form(job)), /already saved or deleted/);
   const again = await w.press("link", { link: "youtu.be/71Iau3a2L6w", as: "video" });
   assert.deepEqual([again.go, /already have a style from this post: “My line”/.test(again.say!)], [go, true]);
@@ -326,11 +326,11 @@ test("the file with the link is the person's alone, and one changed by hand open
 
 // ---- the thumbnail ----
 const COLOURS = ["red", "green", "blue", "yellow"], colour = (i: number) => jpegOf(COLOURS[Math.floor(i / 5)]);
-const cardOf = (html: string, name: string) => html.split("<button").find((a) => a.includes(`<b>${name}</b></button>`))!; // its tile on the shelf
+const cardOf = (html: string, name: string) => html.split("<button").find((a) => a.includes(`<b>${name}</b><small>`))!; // its tile on the shelf
 test("a saved style keeps one small collage of its video, and nothing else of the pictures", async () => {
   const w = await world(), { draft, job } = await learned(w, {}, colour), r = await w.press("save", form(job, { name: "My line" }));
   const { id } = w.memory.styles().find((s) => s.own)!;
-  assert.deepEqual([r.go, r.say], [`/styles?style=${id}`, "“My line” is saved. Press “Use for my next video” to use it"]);
+  assert.deepEqual([r.go, r.say], [`/styles?style=${id}`, "“My line” is saved. Press “Create video” to use it"]);
   nothingLeft(w, draft, job);
   assert.deepEqual(readdirSync(join(w.root, THUMBS)), [`${id}.jpg`]);
   assert.deepEqual([statSync(join(w.root, THUMBS)).mode & 0o777, statSync(join(w.root, THUMBS, `${id}.jpg`)).mode & 0o777], [0o700, 0o600], "for this person alone");
@@ -348,7 +348,7 @@ test("a post made in the style stands on its tile first, then the collage, then 
   w.put({ "topics/tide/story.ts": `export const story = ${JSON.stringify({ slug: "tide", title: "The wave", lines: [], sources: [] })};\n` });
   keepStyle(w.root, "tide", { id, style });
   assert.match(await card(), /src="\/styles\/thumb\//, "one that has no pictures yet takes nothing away");
-  assert.match((await w.get("/styles")).body, /Used in <a href="\/post\/tide">The wave<\/a>/);
+  assert.match((await w.get("/styles")).body, /<h3>Your posts in this style<\/h3><p><a href="\/post\/tide">The wave<\/a>/);
   w.put({ "out/stories/tide/1.png": "x" });
   assert.match(await card(), /src="\/picture\/tide\/1\?/);
   assert.doesNotMatch(await card(), /styles\/thumb/);
@@ -392,7 +392,7 @@ test("without a collage the style is saved all the same, and the page says so", 
     if (how === "no room") writeFileSync(join(w.root, THUMBS), "a file where the folder should be");
     if (how === "swept") assert.match((await w.get(`/styles/learn/video?job=${job}`)).body, /The pictures were deleted after one day\. You can still save the style\. Its thumbnail is then a cover made from its name\./);
     const r = await w.press("save", form(job, { name: "My line" }));
-    assert.deepEqual([r.status, r.say], [200, "“My line” is saved. Its picture is a cover made from its name. Press “Use for my next video” to use it"], how);
+    assert.deepEqual([r.status, r.say], [200, "“My line” is saved. Its picture is a cover made from its name. Press “Create video” to use it"], how);
     nothingLeft(w, draft, job);
     assert.match(cardOf((await w.get("/styles")).body, "My line"), /<span class="face cover /);
   }

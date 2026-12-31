@@ -138,4 +138,4 @@ export const copyThumb = (root: string, from: string, to: string) => {
   if (as) inPlace(root, to, (f) => writeFileSync(f, as, { mode: 0o600 }), AS);
 };
 export const dropThumb = (root: string, id: string) => { if (OWN.test(id)) for (const end of [...Object.values(END), AS]) rmSync(fileOf(root, id, end), { force: true }); };
-export const saidSaved = (name: string, kind: Kind, thumb: boolean) => `“${name}” is saved${thumb ? "" : ". Its picture is a cover made from its name"}. Press “Use for my next ${kind}” to use it`;
+export const saidSaved = (name: string, kind: Kind, thumb: boolean) => `“${name}” is saved${thumb ? "" : ". Its picture is a cover made from its name"}. Press “Create ${kind}” to use it`;

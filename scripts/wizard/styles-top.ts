@@ -1,5 +1,6 @@
-// What stands above both halves of the Styles page: its name, the two halves, and what is chosen for the next post where the shelf
-// below can't show it.
+// What both halves of the Styles page have: its name and the way to the other half, the button that starts a post in a style, and the way
+// to a new one. Where the idea for that post is chosen, a line says the style it will have (startsWith).
+import { icon } from "../look/icons";
 import type { Memory } from "../memory";
 import { isDeck, SERIES } from "../styles";
 import { FROM, LEARN_FROM } from "./learn-files";
@@ -10,21 +11,19 @@ export type Half = "videos" | "carousels";
 export const HALF = { videos: "/styles", carousels: "/styles?for=carousels" } as const;
 export const LEARNED = "/styles/learned"; // what carousels have in common
 const LEAD = {
-  videos: "A style decides how a video tells its story. Jauntcut chooses one that fits each idea, unless you choose one here. Every video still gets its own pictures and colours.",
-  carousels: "A style decides how a carousel tells its story. Jauntcut chooses one that fits each idea, unless you choose one here. Every carousel still gets its own pictures and colours.",
+  videos: "A style is how a video tells its story. Jauntcut picks one that fits, unless you choose one here.",
+  carousels: "A style is how a carousel tells its story. Jauntcut picks one that fits, unless you choose one here.",
 } as const;
-export const CHOOSE = "Let Jauntcut choose";
-// Where a style stands on the shelf, chosen.
+// Starts a post in a style, or in a series: it is kept, and the page where its idea is chosen opens.
+export const create = (as: Kind, does: "styles/use" | "series/use", style: string, about: string, look: "main" | "tint" = "main") => act(`Create ${as}`, does, { style }, { look, icon: "plus", about });
+// A style, open over the page.
 export const toStyle = (id: string, deck: boolean) => `/styles?${deck ? "for=carousels&" : ""}style=${encodeURIComponent(id)}`;
-// What the next post will use, once a style or a series is chosen.
-export const nextUses = (memory: Memory): string | undefined => {
+// On the page of the ideas: what the next post will be told in, and the way out of it. It is for one post, whichever way that is started.
+// `again`: for a post that is there, which keeps its number if it is in that series already.
+export const startsWith = (memory: Memory, again = false): string => {
   const { style } = memory.choices(), r = memory.series().find((x) => `${SERIES}${x.id}` === style), s = memory.styles().find((k) => k.id === style)?.style;
-  return r ? `Your next video is number ${r.next} in the series “${r.name}”` : s && `Your next ${isDeck(s) ? "carousel" : "video"} uses the style “${s.name}”`;
-};
-// Only for a series, or a style of the other half: one of this half has its mark on the shelf.
-const nextLine = (half: Half, memory: Memory) => {
-  const { style } = memory.choices(), s = memory.styles().find((k) => k.id === style), here = s && !s.hidden && isDeck(s.style) === (half === "carousels"), says = here ? undefined : nextUses(memory);
-  return says ? `<div class="note"><div class="acts"><span>${safe(says)}.</span>${act(CHOOSE, "styles/unuse", {}, { look: "text" })}</div></div>` : "";
+  const what = r ? `Series: ${r.name}${again ? "" : `, video ${r.next}`}` : s && `Style: ${s.name}`;
+  return what ? `<div class="note in-style">${icon(r ? "series" : "styles")}<b>${safe(what)}</b>${act("Remove", "styles/unuse", {}, { look: "text", about: r?.name ?? s?.name })}</div>` : "";
 };
 // The two ways to a new style, where it is not known which.
 export const LEARNS = () => `<div class="acts">${(["video", "carousel"] as const).map((k) => toLink(FROM[k], LEARN_FROM[k], { look: "tint", icon: k })).join("")}</div>`;
@@ -35,4 +34,4 @@ export const learnNew = (half: Half, none: boolean): string => {
   return none ? `<div class="empty"><h2>No ${as} styles yet</h2><p>${WHAT(as)}</p><div class="acts">${toLink(FROM[as], LEARN_FROM[as], { icon: as })}</div></div>${seen}`
     : `<section class="learn-new"><h2>Learn a new style</h2><p>${WHAT(as)}</p><div class="acts">${toLink(FROM[as], LEARN_FROM[as], { look: "tint", icon: as })}</div>${seen}</section>`;
 };
-export const stylesTop = (half: Half, memory: Memory): string => `${head("Styles", { lead: LEAD[half], right: segments("Styles for", [{ to: HALF.videos, label: "Videos", icon: "video", on: half === "videos" }, { to: HALF.carousels, label: "Carousels", icon: "carousel", on: half === "carousels" }]) })}${nextLine(half, memory)}`;
+export const stylesTop = (half: Half): string => head("Styles", { lead: LEAD[half], right: segments("Styles for", [{ to: HALF.videos, label: "Videos", icon: "video", on: half === "videos" }, { to: HALF.carousels, label: "Carousels", icon: "carousel", on: half === "carousels" }]) });

@@ -17,6 +17,7 @@ import { lookStep } from "./wizard/look";
 import { stateOf } from "./wizard/state";
 import { keepStyle, styleOf } from "./wizard/style-keep";
 import { jpegOf, setUp } from "./wizard/testing";
+import { startsWith } from "./wizard/styles-top";
 
 const servers: Server[] = [];
 after(() => servers.forEach((s) => s.close()));
@@ -53,8 +54,8 @@ const typed = (id: string, s: Style, more: object = {}) => ({
   least: String(s.seconds[0]), most: String(s.seconds[1]), good: s.good.join("\n"), never: s.never.join("\n"), avoid: s.avoid.join("\n"), ...more,
 });
 // What is known of one style, and its tile on the shelf.
-const aboutOf = (html: string, name: string) => html.split("data-panel").find((p) => p.includes(`<h2 class="s">${name}</h2>`))!;
-const tileOf = (html: string, name: string) => html.split("<button").find((t) => t.includes(`<b>${name}</b></button>`))!;
+const aboutOf = (html: string, name: string) => html.split("data-panel").find((p) => new RegExp(`<h2 class="s" id="name-[^"]+">${name}</h2>`).test(p))!;
+const tileOf = (html: string, name: string) => html.split("<button").find((t) => t.includes(`<b>${name}</b><small>`))!;
 const refused = (r: { status: number; why?: string }, why: RegExp) => (assert.equal(r.status, 400, r.why ?? "it gave no reason"), assert.match(r.why ?? "", why));
 
 test("the page stands in the menu and shows every style there is, with what it is for", async () => {
@@ -70,9 +71,14 @@ test("the page stands in the menu and shows every style there is, with what it i
     assert.deepEqual([example.status, example.type, example.data.equals(readFileSync(join(EXAMPLES, `${id}.jpg`)))], [200, "image/jpeg", true], id);
   }
   assert.doesNotMatch(html, /No example yet/);
-  // The pane is beside the shelf, says whose it is, and begins with the picture that was pressed.
-  assert.match(html, /<div class="split styles"><div class="work">.*class="shelf".*<\/div><aside class="aside" aria-label="The style you chose"><div data-under="style">/s);
-  for (const { id, style } of FIRST) assert.match(aboutOf(html, style.name), new RegExp(`<div class="whose"><span class="face"><img src="/styles/example/${id}"[^>]*></span><div><p class="soft">Selected style</p><h2 class="s">`));
+  // The page itself has only pictures and names. What is known of each waits in a sheet that is closed.
+  assert.match(html, /<div class="shelf"[^>]*>(<button[^>]* data-tile="style-[^"]+"[^>]* aria-haspopup="dialog".*?<\/button>)+<\/div>\s*<dialog class="popup" data-sheet="style">/s);
+  assert.doesNotMatch(html, /See this style/, "no words over the picture: it is pressed itself");
+  const page = html.replace(/<dialog class="popup".*<\/dialog>/s, "");
+  for (const { style: s } of FIRST) assert.ok(page.includes(`<b>${s.name}</b>`) && !page.includes(s.says.slice(1)) && !page.includes("Good for"), s.name);
+  assert.equal(html.match(/<div id="style-[^"]+" class="about" data-panel hidden>/g)?.length, FIRST.length);
+  assert.doesNotMatch(html, /<aside class="aside"/);
+  for (const { style } of FIRST) assert.match(aboutOf(html, style.name), /<div class="title"><h2 class="s" id="name-[^"]+">[^<]*<\/h2><details class="menu" data-menu>[^]*data-leave aria-label="Close"[^]*data-turn="-1" aria-describedby="name-[^"]+"[^]*data-turn="1" aria-describedby="name-[^"]+"/);
   for (const p of ["nobody", "", "credits.json", "../credits", "..%2fcredits", "sea-chart.jpg", "sea-chart/1"]) assert.equal((await w.send("GET", `/styles/example/${p}`)).status, 404, p);
   assert.equal((await w.send("GET", "/styles/more")).status, 404);
   assert.equal((await w.send("GET", "/styles?change=nobody")).status, 404);
@@ -89,36 +95,36 @@ test("its picture is of the newest post told in it that has one, or of the post 
   const html = await w.page();
   assert.match(html, /\/picture\/newer\/1\?/);
   assert.doesNotMatch(html, /\/picture\/older\//);
-  assert.match(html, /Used in <a href="\/post\/newest">The wave<\/a>, <a href="\/post\/newer">The wave<\/a>, <a href="\/post\/older">The wave<\/a>/);
+  assert.match(html, /<h3>Your posts in this style<\/h3><p><a href="\/post\/newest">The wave<\/a>, <a href="\/post\/newer">The wave<\/a>, <a href="\/post\/older">The wave<\/a>/);
   writeFileSync(join(w.root, "topics/older/style.json"), "{");
   assert.match(await w.page(), /style of <a href="\/post\/older">[^<]+<\/a><\/span> can’t be read, because its file was edited outside Jauntcut\. Ask \w+ to remove it\. The post then continues without it\./);
-  assert.equal(html.match(/<img src="\/picture\/newer/g)?.length, 2, "on the shelf, and small beside its name in the pane");
+  assert.equal(html.match(/<img src="\/picture\/newer/g)?.length, 2, "in the gallery, and large beside what is known of it");
   assert.ok(tileOf(html, style.name).includes("/picture/newer/1?") && aboutOf(html, style.name).includes("Picture from your video “The wave”."));
 });
-test("the style in use is kept for the next directions, and goes once it is hidden, deleted or taken back", async () => {
-  const w = await world(), chosen = () => w.memory.choices().style;
-  assert.deepEqual(await w.press("styles/use", { style: BUILT_IN }), { status: 200, say: `Your next video uses the style “${seaChart.name}”` });
+test("“Create video” keeps the style and leads to the ideas, which say so, until it is taken back, hidden or deleted", async () => {
+  const w = await world(), chosen = () => w.memory.choices().style, says = `<b>Style: ${seaChart.name}</b>`, on = async (path: string) => (await w.send("GET", path)).body;
+  assert.ok(!(await on("/create")).includes('class="note in-style"'));
+  assert.match(aboutOf(await w.page(), seaChart.name), /data-do="styles\/use"[^>]*><svg[^]*?<\/svg><span>Create video<\/span>/);
+  assert.deepEqual(await w.press("styles/use", { style: BUILT_IN }), { status: 200, go: "/create" });
   assert.equal(chosen(), BUILT_IN);
-  const says = `Your next video uses the style “${seaChart.name}”.`, now = await w.page();
-  assert.deepEqual([now.includes(says), (await w.page("?for=carousels")).split(says).length - 1], [false, 1], "on its own shelf the mark says it, on the other one a line does");
-  assert.deepEqual([now.split("Used for your next video").length - 1, now.split("Next video</em>").length - 1], [1, 1]);
-  assert.ok(aboutOf(now, seaChart.name).includes("Used for your next video") && tileOf(now, seaChart.name).includes("Next video</em>"));
-  assert.match(aboutOf(now, seaChart.name), /data-do="styles\/unuse"[^>]*>Let Jauntcut choose</);
+  for (const path of ["/create", "/ideas"]) assert.ok((await on(path)).includes(says), path);
+  assert.match(await on("/create"), /data-do="styles\/unuse"[^>]* aria-label="Remove: [^"]+"[^>]*>Remove</);
+  assert.doesNotMatch(await w.page(), /next video|Let Jauntcut choose|styles\/unuse/i, "the page of the styles stays the same");
   await w.press("styles/unuse");
   assert.equal(chosen(), undefined);
-  assert.doesNotMatch(await w.page(), /Used for your next|Next video<|Let Jauntcut choose/);
+  assert.ok(!(await on("/create")).includes(says));
   await w.press("styles/use", { style: BUILT_IN });
   await w.press("styles/hide", { id: BUILT_IN });
   assert.equal(chosen(), undefined);
   assert.match(await w.page(), /<summary>Hidden styles \(1\)<\/summary>/);
   refused(await w.press("styles/use", { style: BUILT_IN }), /hidden/);
-  await w.press("styles/show", { id: BUILT_IN });
+  assert.deepEqual(await w.press("styles/show", { id: BUILT_IN }), { status: 200, go: "/styles", say: `“${seaChart.name}” is shown again` });
   assert.equal(w.memory.style(BUILT_IN)!.hidden, false);
   refused(await w.press("styles/use", { style: "nobody" }), /^This style was deleted\. Reload the page$/);
   refused(await w.press("styles/use", { style: "series:7" }), /^This series was deleted\. Reload the page$/);
   const { go } = await w.press("styles/copy", { id: BUILT_IN }), id = go!.split("=")[1];
   await w.press("styles/use", { style: id });
-  await w.press("styles/delete", { id });
+  assert.deepEqual(await w.press("styles/delete", { id }), { status: 200, go: "/styles" });
   assert.equal(chosen(), undefined);
 });
 test("a copy is your own: it can be changed and deleted, and what comes with the tool can’t", async () => {
@@ -150,16 +156,17 @@ test("there is one way to a new style, that of the half shown, and only an empty
   assert.deepEqual(await ways("?for=carousels"), [["b", "/styles/learn/from-carousel", "Learn from a carousel"]]);
   assert.match(await w.page("?for=carousels"), /<h2>No carousel styles yet<\/h2>/);
 });
-test("one button stands out on the page, whatever half is shown and however many styles there are", async () => {
+test("one button stands out for each style, whatever half is shown, and none on the page behind it", async () => {
   const w = await world(), mains = (html: string) => html.match(/<(?:button|a)[^>]* class="b"[^>]*>[^<]*/g)?.map((b) => /data-do="([^"]+)"|href="([^"]+)"/.exec(b)!.slice(1).find(Boolean));
   await w.press("styles/start", { name: "Lost at sea", style: BUILT_IN });
   const { seconds: _s, frame: _f, movement: _m, words: _w, ...rest } = seaChart, deck = { ...rest, for: "carousel", words: { place: "fixed", how: "Large" }, slides: [5, 7] } as unknown as Deck;
   for (const name of ["One a slide", "Two a slide"]) w.memory.addStyle({ ...deck, name });
   for (const half of ["?for=videos", "?for=carousels"]) {
     const html = await w.page(half);
-    assert.ok((html.match(/>Use for my next (video|carousel)</g) ?? []).length > 1, half);
-    const seen = html.split("<div id=\"style-").map((p, i) => (i && p.slice(0, 80).includes("data-panel hidden") ? "" : p)).join("");
-    assert.deepEqual(mains(seen), ["styles/use"], half);
+    const [page, ...each] = html.split('<div id="style-');
+    assert.ok(each.length > 1, half);
+    assert.deepEqual([mains(page), ...each.map(mains)], [undefined, ...each.map(() => ["styles/use"])], half);
+    for (const e of each) assert.ok(e.includes(half === "?for=carousels" ? "<span>Create carousel</span>" : "<span>Create video</span>"), half);
   }
 });
 test("a series is started, numbered and deleted, and holds on to its style meanwhile", async () => {
@@ -173,9 +180,10 @@ test("a series is started, numbered and deleted, and holds on to its style meanw
   assert.match((await w.press("styles/number", { id: one().id, next: "12" })).say!, /number 12/);
   for (const next of ["0", "-3", "1.5", "", "x"]) refused(await w.press("styles/number", { id: one().id, next }), /^Enter a whole number from 1$/);
   assert.equal(one().next, 12);
-  assert.deepEqual(await w.press("styles/use", { style: `series:${one().id}` }), { status: 200, say: "Your next video is number 12 in the series “Lost at sea”" });
-  assert.match(await w.page(), /Your next video is number 12 in the series “Lost at sea”\./);
-  assert.match(await w.series(), /<span>Your next video is number 12 in this series<\/span>/);
+  assert.deepEqual(await w.press("styles/use", { style: `series:${one().id}` }), { status: 200, go: "/create" });
+  assert.match((await w.send("GET", "/create")).body, /<b>Series: Lost at sea, video 12<\/b><span class="act"><button[^>]* data-do="styles\/unuse"[^>]*>Remove</);
+  assert.match(await w.series(), /<b>Next: number 12<\/b>/);
+  assert.match(startsWith(w.memory, true), /<b>Series: Lost at sea<\/b>/, "another idea for a post in it does not move its number");
   refused(await w.press("styles/delete", { id: style }), /^The series “Lost at sea” uses this style\. Delete the series first, or hide the style$/);
   await w.press("styles/end", { id: one().id });
   assert.deepEqual(w.memory.series(), []);
@@ -188,21 +196,16 @@ test("three subjects stand beside a style at most, and the whole style all of th
   const [shown, whole] = aboutOf(await w.page(), "Mine").split("<summary>See all details</summary>"), cased = (s: string) => s[0].toUpperCase() + s.slice(1);
   assert.deepEqual([...many, ...nots].filter((s) => shown.includes(`<span>${cased(s)}</span></li>`)), [...many.slice(0, 3), ...nots.slice(0, 3)]);
   assert.deepEqual([...many, ...nots].filter((s) => whole.includes(`<li>${cased(s)}</li>`)), [...many, ...nots]);
-  // The main button first, deleting last and in red.
-  assert.deepEqual([...shown.matchAll(/data-do="([^"]+)"|<span>(Edit|Change the picture)</g)].map((m) => m[1] ?? m[2]), ["styles/use", "Edit", "styles/copy", "Change the picture", "styles/hide", "styles/delete"]);
+  // Deleting stands last and in red.
+  assert.deepEqual([...shown.matchAll(/data-do="([^"]+)"|<span>(Edit|Change the picture)</g)].map((m) => m[1] ?? m[2]), ["Edit", "styles/copy", "Change the picture", "styles/hide", "styles/delete"]);
   assert.match(shown, /data-do="styles\/delete"[^>]* data-bad/);
   assert.match(shown, /<summary aria-label="More for Mine"/, "the menu says whose it is");
-  assert.match(shown, /data-do="styles\/use"[^>]* aria-label="Use for my next video: Mine"/);
+  assert.match(whole, /data-do="styles\/use"[^>]* aria-label="Create video: Mine"/);
 });
-test("the style asked for in the address is chosen, else the one of the next post, else the first", async () => {
-  const w = await world(), on = (html: string) => [[...html.matchAll(/data-of="([^"]+)"[^>]*aria-pressed="true"/g)].map((m) => m[1]), [...html.matchAll(/<div id="style-([^"]+)" data-panel>/g)].map((m) => m[1])];
-  assert.deepEqual(on(await w.page()), [[FIRST[0].id], [FIRST[0].id]]);
-  w.memory.choose({ style: FIRST[1].id });
-  assert.deepEqual(on(await w.page()), [[FIRST[1].id], [FIRST[1].id]]);
-  assert.deepEqual(on(await w.page(`?style=${FIRST[2].id}`)), [[FIRST[2].id], [FIRST[2].id]]);
-  assert.deepEqual(on(await w.page("?style=nobody")), [[FIRST[1].id], [FIRST[1].id]]);
+test("your own styles stand first, and those that are hidden are at the end", async () => {
+  const w = await world();
   const mine = w.memory.addStyle({ ...seaChart, name: "Mine" });
-  assert.match(await w.page(), new RegExp(`data-picks="style"[^>]*><button[^>]* data-of="${mine}"`), "your own stand first");
+  assert.match(await w.page(), new RegExp(`<div class="shelf"[^>]*><button[^>]* data-of="${mine}"`), "your own stand first");
   for (const { id } of FIRST) w.memory.hideStyle(id, true);
   w.memory.hideStyle(mine, true);
   const none = await w.page();
@@ -264,15 +267,14 @@ test("the buttons on the page of the series go to its own actions, which do what
   assert.match((await w.send("GET", `/series?number=${one().id}`)).body, /name="next" type="text" value="1"[^]*data-do="series\/number"/);
   assert.deepEqual(await w.press("series/number", { id: one().id, next: "4" }), { status: 200, go: "/series", say: "The next video in this series is number 4" });
   const used = await w.press("series/use", { style: `series:${one().id}` });
-  assert.deepEqual([used.go, w.memory.choices().style], [undefined, `series:${one().id}`]);
-  assert.match(used.say!, /number 4 in the series “Lost at sea”/);
-  assert.ok((await does()).includes("series/unuse"));
-  await w.press("series/unuse");
+  assert.deepEqual([used.go, w.memory.choices().style], ["/create", `series:${one().id}`]);
+  assert.deepEqual(await does(), ["series/end", "series/start", "series/use"], "the same buttons, also of one that was just used");
+  await w.press("styles/unuse");
   assert.equal(w.memory.choices().style, undefined);
   await w.press("series/use", { style: `series:${one().id}` });
   await w.press("series/end", { id: one().id });
   assert.deepEqual([w.memory.series(), w.memory.choices().style], [[], undefined]);
-  for (const name of ["use", "unuse", "start", "number", "end"]) assert.equal((await w.press(`series/${name}`, {}, { "x-jauntcut": "wrong" })).status, 403, name);
+  for (const name of ["use", "start", "number", "end"]) assert.equal((await w.press(`series/${name}`, {}, { "x-jauntcut": "wrong" })).status, 403, name);
   assert.equal((await w.send("GET", "/series/more")).status, 404);
 });
 test("no button works without the secret of the page, or from another site", async () => {

@@ -5,7 +5,7 @@ export const MENU = `
 // ---- menus ----
 {
   const menus = all("[data-menu]"), shut = (but) => { for (const m of menus) if (m.open && m !== but) m.open = false; };
-  const left = (e) => { const t = e.target; if (!t.closest?.("dialog")) shut(t.closest?.("[data-menu]")); }; // a question asked from a menu belongs to it
+  const left = (e) => { const t = e.target; if (!t.closest?.("dialog:not(.popup)")) shut(t.closest?.("[data-menu]")); }; // a question asked from a menu belongs to it
   document.addEventListener("click", left);
   document.addEventListener("focusin", left);
   for (const m of menus) {

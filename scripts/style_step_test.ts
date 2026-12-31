@@ -287,6 +287,44 @@ test("Use it goes before the style of directions that are there, until a post is
   await act(u, "start", { idea, made: 0, kind: "story", look: "drawn", language: "en" });
   assert.equal(waits(), undefined, "a post started by hand is the next one too");
 });
+test("outlines that were there before are said to be in another style than the one that was asked for, with a way to new ones", async () => {
+  const u = setUp(), idea = add(u), note = async () => /<p>(These outlines are not [^<]*)<\/p>[^]*?data-do="([^"]*)" data-with="([^"]*)"[^>]*>(?:<svg[^]*?<\/svg><span>)?([^<]*)/.exec(await page(u, idea))?.slice(1);
+  made(u, idea, three(both), { style: "dark-diagrams" });
+  assert.equal(await note(), undefined, "nothing was asked for");
+  u.memory.choose({ style: "dark-diagrams" });
+  assert.equal(await note(), undefined, "they are in it");
+  u.memory.choose({ style: "paper-map" });
+  assert.deepEqual(await note(), ["These outlines are not in the style “Paper map”.", "directions/make", `{&quot;idea&quot;:${idea},&quot;tongue&quot;:&quot;en&quot;,&quot;told&quot;:&quot;paper-map&quot;}`, "Make new outlines"]);
+  const row = u.memory.addSeries({ name: "Down there", style: "dark-diagrams" });
+  u.memory.choose({ style: `series:${row}` });
+  assert.equal((await note())?.[0], "These outlines are not for the series “Down there”.", "the style alone does not number them");
+  const job = (await act(u, "make", { idea, tongue: "en", told: `series:${row}` })).job!;
+  assert.equal(await note(), undefined, "new ones are on their way");
+  u.memory.changeJob(job, { state: "failed" });
+  u.memory.choose({ style: "red-line" });
+  u.memory.hideStyle("red-line", true);
+  assert.equal(await note(), undefined, "one that is gone asks for nothing");
+});
+test("a post that is started without an outline has the style or series that was asked for, and its format", async () => {
+  const u = setUp({ assistant: "missing" }), idea = add(u), form = async () => /<summary>Skip the outline<\/summary>[^]*$/.exec(await page(u, idea))![0];
+  assert.match(await form(), /name="kind"[^]*name="look"[^]*name="language"/);
+  const row = u.memory.addSeries({ name: "Down there", style: "dark-diagrams" });
+  u.memory.choose({ style: `series:${row}` });
+  const html = await form();
+  assert.ok(html.includes("<b>Series: Down there, video 1</b>") && html.includes(`&quot;told&quot;:&quot;series:${row}&quot;`));
+  assert.doesNotMatch(html, /name="kind"|name="look"/, "the style says both");
+  const slug = slugOf((await act(u, "start", { idea, made: 0, language: "en", told: `series:${row}` })).go);
+  assert.deepEqual([styleOf(u.root, slug)?.id, (await loadStory(u.root, slug)).series, u.memory.post(slug)?.look, u.memory.choices().style], ["dark-diagrams", { name: "Down there", number: 1 }, "both", undefined]);
+  await act(u, "change", { slug, idea, language: "en", told: "sea-chart" });
+  assert.deepEqual([styleOf(u.root, slug)?.id, u.memory.post(slug)?.look, u.memory.series()[0].next], ["sea-chart", "drawn", 1]);
+  await assert.rejects(act(u, "start", { idea, made: 1, language: "en", told: "nowhere" }), /This style was removed/);
+});
+test("a playful style is not given to a post without an outline, as nothing has checked yet whether it suits, and that is said", async () => {
+  const u = setUp(), idea = add(u);
+  u.memory.choose({ style: "paper-map" });
+  assert.match(await page(u, idea), /Skip the outline[^]*“Paper map” is a playful style, and only outlines are checked for whether it suits the subject\. A post you start here does not use it\.[^]*name="kind"[^]*name="look"/);
+  await assert.rejects(act(u, "start", { idea, made: 0, language: "en", told: "paper-map" }), /playful style/);
+});
 test("the serious style that is offered instead comes in the language that was asked for", async () => {
   const u = setUp(), idea = add(u), { job } = await act(u, "make", { idea, tongue: "hi", told: "paper-map" });
   await use(u, job!, "not_this_style", { why: "People died in it.", instead: "sea-chart" });

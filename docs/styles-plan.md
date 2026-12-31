@@ -9,8 +9,8 @@ the design below it says otherwise, the next section holds.
 You paste the link of a public post, a video or a carousel. Jauntcut learns how it is told. You save that as a style, or you don't. One real video
 was learned from so far, and no real carousel.
 
-**The page Styles** is a shelf of pictures with two halves, Videos and Carousels (`/styles?for=carousels`). The one you choose stands below with all it holds, at an address of
-its own (`/styles?style=<id>`). **Use for my next video** keeps it for the next outlines; **Let Jauntcut choose** takes that back. The menu with three dots has Edit, Make a copy, Change the picture, Hide and
+**The page Styles** is a gallery of pictures with two halves, Videos and Carousels (`/styles?for=carousels`). The one you press opens over the page with all it holds, at an address of
+its own (`/styles?style=<id>`). **Create video** keeps it for one post and opens the ideas, where a line says so and **Remove** takes that back. The menu with three dots has Edit, Make a copy, Change the picture, Hide and
 Delete for your own styles; those that come with the tool can only be copied or hidden. At the end is **Learn a new style**.
 
 **Every style has a picture.** The first there is of these: one you put there, a post made in it (the newest), the pictures of the post it was learned from, an example Jauntcut drew in it, the example that comes with the tool, or a cover drawn

@@ -151,7 +151,7 @@ export const sideMenu = (label: string, groups: { name?: string; items: InSide[]
 };
 // `is`: what the page needs to know about it, as attributes.
 export const sided = (menu: string, html: string, is = "") => `<div class="sided"${is && ` ${is}`}>${menu}<div class="pane">${html}</div></div>`;
-export const split = (work: string, aside: string, label: string, look = "") => `<div class="split${look && ` ${look}`}"><div class="work">${work}</div><aside class="aside" aria-label="${safe(label)}">${aside}</aside></div>`;
+export const split = (work: string, aside: string, label: string) => `<div class="split"><div class="work">${work}</div><aside class="aside" aria-label="${safe(label)}">${aside}</aside></div>`;
 export const head = (title: string, { lead, count, right }: { lead?: string; count?: number | string; right?: string } = {}) =>
   `<div class="head"><h1>${safe(title)}${count === undefined ? "" : ` <span class="n">${safe(String(count))}</span>`}</h1>${right ? `<div class="acts">${right}</div>` : ""}${lead ? `<p class="lead">${safe(lead)}</p>` : ""}</div>`;
 export const empty = (title: string, text: string, button = "") => `<div class="empty"><h2>${safe(title)}</h2><p>${safe(text)}</p>${button ? `<div class="acts">${button}</div>` : ""}</div>`;

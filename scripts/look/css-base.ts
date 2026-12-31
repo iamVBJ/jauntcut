@@ -151,7 +151,7 @@ main .job{background:var(--pane);border-radius:var(--r);padding:16px 18px}.aside
 .film button:hover{background:var(--pane)}.film .has{color:var(--red);font-weight:600}.film .has::after{content:" !"}.film [aria-pressed=true]{box-shadow:0 0 0 3px var(--green);color:var(--ink)}.film .has[aria-pressed=true]{color:var(--red)}
 
 /* over the page: a question, and one line at the foot */
-dialog{margin:auto;max-width:min(480px,calc(100vw - 32px));padding:28px;border:0;border-radius:12px;color:var(--ink);background:#fff;font:inherit;box-shadow:0 12px 48px #16232c40}dialog::backdrop{background:#16232c99}dialog p{font:var(--f3);margin-bottom:24px;white-space:pre-line}
+dialog{margin:auto;max-width:min(480px,calc(100vw - 32px));padding:28px;border:0;border-radius:12px;color:var(--ink);background:#fff;font:inherit;box-shadow:0 12px 48px #16232c40}dialog::backdrop{background:#16232c99}dialog>p{font:var(--f3);margin-bottom:24px;white-space:pre-line}
 body[data-learning] .foot{display:none}.foot{position:fixed;inset:auto 0 24px;display:flex;justify-content:center;pointer-events:none;z-index:40}body:has(.bar) .foot{bottom:84px}.foot p{display:flex;gap:20px;align-items:center;max-width:min(640px,calc(100vw - 32px));padding:10px 10px 10px 18px;border-radius:var(--r);background:var(--ink);color:#fff;pointer-events:auto}.foot :is(button,a){font:var(--fm);color:#fff;white-space:nowrap;min-height:40px;padding:8px 14px;border-radius:6px;background:var(--raised)}.foot :is(button,a):hover{background:#3D5261}
 
 /* the parts of a step */

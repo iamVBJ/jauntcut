@@ -72,8 +72,10 @@ const spoken = document.getElementById("spoken");
 let speaks;
 const speak = (words) => { clearTimeout(speaks); spoken.textContent = ""; speaks = setTimeout(() => { spoken.textContent = words; }, 400); };
 
+// As it was loaded: what was opened on it since may have changed the address, and that is no new content.
+const loaded = location.href;
 const look = async () => {
-  const r = await fetch(location.href, { method: "HEAD" }).catch(() => undefined);
+  const r = await fetch(loaded, { method: "HEAD" }).catch(() => undefined);
   if (r?.ok && r.headers.get("etag") !== document.documentElement.dataset.tag) loadOrOffer();
 };
 addEventListener("focus", look);

@@ -378,7 +378,7 @@ test("what it saw stands beside the slides and can be changed, and what you chan
   assert.deepEqual([said.first, said.people, own.seen, own.of], [{ said: "no" }, { said: "yes", slide: 2 }, 2, 2]);
   const style = w.memory.styles().at(-1)!;
   assert.deepEqual([style.style, style.from], [{ for: "carousel", ...REST, words: { place: PLACE, how: HOW }, slides: [5, 7] }, { url: "https://instagram.com/p/Xyz9", by: "@lost.places", day: "2026-12-30" }]);
-  assert.match(await w.shelf(), /<h2 class="s">One place a slide<\/h2>/, "and it stands with the carousel styles");
+  assert.match(await w.shelf(), /<h2 class="s" id="name-[^"]+">One place a slide<\/h2>/, "and it stands with the carousel styles");
   nothingLeft(w, job);
   assert.equal((await w.press("keep", form(job))).status, 400);
   assert.equal(w.memory.studied().length, 2, "pressed twice keeps one");
@@ -479,7 +479,7 @@ const colour = (i: number) => jpegOf(["red", "green", "blue"][i - 1]);
 test("a saved carousel style keeps one small collage of its slides, with a link and without one", async () => {
   for (const link of [LINK, ""]) {
     const w = await world(), job = await studied(w, { link }, {}, colour), r = await w.press("keep", form(job));
-    assert.equal(r.say, "“One place a slide” is saved. Press “Use for my next carousel” to use it");
+    assert.equal(r.say, "“One place a slide” is saved. Press “Create carousel” to use it");
     const { id } = w.memory.styles().find((s) => s.own)!, shown = await w.get(`/styles/thumb/${id}`);
     assert.deepEqual([readdirSync(join(w.root, THUMBS)), existsSync(join(w.root, DRAFTS, DRAFT)), shown.status, shown.type], [[`${id}.jpg`], false, 200, "image/jpeg"]);
     const page = await w.shelf();
@@ -491,7 +491,7 @@ test("a saved carousel style keeps one small collage of its slides, with a link 
 test("a carousel whose pictures don’t open is saved without a thumbnail, and says so", async (t) => {
   t.mock.method(console, "error", () => undefined);
   const w = await world(), job = await studied(w), r = await w.press("keep", form(job));
-  assert.deepEqual([r.status, r.say], [200, "“One place a slide” is saved. Its picture is a cover made from its name. Press “Use for my next carousel” to use it"]);
+  assert.deepEqual([r.status, r.say], [200, "“One place a slide” is saved. Its picture is a cover made from its name. Press “Create carousel” to use it"]);
   assert.equal(w.memory.studied().length, 1);
   assert.match(await w.shelf(), /<span class="face cover deck [^"]*"[^]*One place a slide/);
 });

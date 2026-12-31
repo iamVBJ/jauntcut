@@ -69,6 +69,7 @@ class El {
   put(at: number, all: (El | string)[]) { const these = all.map((k) => { const e = typeof k === "string" ? Object.assign(new El(TEXT, {}, this.doc), { own: k }) : k; e.remove(); e.up = this; return e; }); this.kids.splice(at, 0, ...these); }
   append(...all: (El | string)[]) { this.put(this.kids.length, all); }
   before(...all: El[]) { this.up!.put(this.up!.kids.indexOf(this), all); }
+  style = { kept: {} as Record<string, string>, setProperty(name: string, to: string) { this.kept[name] = to; } };
   after(...all: El[]) { this.up!.put(this.up!.kids.indexOf(this) + 1, all); }
   remove() { if (this.up) this.up.kids = this.up.kids.filter((k) => k !== this); this.up = undefined; }
   replaceChildren(...all: (El | string)[]) { for (const k of [...this.kids]) k.remove(); this.append(...all.filter((k) => k !== "")); }
@@ -89,13 +90,13 @@ class El {
   getBoundingClientRect() { return { top: 0, bottom: 10, left: 0, width: 10, height: 10 }; }
   scrollIntoView() { this.scrolled++; }
   showModal() { this.attrs.open = ""; }
-  close(v = "") { this.returnValue = v; this.fire("close", {}, false); }
+  close(v = "") { delete this.attrs.open; this.returnValue = v; this.fire("close", {}, false); }
 }
 type Sent = { does: string; given: Record<string, unknown> };
 type Answer = { status?: number; body?: unknown };
 // `stored` is what the tab keeps, so that a page opened again with it is the same tab.
 const open = async (html: string, { server = () => ({ body: {} }), stored = new Map<string, string>(), path = "/create/tide/look", slug = "tide", hash = "", phone = false, more = {}, made = () => undefined }: { server?: (url: string, given?: Record<string, unknown>) => Answer | undefined; stored?: Map<string, string>; path?: string; slug?: string; hash?: string; phone?: boolean; more?: Record<string, unknown>; made?: (e: El) => void } = {}) => {
-  const doc: Doc = {}, root = new El("html", { "data-tag": '"one"' }, doc), sent: Sent[] = [], went: string[] = [], turned: string[] = [], later: { at: number; f: () => void }[] = [];
+  const doc: Doc = {}, root = new El("html", { "data-tag": '"one"' }, doc), sent: Sent[] = [], went: string[] = [], turned: string[] = [], asked: string[] = [], scrolled: number[] = [], later: { at: number; f: () => void }[] = [];
   let at = root, now = 0;
   for (const [, end, tag, attrs, text] of `<head><meta name="jauntcut" content="secret"></meta></head><body data-slug="${slug}">${html}<p class="hid" role="status" id="spoken"></p></body>`.matchAll(/<(\/?)([a-z][a-z0-9]*)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*>|([^<]+)/g)) {
     if (text) at.append(plainText(text));
@@ -120,11 +121,11 @@ const open = async (html: string, { server = () => ({ body: {} }), stored = new 
     back: () => { if (past.length < 2) return; past.pop(); goTo(past.at(-1)!.href); page.fire("popstate"); },
   };
   runInContext(`{${CLIENT}}`, createContext({
-    ...more, document, location, URL, innerHeight: 800, innerWidth: 1280, scrollBy: () => undefined, scrollTo: () => undefined, history, matchMedia: (q: string) => ({ matches: phone && /max-width/.test(q) }),
+    ...more, document, location, URL, innerHeight: 800, innerWidth: 1280, scrollBy: (to: number | { top: number }, by = 0) => { scrolled.push(typeof to === "number" ? by : to.top); }, scrollTo: () => undefined, history, matchMedia: (q: string) => ({ matches: phone && /max-width/.test(q) }),
     sessionStorage: { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, String(v)), removeItem: (k: string) => void stored.delete(k) },
     addEventListener: (n: string, f: Heard) => page.addEventListener(n, f), setTimeout: (f: () => void, ms = 0) => (later.push({ at: now + ms, f }), later.at(-1)), clearTimeout: (t: unknown) => { const i = later.findIndex((l) => l === t); if (i >= 0) later.splice(i, 1); },
     fetch: async (url: string, o: { method?: string; body?: string } = {}) => {
-      if (o.method === "HEAD") return { ok: true, status: 200, headers: { get: () => '"one"' } };
+      if (o.method === "HEAD" && asked.push(url)) return { ok: true, status: 200, headers: { get: () => '"one"' } };
       const given = o.body ? (JSON.parse(o.body) as Record<string, unknown>) : undefined;
       if (given) sent.push({ does: url, given });
       const a = server(url, given);
@@ -145,7 +146,7 @@ const open = async (html: string, { server = () => ({ body: {} }), stored = new 
   await run(100);
   const all = (q: string) => root.querySelectorAll(q), get = (q: string) => { const e = all(q)[0]; assert.ok(e, `no ${q} on the page`); return e; };
   const button = (label: string, at = root) => { const b = at.querySelectorAll("button").find((x) => x.textContent === label); assert.ok(b, `no button “${label}”`); return b; };
-  return { all, get, button, run, sent, went, turned, stored, doc, body, history, foot: () => get(".foot").textContent, spoken: () => get("#spoken").textContent };
+  return { all, get, button, run, sent, went, turned, scrolled, asked, stored, doc, body, history, page, foot: () => get(".foot").textContent, spoken: () => get("#spoken").textContent };
 };
 const job = (more: Partial<JobRecord> = {}): JobRecord => ({ id: 5, kind: "design", what: "Drawing the design", state: "going", said: [], input: {}, settled: false, began: "2026-12-31T00:00:00Z", ...more });
 const follows = (states: object[]) => { let n = 0; return (url: string) => ({ body: url.startsWith("/job/") ? { id: 5, what: "Drawing the design", said: [], goOn: true, ...states[Math.min(n++, states.length - 1)] } : {} }); };
@@ -492,30 +493,68 @@ test("what is chosen in a list with a key stands in the address, and the address
   p.button("Two").click(1);
   assert.deepEqual(shown(await open(html("a"), { path: "/styles?style=a", slug: "", stored: p.stored })), [true, false], "the address counts, not what the tab kept");
 });
-test("what is known of a style stands in the pane beside the shelf, and on a phone right below its one row", async () => {
-  const five = ["a", "b", "c", "d", "e"].map((k) => ({ key: k, html: k.toUpperCase() }));
-  const html = `<main><div class="work"><div class="shelf" data-picks="style">${picks("style", five, "b", { key: "style" }).replace(/^<div[^>]*>|<\/div>$/g, "")}</div><section></section></div><aside><div data-under="style">${panels("style", five, "b")}</div></aside></main>`;
-  const order = (p: Awaited<ReturnType<typeof open>>) => [...p.get("main").walk()].filter((e) => "data-pick" in e.attrs || "data-under" in e.attrs || e.tag === "section").map((e) => ("data-pick" in e.attrs ? e.textContent : e.tag === "section" ? "." : "|")).join("");
-  const shown = (p: Awaited<ReturnType<typeof open>>) => p.all("[data-panel]").filter((e) => !e.hidden).map((e) => e.id);
-  const p = await open(html, { path: "/styles", slug: "" });
-  assert.deepEqual([order(p), shown(p)], ["ABCDE.|", ["style-b"]]);
-  p.button("C").click(1);
-  assert.deepEqual([order(p), shown(p)], ["ABCDE.|", ["style-c"]], "it changes, and nothing moves");
-  p.button("C").focus();
-  p.button("C").fire("keydown", { key: "ArrowUp" });
-  assert.deepEqual(shown(p), ["style-b"], "with the arrow keys too");
-  const small = await open(html, { path: "/styles", slug: "", phone: true });
-  assert.equal(order(small), "ABCDE|.");
-  small.button("C").click(1);
-  assert.deepEqual([order(small), shown(small)], ["ABCDE|.", ["style-c"]]);
+const galleryHtml = (keys = ["a", "b", "c"]) => `<main><div class="shelf">${keys.map((k) => `<button type="button" data-tile="style-${k}" data-key="style" data-of="${k}">${k.toUpperCase()}</button>`).join("")}</div><dialog class="popup" data-sheet="style">${keys.map((k) => `<div id="style-${k}" data-panel hidden><h2>Style ${k}</h2>${moreMenu(k, [{ label: "Hide", does: "x/hide" }])}<button type="button" data-leave>Close ${k}</button><button type="button" data-turn="-1">Before ${k}</button><button type="button" data-turn="1">After ${k}</button></div>`).join("")}</dialog></main>`;
+type Opened = Awaited<ReturnType<typeof open>>;
+const inSheet = (p: Opened) => [p.get(".popup").open, ...p.all("[data-panel]").filter((e) => !e.hidden).map((e) => e.id)];
+test("a style that is pressed opens over the page, and the address says which", async () => {
+  const p = await open(galleryHtml(), { path: "/styles?for=carousels", slug: "" });
+  assert.deepEqual([inSheet(p)[0], p.turned], [false, []], "nothing is open until one is pressed");
+  p.button("B").click(1);
+  assert.deepEqual([inSheet(p), p.turned, p.get(".popup").getAttribute("aria-label"), p.doc.active!.textContent], [[true, "style-b"], ["new http://here/styles?for=carousels&style=b"], "Style b", "Style b"], "read out from its name");
+  p.button("Close b").click(1);
+  assert.deepEqual([inSheet(p)[0], p.turned.length, p.history.state, p.doc.active!.textContent], [false, 1, null, "B"], "back at its picture, with one step less to go back");
 });
-test("another style begins at the top of the pane, and the pane keeps the focus when the window changes", async () => {
-  const two = ["a", "b"].map((k) => ({ key: k, html: `<button type="button">${k.toUpperCase()}</button>` }));
-  const p = await open(`<main><div class="work"><div class="shelf" data-picks="style">${picks("style", two, "a", { key: "style" }).replace(/^<div[^>]*>|<\/div>$/g, "")}</div></div><aside><div data-under="style">${panels("style", two, "a")}</div></aside></main>`, { path: "/styles", slug: "" });
-  const pane = p.get("[data-under]");
-  pane.scrollTop = 300;
-  p.all("[data-pick]")[1].click(1);
-  assert.equal(pane.scrollTop, 0);
+test("Back closes the sheet, and a page that is opened with a style in its address shows that one", async () => {
+  const p = await open(galleryHtml(), { path: "/styles", slug: "" });
+  p.button("A").click(1);
+  p.history.back();
+  assert.deepEqual([inSheet(p)[0], p.went], [false, []]);
+  const there = await open(galleryHtml(), { path: "/styles?style=c", slug: "" });
+  assert.deepEqual([inSheet(there), there.turned], [[true, "style-c"], []]);
+  there.button("Close c").click(1);
+  assert.deepEqual([inSheet(there)[0], there.turned], [false, ["http://here/styles"]], "with nothing to go back to, the address alone changes");
+  const gone = await open(galleryHtml(), { path: "/styles?style=nobody", slug: "" });
+  assert.equal(inSheet(gone)[0], false);
+});
+test("the arrows go from one style to the next and round again, and Back still leaves all of them at once", async () => {
+  const p = await open(galleryHtml(), { path: "/styles", slug: "" }), press = (key: string, more = {}) => p.get(".popup").fire("keydown", { key, ...more });
+  p.button("B").click(1);
+  p.button("After b").click(1);
+  assert.deepEqual([inSheet(p), p.doc.active!.textContent, p.turned.at(-1)], [[true, "style-c"], "After c", "http://here/styles?style=c"], "the same arrow, to be pressed again");
+  p.button("After c").click(1);
+  assert.deepEqual(inSheet(p), [true, "style-a"]);
+  press("ArrowLeft");
+  assert.deepEqual([inSheet(p), p.doc.active!.textContent], [[true, "style-c"], "Style c"]);
+  press("ArrowRight", { metaKey: true });
+  assert.deepEqual(inSheet(p), [true, "style-c"], "with a key held it is the browser’s own");
+  p.history.back();
+  assert.deepEqual([inSheet(p)[0], p.doc.active!.textContent], [false, "C"]);
+});
+test("coming back to the window asks whether the page changed as it was loaded, whatever was opened in it since", async () => {
+  const p = await open(galleryHtml(), { path: "/styles?style=hidden-one", slug: "" });
+  p.button("B").click(1);
+  p.page.fire("focus");
+  await p.run();
+  assert.deepEqual(p.asked, ["http://here/styles?style=hidden-one"], "a hidden style in the address opens the list of them, so that page is another one");
+});
+test("a press beside the sheet closes it, and one that only ended there does not", async () => {
+  const p = await open(galleryHtml(), { path: "/styles", slug: "" }), sheet = p.get(".popup");
+  p.button("A").click(1);
+  p.get("#style-a").fire("pointerdown");
+  sheet.click(1);
+  assert.equal(inSheet(p)[0], true, "a text was being selected");
+  sheet.fire("pointerdown");
+  sheet.click(1);
+  assert.equal(inSheet(p)[0], false);
+});
+test("what is said at the foot can be read while a style is open, and a menu in it closes with a press elsewhere", async () => {
+  const p = await open(galleryHtml(), { path: "/styles?style=a", slug: "", stored: new Map([["said", "Saved"]]) }), foot = p.get(".foot"), menu = p.get("#style-a details");
+  assert.deepEqual([p.foot(), foot.up === p.get(".popup")], ["SavedClose", true]);
+  menu.open = true;
+  p.get("#style-a h2").click(1);
+  assert.equal(menu.open, false);
+  p.button("Close a").click(1);
+  assert.equal(foot.up === p.body, true);
 });
 test("a sample that can't be played says so, where there is something to say", async () => {
   const p = await open(`<main><div><audio src="/settings/sample/en/x"></audio><div data-instead hidden>Listen there</div></div><audio src="/other"></audio></main>`, { path: "/settings", slug: "" }), [one, other] = p.all("audio");

@@ -362,15 +362,16 @@ stop it with Ctrl+C when you are done if you share the Mac.
 A style is how a video or a carousel is told: the order, the length, what the pictures are made of and how the words stand. It is no
 finished look. Each post still gets pictures, colours and one idea of its own. For videos the **Styles** page has four to begin with: Sea chart,
 Red line photos, Paper map, and Dark photos and diagrams, which is the only way to have real photos and drawings in one video.
-The page is a shelf of pictures, with a half for videos and one for carousels. The style you choose there stands below, with all it holds.
+The page is a gallery of pictures, with a half for videos and one for carousels. Press one, and all about that style opens over the page.
 
-- **Use for my next video** (or **carousel**) keeps a style for the next outlines. You can also choose one there. **Let Jauntcut choose** takes it back.
+- **Create video** (or **Create carousel**) takes you to your ideas, and the post you start there gets this style. A line above the ideas says so, and **Remove**
+  takes it back. If an idea already has outlines in another style, the page says so and offers to make new ones. A playful style needs an outline, because that is where it is checked. You can also choose a style with the outlines.
 - Every style has a picture. The first there is of these: one you put there with **Change the picture** (your own styles only), a post you made in it, pictures of the post it was
   learned from, an example, or a cover drawn from its name. The page says which it is.
 - The four stay as they are. You can hide one, or press **Make a copy** and change that. A post keeps its own copy of its style, so
   changing or deleting one later touches no post.
 - A playful style is refused for a subject people were hurt by, and a serious one is offered instead.
-- A **series** has a name, a video style and a number that goes up by itself. It has a page of its own, **Series**: create one there, and press **Use for my next video**.
+- A **series** has a name, a video style and a number that goes up by itself. It has a page of its own, **Series**: create one there, and press **Create video**.
   You can change the next number there, and the number of a post under Design.
 - Countries on a map have their real shape. They need two files of borders on this Mac: `npm run map` names them and where they
   are ([more](docs/blueprint.md#country-borders)). Without them a map shows coasts only.
