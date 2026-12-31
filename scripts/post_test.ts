@@ -95,12 +95,13 @@ test("a video is measured from the file itself", () => {
   assert.equal(videoFacts(late).faststart, false);
 });
 
-const story = async (change: { post?: string; story?: string; voice?: Date; scenes?: Date; photos?: string; photosAt?: Date; unchecked?: boolean; swapped?: boolean } = {}) => {
+const story = async (change: { post?: string; story?: string; voice?: Date; scenes?: Date; photos?: string; borders?: string; photosAt?: Date; unchecked?: boolean; swapped?: boolean } = {}) => {
   const root = mkdtempSync(join(tmpdir(), "post-"));
   put(root, "topics/tide/story.ts", `export const story = ${change.story ?? `{ slug: "tide", title: "The wave" }`};`);
   put(root, "topics/tide/scenes.tsx", "", change.scenes);
   put(root, "public/tide/voice.mp3", "voice", change.voice);
   if (change.photos) put(root, "topics/tide/photos.json", change.photos, change.photosAt);
+  if (change.borders) put(root, "topics/tide/borders.json", change.borders, change.photosAt);
   put(root, "topics/tide/post.ts", postFile(change.post ?? `caption: "A wave.", youtube: { title: "The wave", category: "education" }, paidVoiceSince: "2026-12-19"`), later);
   put(root, "out/instagram/tide.mp4", execFileSync("cat", [flat]), later);
   if (!change.unchecked) passed(root, "tide");
@@ -137,6 +138,15 @@ test("borrowed music has to be credited in the caption", async () => {
   const says = (caption: string) => story({ story: withMusic, post: `caption: ${JSON.stringify(caption)}, paidVoiceSince: "2026-12-19"` });
   assert.match((await says("A wave.")).problems.join(), /credit "Plaint"/);
   assert.deepEqual((await says("A wave.\nMusic: Plaint by Kevin MacLeod, CC BY 4.0, https://x.org/p")).problems, []);
+});
+
+test("a map with borders has to say under the post how they are drawn and which are disputed", async () => {
+  const borders = JSON.stringify({ box: [0, 0, 1, 1], countries: {}, disputed: [{ name: "Green Hill", names: [], note: "", rings: [] }] }), old = new Date("2026-12-20T10:00:00Z");
+  const says = (caption: string) => story({ borders, photosAt: old, post: `caption: ${JSON.stringify(caption)}, youtube: { title: "The wave", category: "education" }, paidVoiceSince: "2026-12-19"` });
+  const { problems } = await says("A wave.");
+  assert.equal(problems.length, 2);
+  assert.match(problems.join(), /Borders follow India's official view.*Disputed, on this map: Green Hill\./);
+  assert.deepEqual((await says("A wave.\n\nMap: Natural Earth. Borders follow India's official view.\nDisputed, on this map: Green Hill.")).problems, []);
 });
 
 test("every photo in a story has to be credited in the caption, one of your own does not", async () => {

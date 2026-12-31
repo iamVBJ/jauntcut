@@ -37,16 +37,18 @@ You can go back to any step you have reached, and forward only past what is appr
 | Step | You | The assistant | Jauntcut |
 | --- | --- | --- | --- |
 | 1. Idea | pick, or type a topic | shortlists the finds, researches your topic | fetches, searches, warns of repeats |
-| 2. Format | video or carousel, drawn or photos, language | suggests one, with a reason | makes the post's folder |
+| 2. Directions | choose a style or leave it open; pick one of three, change one, or ask for others | three rough versions, slide by slide, with real photos | checks them, draws the strips, makes the post's folder |
 | 3. Words | read, ask for changes, approve | writes with sources, rewrites lines | runs the script check |
 | 4. Look | look, comment, approve | designs, looks at its own stills, fixes | draws and checks stills |
 | 5. Voice (video) | confirm the credits, listen | nothing | records, mixes the sounds |
-| 6. Finish | check the caption, make the files | writes a video's caption | makes the video or slides, packs them |
+| 6. Preview | watch it play or swipe through it, change words, a photo or a picture where you stopped, say it is right | nothing, or the change you ask for | plays the post live, checks the changed pictures again |
+| 7. Finish | check the caption, make the files | writes a video's caption | makes the video or slides, packs them |
 
 **Idea.** Exploring a topic brings back up to three angles. Each is a full idea and passes the same checks as a fetched one.
 If the sources are too thin for three, it says so. An idea like one you covered gets a warning with a link, not a block.
 
-**Format.** Drawn pictures and real photos are never mixed in one post. Once there are words, the idea, the kind and the
+**Directions.** It took the place of a step called Format, which only asked for video or carousel. Each direction says that itself, and why.
+You can still choose by hand. For carousels they follow what the Styles page holds on [good carousels](director-plan.md#study) for that kind of topic, and name what they followed. More in [the director](director-plan.md). Drawn pictures and real photos are mixed only in a video whose style asks for both. With a [style](styles-plan.md) chosen, all three are videos told in it, and one that doesn't suit the subject comes back with the reason. Once there are words, the idea, the kind and the
 language are fixed. Once there is a design, so is drawn or photos. **Make it another way too** starts a second post instead.
 
 **Words.** They are settled before anything is drawn. A changed line appears beside the old one and must still match its
@@ -59,6 +61,15 @@ limited number of times, then stops and shows what is left. Every design is kept
 
 **Voice.** Record is the yes, after the exact words and about how many credits. It stays closed until Settings has the key and
 the day the paid voice plan started: the free plan allows no commercial use, and packing refuses such a voice.
+
+**Preview.** The post plays in the page without being made: a video with its voice and movement, a carousel to swipe. It is put
+together in a moment from the files as they are, so what you change shows at once. It opens as soon as there is a design, whatever is approved; until the
+voice is recorded it is silent, on estimated times. It is no approval of its own: **It looks and sounds right** approves the look and
+the voice together. What you type passes the same check as any other words. A page behind the old words stays only if you say it still
+fits, and never for a number it doesn't give. Words the voice says have to be recorded again, which costs credits; changing only the
+screen does not.
+The design is code, so it runs in a sealed frame, at an address of its own that the app's page and its secret are closed to. It can
+reach its own photos, sounds and typefaces, and nothing else. See `scripts/live.ts`.
 
 **Finish.** The files are packed for posting by hand. **I posted it** asks where and when, so the post counts as covered.
 
@@ -95,7 +106,8 @@ and code:
 | Job | Web | Can hand in |
 | --- | --- | --- |
 | Shortlist, Explore, New angle | yes | ideas, as data |
-| Suggest a format | no | one choice and a reason, as data |
+| Make three directions | no, only the two photo archives through our own search | three plans, as data |
+| Learn a style | no, sees the stills or slides of one post | how it is told, as data. Its conversation is not kept |
 | Write or change the words | yes | words, questions, sources, photo searches and a carousel's caption, as data |
 | Pick photos | no, sees what Jauntcut found | which photo for which line, as data |
 | Design or change the look | no | the scenes or slides, as code, and the map and sound settings, as data |

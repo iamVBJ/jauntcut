@@ -345,14 +345,14 @@ export const makeRunner = (memory: Memory, folder: string, clock = () => new Dat
     const kind = kindOf(j.kind);
     const unfinished = () => kind.done?.(memory.job(j.id)?.result);
     const say = (l: string) => memory.sayInJob(j.id, l);
-    let session = j.session, e: Ended, lost = 0, cuts = 0, before = "";
+    let session = kind.kept === false ? undefined : j.session, e: Ended, lost = 0, cuts = 0, before = "";
     for (;;) {
       const { system, ask } = await kind.prompt({ root, memory, job: memory.job(j.id)!, now: clock() });
       if (me.stopped !== undefined) return { state: "stopped" };
       const left = session ? unfinished() : undefined, pids: number[] = [];
       const going = start({
-        id: j.id, root, system: `${system}\n\n${MATERIAL}`, ask: session ? `${before}Go on${left ? `. Not finished yet: ${left}` : ""}` : ask, session, tools: kind.tools.map((t) => t.name), server: server(j.id), web: kind.web && !kind.code, turns: kind.turns, effort: kind.effort,
-        say, began: (s) => memory.changeJob(j.id, { session: s }),
+        id: j.id, root, system: `${system}\n\n${MATERIAL}`, ask: session ? `${before}Go on${left ? `. Not finished yet: ${left}` : ""}` : ask, session, tools: kind.tools.map((t) => t.name), server: server(j.id), web: kind.web && !kind.code, turns: kind.turns, effort: kind.effort, kept: kind.kept,
+        say, began: (s) => void (kind.kept !== false && memory.changeJob(j.id, { session: s })),
         started: (n) => (pids.push(n), hold(memory, n, { job: j.id, what: j.what, heavy: me.needs.heavy, paid: false })),
         opened: (url) => memory.addOpened(j.id, url, dayOf(clock())), pulse: watch(j.id),
       });
@@ -366,18 +366,18 @@ export const makeRunner = (memory: Memory, folder: string, clock = () => new Dat
         memory.changeJob(j.id, { session: undefined, result: undefined, why: undefined });
         say("The conversation isn’t there any more, so it starts again from the beginning");
       } else if (e.how === "lost" && lost < waits.length) {
-        // The same conversation goes on, and what was handed in stays.
+        // The same conversation goes on, if it was kept, and what was handed in stays.
         const wait = waits[lost++];
         session = memory.job(j.id)?.session;
         before = "The connection was lost while you were answering. What you handed in is kept. ";
         memory.changeJob(j.id, { why: undefined });
-        say(`${e.why}. It is tried again in ${Math.round(wait / 1000)} seconds (${lost} of ${waits.length})`);
+        say(`${e.why}. It is tried again in ${Math.round(wait / 1000)} seconds${kind.kept === false ? ", from the beginning" : ""} (${lost} of ${waits.length})`);
         await new Promise<void>((ok) => {
           const t = setTimeout(ok, wait);
           me.kill = async () => (clearTimeout(t), ok());
         });
         if (me.stopped !== undefined) return { state: "stopped" };
-      } else if (e.how === "cut" && cuts < CUTS) {
+      } else if (e.how === "cut" && cuts < CUTS && kind.kept !== false) {
         session = memory.job(j.id)?.session;
         before = "Your last answer was cut off: together with your thinking it was longer than one answer may be, and what you had not handed in is lost. What you handed in is kept. Work in smaller steps: think briefly, hand in a small piece at once, then go on with the next. ";
         memory.changeJob(j.id, { why: undefined });
@@ -386,7 +386,7 @@ export const makeRunner = (memory: Memory, folder: string, clock = () => new Dat
     }
     if (e.how === "limit") return { state: "paused", why: e.why, until: e.until };
     if (e.how === "lost" && lost) return { state: "failed", why: `${e.why}. It was tried ${lost + 1} times. What was handed in is kept` };
-    if (e.how === "cut") return { state: "failed", why: `${e.why}, ${cuts + 1} times. What was handed in is kept` };
+    if (e.how === "cut" && kind.kept !== false) return { state: "failed", why: `${e.why}, ${cuts + 1} times. What was handed in is kept` };
     if (e.how !== "done") return { state: e.how === "stopped" ? "stopped" : "failed", why: e.why };
     const why = unfinished();
     if (why && e.words) say(`It said: ${e.words}`);

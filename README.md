@@ -8,7 +8,7 @@ Three kinds:
 | --- | --- | --- | --- |
 | **Footage reel** | your photos, clips and a song | a beat-cut vertical video, 1080x1920, 60 fps | this page |
 | **Story** | an idea: a place, a what if, how something works | a narrated video with maps, drawings and real photos | [below](#stories), and [docs/blueprint.md](docs/blueprint.md) |
-| **Carousel** | a subject, a trip or a set of tips | 2 to 10 still slides with sourced facts | [docs/carousels.md](docs/carousels.md) |
+| **Carousel** | a subject, a trip or a set of tips | 2 to 20 still slides with sourced facts | [docs/carousels.md](docs/carousels.md) |
 
 It also [finds topics](#finding-topics), and packs what you approve so that you can [post it](#posting).
 
@@ -285,7 +285,7 @@ npm run carousel <slug> look    # every slide side by side -> out/carousels/<slu
 npm run carousel <slug>         # slides, caption, descriptions and sources, if every check passes
 ```
 
-Up to 10 still slides for an itinerary or a set of tips, designed for the place in
+Up to 20 still slides for an itinerary or a set of tips, designed for the place in
 `topics/<slug>/slides.tsx`. What is checked, and why: [docs/carousels.md](docs/carousels.md)
 
 ## Languages
@@ -310,15 +310,16 @@ topic finder reads Hindi and Marathi sources once you choose them: [finding topi
 npm run app          # opens http://127.0.0.1:4321 in your browser; Ctrl+C stops it
 ```
 
-Press **Create post** and go through the steps: six for a video, five for a carousel, which needs no voice. Each opens when you have approved the one before it.
+Press **Create post** and go through the steps: seven for a video, six for a carousel, which needs no voice. Each opens when you have approved the one before it. Preview opens earlier, once there is a design.
 
 | Step | You | Behind it |
 | --- | --- | --- |
 | Idea | pick one from your list, or type any topic | finds new ideas, or reads up on yours and brings back three angles with their sources |
-| Format | video or carousel, drawn or real photos, the language | says which suits the idea, and why |
+| Directions | choose a [style](#styles) or let Jauntcut choose, and the language; then pick one of three rough versions, built on what [good carousels have in common](#learn-styles), change one, or ask for three others. Or choose video or carousel, drawn or photos, yourself | looks for free photos and thinks up three ways to tell the idea, slide by slide. Small copies go into `.cache/directions/` |
 | Words | read them line by line; ask for a change, a shorter line or a better source | writes them from pages it opened, and checks every number |
 | Look | see the stills; pick and swap photos; ask for a change | designs the scenes or slides for this subject, and keeps every earlier design |
-| Voice | choose the narrator and press Record, for a video | records once for each yes, then mixes the sounds of the place |
+| Voice | press Record, for a video | records once for each yes with the narrator you chose for that language in Settings, then mixes the sounds of the place |
+| Preview | watch it play, or swipe through it, before anything is rendered. Stop anywhere and change the words, the photo or the picture there | plays the real design live in the page, and checks what you changed |
 | Finish | watch it, edit the caption, open the folder | renders and checks, or exports the slides, and packs the post |
 
 **Claude** does the research, writing and design through Claude Code on your Mac, signed in as you: it uses your own
@@ -336,9 +337,48 @@ The rest of the screen shows every post with how far it is and what is wrong wit
 answers this Mac, and no website can press its buttons or read its pages. Other programs and other accounts on the same Mac could:
 stop it with Ctrl+C when you are done if you share the Mac.
 
+### Styles
+
+A style is how a video or a carousel is told: the order, the length, what the pictures are made of and how the words stand. It is no
+finished look. Each post still gets pictures, colours and one idea of its own. For videos the **Styles** page has four to begin with: Sea chart,
+Red line photos, Paper map, and Dark photos and diagrams, which is the only way to have real photos and drawings in one video.
+
+- **Use it** keeps a style for the next directions. You can also choose one there.
+- The four stay as they are. You can hide one, or **make a copy** and change that. A post keeps its own copy of its style, so
+  changing or deleting one later touches no post.
+- A playful style is refused for a subject people were hurt by, and a serious one is offered instead.
+- A **series** has a name, a video style and a number that goes up by itself. You can change the number of a post under Look.
+- Countries on a map have their real shape. They need two files of borders on this Mac: `npm run map` names them and where they
+  are ([more](docs/blueprint.md#country-borders)). Without them a map shows coasts only.
+- No style changes the checks on sources, licences, numbers and what can be read.
+
+Jauntcut checks that the parts a style needs are there. Whether the style was followed well is for you to judge.
+
+#### Learn styles
+
+Paste the link of a post you like. Jauntcut works out how it is told, and shows you. You put right what is wrong, then **save the style**
+under a name for your own posts, or **throw it away**.
+
+| The post | How it is seen |
+| --- | --- |
+| A public YouTube video, up to 3 minutes | it plays in the page, and two pictures a second are taken while you watch |
+| A public Instagram carousel | you press its arrow from slide to slide, and each is taken. A picture that is no slide can be taken out again |
+| A public Instagram reel | you press play. One with a song from Instagram's library plays only on Instagram: use a recording |
+| Anything else | drop in a recording of your screen, or screenshots of 3 to 20 slides |
+
+- A link needs Chrome or Edge. The browser asks first whether Jauntcut may see this tab, and only the post itself is taken. Nothing is downloaded, and
+  you sign in nowhere.
+- The pictures, at most 40 of a video, go to your assistant's service under your own plan. The link doesn't, but a name that can be seen in the pictures
+  does: Instagram shows the account and its likes around a post. They are few, small and private, and deleted once you save the style or throw it away, or
+  once they are a day old, at the latest when the app is next open. The conversation isn't saved on your Mac. The terms of YouTube and Instagram are for you to read.
+- It learns how a post is told, not its words, pictures, exact colours or lettering. It hears nothing. What pictures alone don't tell, you fill in.
+- One post is no proof of what works. So a saved carousel whose link you gave is also counted with the others on that kind of topic: a place to go, history, how things
+  work, news. What is seen in five posts from three accounts, and in more than half of those that could tell, is listed as what **most of them do**, and the
+  directions of your next carousel are built on it. It starts with nine travel carousels. You can turn each off, or take a post away.
+
 ### What it remembers, and keeping a copy
 
-Ideas, what you covered, your choices, preferences, approvals and results are in `jauntcut.db`. The first time you run this version,
+Ideas, what you covered, your choices, preferences, styles, series, carousels it learned from, approvals and results are in `jauntcut.db`. The first time you run this version,
 what was in `ideas/` and `results.json` is read into it, and those files are kept in `ideas/before-database/`.
 
 **Settings, Back up** copies it with your posts, photos, sounds and packed files to a folder you choose, on another disk if you can.

@@ -35,7 +35,7 @@ export const voiceOn = (root: string, slug: string, s: Story) => {
   return { voice, recorded: voice?.text === spokenText(s.lines) && voice.voice === s.voice.id };
 };
 // What a story's stills are drawn from, besides the times of its voice.
-export const DRAWN_FROM = ["story.ts", "scenes.tsx", "map.json", "photos.json"];
+export const DRAWN_FROM = ["story.ts", "scenes.tsx", "map.json", "borders.json", "photos.json"];
 
 // The kind that is packed, where a topic has files of more than one.
 export const kindIn = (dir: string): Kind | undefined => (["carousel", "story", "reel"] as const).find((k) => existsSync(join(dir, MAIN[k])));
@@ -68,7 +68,7 @@ export const stepOf = async (slug: string, root: string, now: Date, memory?: Mem
   notes.push(...tooOld(post, dayOf(now)));
   const captioned = kind === "carousel" || !!post.caption?.trim();
   // The map a drawing asks for, or its words do.
-  const mapped = (file: string, asked: boolean) => has(mine("map.json")) || !(asked || (has(mine(file)) && readFileSync(at(mine(file)), "utf8").includes("./map.json")));
+  const mapped = (file: string, asked: boolean) => ["map.json", "borders.json"].every((f) => has(mine(f)) || !((asked && f === "map.json") || (has(mine(file)) && readFileSync(at(mine(file)), "utf8").includes(`./${f}`))));
   const cutMap = () => say("it needs its map", `npm run map ${slug}`);
 
   const making: Record<Kind, () => Promise<Step | undefined>> = {

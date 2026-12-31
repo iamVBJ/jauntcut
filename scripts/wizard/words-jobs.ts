@@ -1,16 +1,19 @@
 // The assistant's part of the Words step: it writes a post's words, or changes a line or all of them. It may read
 // the web, so all it hands in is data, which goes through the real checks before it can finish.
 import { z } from "zod";
-import type { Carousel, Slide } from "../../src/carousel/schema";
+import { type Carousel, MOST_SLIDES, type Slide } from "../../src/carousel/schema";
 import { NAMES, SPEED } from "../../src/language";
 import type { Story } from "../../src/story/schema";
 import { HOOK_WORDS } from "../idea-rules";
 import { dayOf } from "../next-step";
-import { QUESTIONS, SECONDS } from "../script-rules";
+import { lengthOf, QUESTIONS } from "../script-rules";
+import { type AnyStyle, isDeck, sayStyle } from "../styles";
 import { samePage } from "./opened";
+import { brokenPromise, LEAST_PHOTOS, pickedOf, type Plan, sayPlan, unitOf as partOf } from "./directions-plan";
 import { MOST_WHOLE } from "./searches";
 import { lookOf } from "./state";
-import { type JobKind, Refused, tool, type ToolCtx } from "./types";
+import { styleOf } from "./style-keep";
+import { type JobKind, Refused, tool, type ToolCtx, withPhotos } from "./types";
 import { isNews, keepWords, loadWords, putIn, resultOf, unexplained, urlsOf } from "./words-keep";
 import { countOf, GIVEN_ALL, GIVEN_ONE, HOWS, type How, isEmpty, judge, linesSaying, nameOf, newProblems, onlySaid, printOf, RESULT, type Result, settleSources, textsOf, unitOf, untouchedIn, type Words, zodSays } from "./words-shape";
 
@@ -44,6 +47,17 @@ const sweeps = (w: Words, today: string, n?: number) => {
 // The credits of ten photos and their addresses take more than half of what an app allows under a post.
 const WITH_PHOTOS = 1000;
 const noRoom = (ctx: About, slug: string, w: Words) => (w.kind === "carousel" && lookOf(ctx.memory, ctx.root, slug) === "photos" && w.it.caption.length > WITH_PHOTOS ? [`the caption is ${w.it.caption.length} letters. ${WITH_PHOTOS} at most, as the credits of the photos go under it`] : []);
+// A video with photos and drawings says for every line which it is, and only the photos are searched for.
+const bothFaults = (w: Words, searched: number[]): string[] => {
+  if (w.kind !== "story") return [];
+  const real = w.it.lines.flatMap((l, i) => (l.photo ? [i + 1] : [])), without = real.filter((n) => !searched.includes(n)), drawn = searched.filter((n) => n && !real.includes(n));
+  return [
+    ...(real.length < LEAST_PHOTOS ? [`photo: ${real.length} ${real.length === 1 ? "line is" : "lines are"} shown with a photo. This video has photos and drawings, so at least ${LEAST_PHOTOS} are`] : []),
+    ...(w.it.lines.length && !w.it.lines[0].photo ? ["photo: the first line is shown with a photo"] : []),
+    ...(without.length ? [`searches: give some for each line with a photo: ${without.join(", ")} ${without.length > 1 ? "have" : "has"} none`] : []),
+    ...(drawn.length ? [`searches: line ${drawn.join(", ")} ${drawn.length > 1 ? "are" : "is"} drawn, so it takes no search`] : []),
+  ];
+};
 const heard = (w: Words, n: number) => (w.kind === "story" ? onlySaid(w.it.lines[n - 1], w).map((s) => `line ${n}: the voice says "${s}", a number the caption does not show`) : []);
 const reasonsMissing = (alone: { text: string; sort: string }[]) => alone.map((a) => `"${a.text}" ${a.sort === "own" ? "is a number of our own: say in own why it is not a claim" : a.sort === "estimate" ? "is our estimate: say in noSource what it rests on" : "has no source: give it one, or say in noSource why it states no fact"}`);
 
@@ -54,7 +68,7 @@ const saveWords = tool({
   async run(ctx, raw) {
     const p = GIVEN_ALL.safeParse(raw);
     if (!p.success) return back(zodSays(p.error));
-    const slug = slugOf(ctx), { w, version } = await loadWords(ctx, slug), today = dayOf(ctx.now);
+    const slug = slugOf(ctx), { w, version } = await loadWords(ctx, slug), today = dayOf(ctx.now), look = lookOf(ctx.memory, ctx.root, slug);
     if (w.kind === "carousel" && w.photos) for (const s of p.data.slides ?? []) delete s.alt; // of a picture nobody has seen yet
     const last = resultOf(ctx.memory.job(ctx.job.id)!), mine = last && "part" in last && last.part === "all" && last.written === version;
     const first = ctx.job.kind === "write-words" && (isEmpty(w) || mine);
@@ -68,11 +82,15 @@ const saveWords = tool({
       errors.push(...problems, ...all.flatMap((n) => heard(next, n)), ...reasonsMissing(unexplained(ctx.memory, slug, alone, whys)));
       const beyond = (given.searches ?? []).filter((s) => s.n > all.length).map((s) => s.n), without = all.filter((n) => !given.searches?.some((s) => s.n === n));
       errors.push(...noRoom(ctx, slug, next));
+      // Asked of what the assistant writes. A person may change the words to anything.
+      const picked = next.kind === "carousel" ? pickedOf(ctx.root, slug) : undefined;
+      if (picked && next.kind === "carousel") errors.push(...brokenPromise(picked, next.it));
       if (beyond.length) errors.push(`searches: there is no number ${beyond.join(", ")}`);
-      const whole = lookOf(ctx.memory, ctx.root, slug) === "photos" ? (given.searches?.find((s) => s.n === 0)?.words ?? []) : undefined, long = whole?.filter((s) => s.split(/\s+/).length > 3) ?? [];
+      const whole = withPhotos(look) ? (given.searches?.find((s) => s.n === 0)?.words ?? []) : undefined, long = whole?.filter((s) => s.split(/\s+/).length > 3) ?? [];
       if (whole && (!whole.length || whole.length > MOST_WHOLE)) errors.push("searches: number 0 is for the whole post. Give it one or two searches: the bare subject in two or three words, as an archive titles it");
       if (long.length) errors.push(`searches: number 0 takes three words at most, and ${long.map((s) => `"${s}"`).join(", ")} ${long.length > 1 ? "have" : "has"} more`);
-      if (lookOf(ctx.memory, ctx.root, slug) === "photos" && without.length) errors.push(`searches: this post uses real photos, so give some for each: ${without.join(", ")} ${without.length > 1 ? "have" : "has"} none`);
+      if (look === "both") errors.push(...bothFaults(next, (given.searches ?? []).map((s) => s.n)));
+      if (look === "photos" && without.length) errors.push(`searches: this post uses real photos, so give some for each: ${without.join(", ")} ${without.length > 1 ? "have" : "has"} none`);
       const id = ctx.memory.post(slug)?.idea, asked = first && next.kind === "story" && id !== undefined ? (ctx.memory.idea(id)?.idea.questions ?? []) : [];
       const plain = (s: string) => s.normalize("NFC").replace(/\s+/g, " ").trim(), has = new Set(next.kind === "story" ? (next.it.questions ?? []).map((q) => q.ask) : []);
       errors.push(...asked.filter((q) => !has.has(plain(q))).map((q) => `the idea promised to answer "${plain(q)}": put it in questions word for word, with its answer or why it is left open`));
@@ -109,6 +127,7 @@ const proposeLine = tool({
     errors.push(...wrong, ...unread(ctx, w, p.data.differ));
     const after = judge(next, dayOf(ctx.now));
     if (!about.n) errors.push(...noRoom(ctx, slug, next));
+    if (next.kind === "story" && lookOf(ctx.memory, ctx.root, slug) === "both" && !next.it.lines[about.n - 1]?.photo && p.data.searches?.length) errors.push("searches: this line is drawn, so it takes no search");
     errors.push(...newProblems(before.problems, after.problems), ...(about.n ? heard(next, about.n) : []), ...reasonsMissing(unexplained(ctx.memory, slug, after.alone, whys, before.alone)));
     if (errors.length) {
       ctx.say(`The check found ${errors.length} ${errors.length === 1 ? "thing" : "things"} to put right`);
@@ -154,7 +173,7 @@ const oneOf = (w: Words, n: number) => (w.kind === "carousel" && n ? without(w.i
 const shown = (w: Words) => JSON.stringify(w.kind === "story"
   ? { title: w.it.title, lines: w.it.lines.map((l, i) => ({ n: i + 1, ...l })), questions: w.it.questions ?? [], sources: w.it.sources, differ: w.it.differ, sounds: w.it.sound }
   : { title: w.it.title, type: w.it.type, slides: w.it.slides.map((s, i) => ({ n: i + 1, ...without(s, w) })), caption: w.it.caption, facts: w.it.facts, differ: w.it.differ, own: w.it.own ?? [] }, null, 1);
-const range = (w: Story) => SECONDS.map((s) => Math.round((s / 60) * SPEED[w.language ?? "en"]));
+const range = (w: Story) => lengthOf(w).map((s) => Math.round((s / 60) * SPEED[w.language ?? "en"]));
 
 const FACTS = `Facts
 - Open and read the page before you rely on it. What a search shows of a page is not the page. Jauntcut knows which pages you really opened and takes no others, so a page that its site won't show you can't be a source: find another that says it, or leave the claim out. Never make up an address, a number, a quotation or a day.
@@ -174,21 +193,30 @@ const voiceOf = (w: Words) => {
   const l = w.it.language;
   return l ? `Write in ${NAMES[l]}, in Devanagari, the way people speak it today and not as a translation from English. Words that everybody says in English may stay, in Devanagari. End sentences with । and never mix in words of ${l === "hi" ? "Marathi" : "Hindi"}. claim and why are in English; everything the viewer sees or hears${w.kind === "carousel" ? (w.photos ? "" : ", alt too,") : ", and the viewer's questions,"} is in ${NAMES[l]}.` : "Write in plain, warm English that also reads easily for somebody who learned it later.";
 };
-const craftStory = (w: Story) => {
+const craftStory = (w: Story, styled = false) => {
   const [least, most] = range(w);
   return `A narrated video
 - It explains, it does not only surprise. After the last line a viewer must not be left with a question the post raised. List what they will ask, more than you think, and answer each one in the script.
-- Length: ${least} to ${most} spoken words, which is ${SECONDS[0]} to ${SECONDS[1]} seconds. Use the room to explain, never to pad.
+- Length: ${least} to ${most} spoken words, which is ${lengthOf(w).join(" to ")} seconds. Use the room to explain, never to pad.
 - The first line is the hook: ${HOOK_WORDS} words at most, true, and with no greeting.
-- Then: what happened or what it is, why, how it works or how we know it, what it means now. Near the end comes the turn, which the viewer did not expect. The last line closes what the first one opened.
+${styled ? "- Then it goes on in the order of its style, given below. Whatever the order, it has explained what happened or what it is, why, how it works or how we know it, and what it means now. The last line closes what the first one opened." : "- Then: what happened or what it is, why, how it works or how we know it, what it means now. Near the end comes the turn, which the viewer did not expect. The last line closes what the first one opened."}
 - One thought to a line, 8 to 25 words. Short sentences for the ear. Say who and where before you use a name. Explain every word a viewer may not know.
 - caption is what is shown on the screen. say is only for where the voice has to read something differently: years and numbers written out as they are spoken, names spelled as they sound, and now and then a tone at the start, such as [softly] or [intrigued]. It never says anything else than the caption does.
 - stay: true keeps a line in the scene of the line before it. Two or three lines about the same thing share a scene.
 - questions: what a viewer will ask. answer is the exact words of the script that answer it, copied letter for letter, no two questions pointing to the same words. At least ${QUESTIONS} are answered. leftOpen says why one is left open, only where nobody knows.`;
 };
-const craftCarousel = (photos?: boolean) => `A carousel
-- Up to 10 slides, 1080 by 1350. The first is the cover (its title is the hook, ${HOOK_WORDS} words at most), the last is a summary worth saving. type "tips" needs at least 3 slides of the kind tip. type "itinerary" needs a route and a day.
-- Each slide makes one point that stands alone and is complete: what to do, how, how much, by when, and the catch. Somebody who reads it all can act without searching further.
+// What a slide gives and how it ends, by the sort of the picked direction. One chosen by hand is written as the useful sort.
+const USEFUL = `- Each slide makes one point that stands alone and is complete: what to do, how, how much, by when, and the catch. Somebody who reads it all can act without searching further.`;
+const BY_SORT: Record<NonNullable<Plan["sort"]>, string> = {
+  trip: USEFUL, tips: USEFUL,
+  list: "- A list to keep. Each slide is one thing on it, told in the same way and in the same order each time: its name, and the one line that makes somebody want it. What to know before going stands in the caption.",
+  game: "- A game. Each slide is one puzzle, with a hint at most, and never gives its answer away. The answers come together near the end, so that it is worth staying. Names that would spoil it stand in no title, and in the caption only below a line that warns of it.",
+  message: "- A message to a friend. One voice that goes on from slide to slide, in few and plain words, as people write to each other. No instructions, no headings. What to know before going stands in the caption.",
+  story: "- A story in pictures. Each slide goes on from the one before and leaves something open for the next, until the last but one. No slide has to stand alone.",
+};
+const craftCarousel = (photos?: boolean, sort?: Plan["sort"]) => `A carousel
+- Up to ${MOST_SLIDES} slides, only as many as the subject needs, 1080 by 1350. The first is the cover (its title is the hook, ${HOOK_WORDS} words at most), the last is of the kind summary: ${sort && sort !== "trip" && sort !== "tips" ? "it pays back what the first one opened and asks for the one thing the picked direction asks" : "a summary worth saving"}. type "tips" needs at least 3 slides of the kind tip. type "itinerary" needs a route and a day.
+${sort ? BY_SORT[sort] : USEFUL}
 - words is everything the slide says, by short names of your choosing, such as title, how, fare. One statement is one text. Few words: a title of up to 8 words and up to about 45 words on a slide.
 ${photos ? "" : "- alt describes the picture for somebody who can't see it. Nothing is drawn yet, so describe one simple scene that shows the point, and put no fact or number in it.\n"}- A day has stops with times (09:00), at as [longitude, latitude], and for each stop after the first how to get there. A visa slide says in passport whose passport it is for, and a visa rule uses the word visa or passport.
 - own is for a number that is our own plan or count, such as "Three easy days", each with why. A price, a rule or a fact is never our own.
@@ -196,12 +224,18 @@ ${photos ? "" : "- alt describes the picture for somebody who can't see it. Noth
 - A source backs a statement, never one word or number alone.`;
 const PHOTOS = "This post uses real photos. What each picture of a carousel shows is written later, from the picture, so give no alt. The credits of the photos go under the caption of a carousel, so that caption takes 1,000 letters at most. In searches give for each line or slide 1 to 4 searches of 2 to 5 English words that a photo archive would know: the place, the thing, the person by name. n is its number. Such a search finds little when it says too much, so also give number 0, for the whole post: one or two searches for the bare subject in two or three words, as an archive titles it, such as Kolkata tram. What those find is offered to every line or slide.";
 
+const BOTH = `This video has real photos and drawings. For every line say in photo which it is: true for what a photo shows best, the thing itself, and none for what has to be drawn, such as how it works, how large, how fast or where. The first line has a photo, and at least ${LEAST_PHOTOS} have. In searches give for each line with a photo, and for no other, 1 to 4 searches of 2 to 5 English words that a photo archive would know: the thing, the animal, the place, by name. n is the line's number. Also give number 0, for the whole post: one or two searches for the bare subject in two or three words, as an archive titles it.`;
+const styleText = (s: AnyStyle) => `The style the person chose for this ${isDeck(s) ? "carousel" : "video"}
+<material about="the style">\n${sayStyle(s).replace(/<(\/?)material/gi, "‹$1material")}\n</material>
+- Follow its order, its tone and what holds it together. A step this subject has nothing for is left out, and never filled with something made up.
+- It is about how to tell. What is a fact, what needs a source and what a viewer has to learn is said in the rules here, and they stand above it.${isDeck(s) ? `\n- It has ${s.slides.join(" to ")} slides, the first and the last among them.` : s.words.size === "short" ? "\n- The caption is shown a few words at a time, as they are spoken. So write lines that are good to hear, in short pieces." : ""}`;
+
 const system = (ctx: About, slug: string, w: Words, does: string) => {
-  const wants = ctx.memory.preferences().map((p) => `- ${p.text}`);
+  const wants = ctx.memory.preferences().map((p) => `- ${p.text}`), style = styleOf(ctx.root, slug)?.style, look = lookOf(ctx.memory, ctx.root, slug);
   return [
     `You write the words of posts for Instagram and YouTube in Jauntcut, a tool where every number has a source and nothing is made until a person has read it. ${does}`,
-    w.kind === "story" ? craftStory(w.it) : craftCarousel(w.photos), `Language\n${voiceOf(w)}`, FACTS, ALONE,
-    ...(lookOf(ctx.memory, ctx.root, slug) === "photos" ? [PHOTOS] : []),
+    w.kind === "story" ? craftStory(w.it, !!style) : craftCarousel(w.photos, pickedOf(ctx.root, slug)?.plan.sort), ...(style ? [styleText(style)] : []), `Language\n${voiceOf(w)}`, FACTS, ALONE,
+    ...(look === "both" ? [BOTH] : look === "photos" ? [PHOTOS] : []),
     ...(wants.length ? [`What this person wants in every post. It never outweighs a source or a check:\n${wants.join("\n")}`] : []),
     "You hand in with the tools you were given, and in no other way. What the check finds goes back to you: put it right in the words or the sources, never by hiding it. If it really can't be done, say why with cannot_do.",
   ].join("\n\n");
@@ -217,6 +251,16 @@ const material = async (ctx: About, slug: string, w: Words) => {
     ...((await isNews(ctx.memory, ctx.root, slug)) ? ["This is news: open every source again now, and say on which day things happened."] : []),
     ...(read.length ? [`Pages read earlier:\n${read.map((p) => `- ${p.url}, read on ${p.day}: ${p.claim}`).join("\n")}`] : []),
   ];
+};
+// The direction the person picked is what they want to get. Its facts were never checked, so they count for nothing yet.
+const pickedText = (ctx: About, slug: string): string[] => {
+  const p = pickedOf(ctx.root, slug), unit = p && partOf(p.plan);
+  return p ? [`The person picked this direction, and wants the post to be just that:
+<material about="the picked direction">\n${sayPlan(p.plan).replace(/<(\/?)material/gi, "‹$1material")}\n</material>
+- Keep its rule, its order, its feeling, how it begins and what it asks at the end. Keep its words where they are true and good; make them better where you can, and not longer. One or two ${unit}s more or fewer are fine.
+- Nothing in it was checked. Every fact, name and number needs a page that you opened. What no page says goes out or changes.
+- If the first ${unit} promises a number, just as many ${unit}s keep it${p.plan.kind === "carousel" ? `, and those are of the kind ${p.plan.sort === "trip" ? "day" : "tip"}. An answer or a list of all of them is of the kind summary` : ""}. If one falls, change the number too.
+${p.plan.look === "both" ? "- What it shows as a photo stays a photo and what it draws stays drawn, where you can.\n" : ""}${withPhotos(p.plan.look) ? `- In searches, give the search each photo was found with first, for the ${unit} that shows it, so that it is found again.\n` : ""}- Questions of the idea that would break this direction are answered ${p.plan.kind === "carousel" ? "in the caption" : "in as few lines as they need"}.`] : [];
 };
 const wishOf = (ctx: About) => (typeof ctx.job.input.wish === "string" ? ctx.job.input.wish.trim() : "");
 
@@ -251,15 +295,15 @@ export const wordsJobs: JobKind[] = [
     const slug = slugOf(ctx), { w } = await loadWords(ctx, slug), wish = wishOf(ctx);
     return {
       system: system(ctx, slug, w, `You write the first version of this post: ${w.kind === "story" ? "the whole script" : "all its slides and its caption"}.`),
-      ask: [...(await material(ctx, slug, w)), `What is in the post so far, from the idea:\n${shown(w)}`, ...(wish ? [`The person also asks: ${wish}`] : []),
-        `First read the sources, and look for what else a viewer needs to know. Then write it and hand it all in with save_words. ${w.kind === "story" ? "Give title, lines, questions, sources, differ and noSource. Every question of the idea is in questions, word for word." : "Give title, type, slides, caption, sources, differ, own and noSource. Every question of the idea is answered on a slide."}`].join("\n\n"),
+      ask: [...(await material(ctx, slug, w)), `What is in the post so far, from the idea:\n${shown(w)}`, ...pickedText(ctx, slug), ...(wish ? [`The person also asks: ${wish}`] : []),
+        `First read the sources, and look for what else a viewer needs to know. Then write it and hand it all in with save_words. ${w.kind === "story" ? "Give title, lines, questions, sources, differ and noSource. Every question of the idea is in questions, word for word." : "Give title, type, slides, caption, sources, differ, own and noSource. Every question of the idea is answered on a slide, or in the caption."}`].join("\n\n"),
     };
   }),
   kind("change-words", 80, [saveWords, cannotDo, readWords], async (ctx) => {
     const slug = slugOf(ctx), { w } = await loadWords(ctx, slug), { problems, alone } = judge(w, dayOf(ctx.now)), wish = wishOf(ctx);
     return {
       system: system(ctx, slug, w, "You change the words of a post that is already written."),
-      ask: [...(await material(ctx, slug, w)), `The words as they are:\n${shown(w)}`,
+      ask: [...(await material(ctx, slug, w)), `The words as they are:\n${shown(w)}`, ...pickedText(ctx, slug),
         ...(problems.length ? [`What the check says is wrong with them, all of which has to be right in yours:\n${problems.map((p) => `- ${p}`).join("\n")}`] : []),
         ...(alone.length ? [`These stand on no source yet:\n${alone.map((a) => `- ${a.text}`).join("\n")}`] : []),
         ctx.job.input.how === "fix" || !wish ? "Put right what the check says is wrong. Leave every other word as it is, where you can." : `The person asks, for all of it: ${wish}\nChange what that needs and leave the rest.`,

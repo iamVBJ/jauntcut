@@ -1,13 +1,15 @@
 // Every job the assistant can be given. One may read the web or hand in code, never both: what a web page
 // says could steer it, and code runs on this Mac.
 import { finishJobs } from "./finish-jobs";
-import { formatJobs } from "./format-jobs";
 import { ideaJobs } from "./idea-jobs";
 import { lookJobs } from "./look-jobs";
+import { directionsJobs } from "./directions-jobs";
+import { learnJobs } from "./learn-jobs";
 import type { JobKind } from "./types";
+import { studyJobs } from "./study-jobs";
 import { wordsJobs } from "./words-jobs";
 
-export const JOBS: JobKind[] = [...ideaJobs, ...formatJobs, ...wordsJobs, ...lookJobs, ...finishJobs];
+export const JOBS: JobKind[] = [...ideaJobs, ...directionsJobs, ...wordsJobs, ...lookJobs, ...finishJobs, ...studyJobs, ...learnJobs];
 export const jobKind = (name: string): JobKind => {
   const k = JOBS.find((j) => j.name === name);
   if (!k) throw new Error(`no job called ${name}`);

@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { creditLines, type Photo } from "../../src/photos";
+import { borderCredits, type Borders } from "../../src/story/borders";
 import type { Story } from "../../src/story/schema";
 import { borrowed } from "../../src/story/sound";
 import { checkPost, type HandPost, type VideoFacts } from "../post-rules";
@@ -15,12 +16,17 @@ export const Proposal = z.object({ caption: z.string().trim().min(1).max(2200), 
 export type Proposal = z.infer<typeof Proposal>;
 
 type Credit = { line: string; parts: string[] }; // parts: what has to be in the caption, letter for letter
+// What has to be said of a map with country borders.
+export const borderLines = (root: string, slug: string): string[] => {
+  const file = join(root, "topics", slug, "borders.json");
+  return existsSync(file) ? borderCredits(readJson<Borders>(file)) : [];
+};
 export const creditsOf = (root: string, slug: string, s: Story): Credit[] => {
   const file = join(root, "topics", slug, "photos.json"), photos = existsSync(file) ? Object.values(readJson<Record<string, Photo>>(file)) : [];
   const lines = creditLines(photos);
   return [
     ...(s.sound ? borrowed(s.sound) : []).map((c) => ({ line: `"${c.title}" by ${c.by}, ${c.licence}, ${c.url}`, parts: [c.title, c.by, c.licence, c.url] })),
-    ...lines.map((line) => ({ line, parts: [line] })),
+    ...[...lines, ...borderLines(root, slug)].map((line) => ({ line, parts: [line] })),
   ];
 };
 // A story's voice is made by a computer, so Instagram's label is always on.

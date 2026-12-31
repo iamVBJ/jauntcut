@@ -4,13 +4,17 @@
 import { day, spans } from "../src/carousel/words";
 import type { Question, Source, Story } from "../src/story/schema";
 import { languageProblems, SPEED } from "../src/language";
+import { seriesProblem, seriesText } from "../src/story/series";
 import { spokenText, wordCount } from "../src/story/timing";
 import { ageProblem, dayHere, freshUntilOf, lastingProblem } from "./fresh-rules";
 import { HOOK_WORDS } from "./idea-rules";
 import { amountsIn, numbersIn } from "./number-rules";
+import { POSSIBLE } from "./styles";
 
 export const QUESTIONS = 5;
 export const SECONDS = [75, 120];
+// How long this one may be: as its style asks, but never outside of what any style may.
+export const lengthOf = (s: Pick<Story, "seconds">) => s.seconds ?? SECONDS;
 
 // Which sources were read too long ago, by the rule a carousel has. Scripts written before the day was noted
 // have none: those are not wrong and not passed either, so they are listed. One without a page has no day.
@@ -29,6 +33,8 @@ export const undatedSays = (n: number) => `${n} ${n === 1 ? "source has" : "sour
 export const checkScript = (story: Story, today = dayHere()) => {
   const captions = story.lines.map((l) => l.caption);
   const problems = languageProblems([...captions, ...story.lines.flatMap((l) => l.say ?? [])], story.language);
+  const row = story.series && seriesProblem(story.series);
+  if (row) problems.push(row);
   const counts = (s: string) => amountsIn(s, story.language).length > 0;
   const script = captions.join(" ");
   const begins = captions.map((_, i) => captions.slice(0, i).join(" ").length + (i ? 1 : 0));
@@ -42,7 +48,9 @@ export const checkScript = (story: Story, today = dayHere()) => {
 
   const words = wordCount(spokenText(story.lines));
   const seconds = Math.round((words / SPEED[story.language ?? "en"]) * 60);
-  if (seconds < SECONDS[0] || seconds > SECONDS[1]) problems.push(`${words} spoken words, about ${seconds} s, needs ${SECONDS[0]} to ${SECONDS[1]}`);
+  const [least, most] = lengthOf(story);
+  if (!(least >= POSSIBLE[0] && most <= POSSIBLE[1] && least <= most)) problems.push(`its style asks for ${least} to ${most} s, and ${POSSIBLE.join(" to ")} are possible`);
+  if (seconds < least || seconds > most) problems.push(`${words} spoken words, about ${seconds} s, needs ${least} to ${most}`);
   const hook = wordCount(captions[0] ?? "");
   if (hook > HOOK_WORDS) problems.push(`the first line is ${hook} words, ${HOOK_WORDS} at most`);
 
@@ -82,9 +90,11 @@ const plain = (s: string) => s.replace(/\s+/g, " ").trim();
 // scale, is only that label: it does not stand behind "7 people". A year may have words around it.
 const shownAt = (drawn: string, words: string) => (/^\p{Nd}{1,3}$/u.test(plain(words)) && plain(words) !== drawn ? [] : spans(drawn, plain(words)));
 // The numbers in words on the screen that the script does not say and no source shows. One the script
-// says somewhere is let past wherever it is drawn: whether it means the same there is for a person to see.
+// says somewhere is let past wherever it is drawn: whether it means the same there is for a person to see. So is the
+// number of a post in its series, written as series.ts writes it. A number in the name of the series is not.
 export const onlyDrawn = (text: string, story: Story): string[] => {
-  const drawn = plain(text), said = new Set(numbersIn(plain(story.lines.map((l) => l.caption).join(" ")), story.language).map((n) => n.value));
+  const whole = plain(text), drawn = story.series && whole === plain(seriesText(story.series)) ? plain(story.series.name) : whole;
+  const said = new Set(numbersIn(plain(story.lines.map((l) => l.caption).join(" ")), story.language).map((n) => n.value));
   const shown = story.sources.flatMap((s) => s.shows ?? []).flatMap((s) => shownAt(drawn, s));
   return numbersIn(drawn, story.language)
     .filter((n) => n.amount && !said.has(n.value) && !shown.some(([from, to]) => from <= n.from && n.to <= to))

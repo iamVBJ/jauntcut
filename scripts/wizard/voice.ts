@@ -12,6 +12,7 @@ import { checkScript } from "../script-rules";
 import { toRecord } from "../voice-print";
 import { loadPost, loadStory, saveStory, topicDir, versionIn, wizardKind } from "./files";
 import { free, inDays, losesNotes, notApproved, paidWhy, type Part, plain, refuseFor, said, stillRecording, stillsWrong, unfit, voiceStands, wentWrong, whys, type Why, working } from "./stands";
+import { LOST } from "./series-number";
 import { approve, stateOf } from "./state";
 import { inPlace, setAside } from "./takes";
 import { type Ctx, Refused, type StepModule, text } from "./types";
@@ -24,7 +25,6 @@ const PART: Record<Part, { todo: string; button: string; wrong: string }> = {
   sound: { todo: "mixing the sounds", button: "Mix the sounds", wrong: "The sounds could not be mixed" },
   frames: { todo: "checking the pictures with the real times", button: "Check the pictures", wrong: "The pictures did not pass with the real times" },
 };
-const LOST = "The file of the script was changed by hand. It is written afresh, so notes in it are lost; the old one is kept in .cache/mcp.";
 
 const read = async (ctx: Ctx, slug: string) => {
   if (wizardKind(ctx.root, slug) !== "story") throw new Refused("A carousel has no voice");
@@ -59,7 +59,7 @@ const changeStory = async (ctx: Ctx, slug: string, was: string, change: (s: Stor
 
 export const voiceStep: StepModule = {
   async page(ctx, { slug = "" }) {
-    if (wizardKind(ctx.root, slug) !== "story") return { title: "Voice", body: note(`A carousel has no voice. <a href="/create/${safe(slug)}/finish">Open Finish</a>`) };
+    if (wizardKind(ctx.root, slug) !== "story") return { title: "Voice", body: note(`A carousel has no voice. <a href="/create/${safe(slug)}/preview">See it as it will be</a>`) };
     const { s, st, v, ready, shut, wanted, credits } = await read(ctx, slug), job = working(ctx, slug), about = `about ${credits.toLocaleString("en-US")} credits`;
     const lost = losesNotes(ctx.root, slug, "story.ts") ? LOST : "", was = versionIn(ctx.root, slug, "story.ts"), given = { slug, words: st.prints.words, narrator: s.voice.id };
     const base = `/create/${slug}/voice/file`, wrong = wentWrong(ctx, slug, [RECORDING, REST]), faults = unfit(ctx.memory, ctx.now, v), approved = st.approved.includes("voice");
@@ -87,7 +87,7 @@ export const voiceStep: StepModule = {
         ${v.paid ? use : `<div class="acts">${act("Record", "voice/record", given, { off, ask: `Record this with ${s.voice.name}? It takes ${about} from your ElevenLabs plan.` })}</div>`}<p class="soft">Then ${s.sound ? "the sounds are mixed, and " : ""}the pictures are checked with the real times. Your Mac works hard for some minutes.</p>`;
     const record = v.recorded
       ? `${note("These words are already recorded by this narrator. They are not charged again unless you press Record again.")}${unrecorded ? `${note(`${v.paid ? "The new recording arrived and is kept, but is not in place yet" : wrong!.state === "stopped" ? "The new recording was stopped. If ElevenLabs had begun, it may still have charged for it" : "The new recording did not work"}. The one you have is as it was`, "wrong")}${said(wrong!)}` : ""}${missing}` : first;
-    const end = !v.recorded || job ? "" : `${approved ? note(`You approved this voice. <a href="/create/${safe(slug)}/finish">Go on to Finish</a>`)
+    const end = !v.recorded || job ? "" : `${approved ? note(`You approved this voice. <a href="/create/${safe(slug)}/preview">See it play</a>`)
         : `${v.missing.length ? "" : whys(faults)}<div class="acts">${act("Approve the voice", "voice/approve", { slug, print: st.prints.voice }, { off: v.missing.length || ready.length ? [...ready, ...faults][0].says : faults.length ? ABOVE : undefined })}</div>`}<div class="acts">${again}</div>`;
     return { title: "Voice", body: `<div class="two"><div><section class="side">${words}</section></div><div><section class="side">${narrator}</section><section class="side"><h2>Recording</h2>${v.paid && !v.paid.wrong ? "" : `<p>${safe(about[0].toUpperCase() + about.slice(1))}</p>`}${whys(shut)}${job ? jobBox(job) : record}</section>${listen && !(job && v.missing.length) ? `<section class="side">${listen}</section>` : ""}${end ? `<section class="side">${end}</section>` : ""}</div></div>` };
   },
@@ -152,7 +152,7 @@ export const voiceStep: StepModule = {
       refuseFor([...ready, ...unfit(ctx.memory, ctx.now, v)]);
       free(ctx, slug);
       await approve(ctx.memory, ctx.root, slug, "voice", text(b, "print"), ctx.now);
-      return { go: `/create/${slug}/finish` };
+      return { go: `/create/${slug}/preview` };
     },
   },
 

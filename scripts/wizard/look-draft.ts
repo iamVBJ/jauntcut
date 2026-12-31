@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { z } from "zod";
 import { cueTime, estimateVoice, sceneLines } from "../../src/story/timing";
 import { versionOf } from "../mcp-files";
-import { checkDesign } from "./design-check";
-import { FILE, type Post } from "./look-keep";
+import { checkDesign, type Extra } from "./design-check";
+import { BORDERS, FILE, type Post } from "./look-keep";
 import { writeWhole } from "./photo-list";
 import type { Look } from "./types";
 
@@ -26,9 +26,9 @@ const DRAFT = z.object({
   bad: z.record(z.string(), z.object({ code: z.string(), why: z.array(z.string()) })), // handed in and not right yet
   whole: z.string().optional(), // for a change to a design there is: all of the file, with the changes so far
   changed: z.array(z.number()).optional(), // the pieces handed in since the last drawing
-  clean: z.object({ pieces: z.record(z.string(), z.object({ code: z.string(), words: z.string() })), whole: z.string().optional(), map: BOX.nullable() }).optional(), // as it last passed every check
+  clean: z.object({ pieces: z.record(z.string(), z.object({ code: z.string(), words: z.string() })), whole: z.string().optional(), map: BOX.nullable(), borders: BORDERS.optional() }).optional(), // as it last passed every check
   done: z.unknown().optional(), // what the job had handed in, for when its conversation is gone
-  map: BOX.nullable().optional(), sounds: SOUNDS.optional(), // as handed in, until they are in the post
+  map: BOX.nullable().optional(), borders: BORDERS.nullable().optional(), sounds: SOUNDS.optional(), // as handed in, until they are in the post
 });
 export type Draft = z.infer<typeof DRAFT>;
 
@@ -63,7 +63,7 @@ export const draftOf = (root: string, slug: string, job: number, p: Post, look: 
     had = there ? DRAFT.safeParse(JSON.parse(readFileSync(file, "utf8"))).data : undefined;
   } catch { /* not one this app wrote: it begins again, and says so */ }
   if (!had) return { about, open: false, pieces: {}, bad: {}, lost: there };
-  if (had.about !== about) return { about, from: had.from, open: had.whole !== undefined && had.open, pieces: {}, bad: {}, whole: had.whole, map: had.map, sounds: had.sounds, ...(had.whole === undefined ? {} : { clean: had.clean, done: had.done }), lost: !!had.plan || Object.keys(had.pieces).length > 0 };
+  if (had.about !== about) return { about, from: had.from, open: had.whole !== undefined && had.open, pieces: {}, bad: {}, whole: had.whole, map: had.map, borders: had.borders, sounds: had.sounds, ...(had.whole === undefined ? {} : { clean: had.clean, done: had.done }), lost: !!had.plan || Object.keys(had.pieces).length > 0 };
   const pieces = { ...had.pieces }, bad = { ...had.bad };
   for (const [n, { code, words }] of Object.entries(had.pieces)) if (words !== wordsOf(p, Number(n))) {
     delete pieces[n];
@@ -174,9 +174,9 @@ export const pieceFaults = (d: Draft, p: Post, n: number, code: string): string[
   return [...new Set(wrong)];
 };
 // The pieces given here, with nothing drawn for the others.
-export const readPieces = async (slug: string, p: Post, codes: Record<number, string>) => {
+export const readPieces = async (slug: string, p: Post, codes: Record<number, string>, more: Extra[] = []) => {
   const { text, where } = assemble(p.kind, piecesOf(p), codes);
-  return { text, where, wrong: placed(await checkDesign(text, FILE[p.kind], slug), where) };
+  return { text, where, wrong: placed(await checkDesign(text, FILE[p.kind], slug, more), where) };
 };
 export const keepPiece = (d: Draft, p: Post, n: number, code: string): Draft => {
   const { [n]: _, ...bad } = d.bad;

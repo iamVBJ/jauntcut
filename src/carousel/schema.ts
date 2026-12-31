@@ -6,6 +6,7 @@ import type { Differ } from "../story/schema";
 // How the slides look is in slides.tsx, next to it.
 export const WIDTH = 1080;
 export const HEIGHT = 1350; // 4:5, the tallest Instagram's publishing service takes
+export const MOST_SLIDES = 20; // what the Instagram app takes, posting by hand. Its publishing service takes 10
 
 export type Fact = {
   backs: string[]; // the words of the carousel this source stands behind

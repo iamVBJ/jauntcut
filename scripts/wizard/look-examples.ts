@@ -73,6 +73,38 @@ const Scene2: Scene = ({ lines }) => {
 };
 `],
 };
+// Photos for some lines and drawings for the others, in the same colours.
+const BOTH = [STORY.photos[0].replace("Photo, Say, Words", "Photo, Say, Svg, Words"), STORY.photos[1], `// Drawn, for what no photo shows: how high it came.
+const Scene2: Scene = ({ lines }) => {
+  const share = Math.min(1, useCurrentFrame() / (lines[0].frames * 0.7));
+  return (
+    <>
+      <Svg>
+        <rect width={1080} height={1920} fill={INK} />
+        <path d={\`M0 \${1920 - 900 * share}C300 \${1860 - 900 * share} 700 \${1980 - 900 * share} 1080 \${1920 - 900 * share}V1920H0Z\`} fill="#1F6A78" />
+      </Svg>
+      <Words y={290} w={780} look={type(76, PALE)}>Somebody wrote it down.</Words>
+    </>
+  );
+};
+`];
+// The parts that stay in one place through a video, for piece 0. It is shown only what its post needs of them.
+export const steadyExample = ({ short, series, language }: { short: boolean; series?: object; language?: "hi" | "mr" }) => {
+  const names = [...(short ? ["ShortWords"] : []), ...(series ? ["SeriesFrame"] : [])];
+  const type = language ? "mukta" : "jost", height = language ? 1.3 : 1.15; // Devanagari has signs above and below its letters
+  return `import React from "react";
+import { ${type} } from "../../src/${language ? "devanagari" : "fonts"}";
+${series ? 'import { Svg } from "../../src/story/kit";\n' : ""}import { ${names.join(", ")} } from "../../src/story/steady";
+${short ? `
+// What is said, always here. A scene gives the words that stand out: <Said keys={["the sea"]} />
+const Said: React.FC<{ keys?: string[] }> = ({ keys }) => (
+  <ShortWords y={1130} keys={keys} look={{ fontFamily: ${type}, fontWeight: 600, fontSize: 92, lineHeight: ${height}, color: "#F6F5F0" }} keyLook={{ color: "#F0A83C" }} halo="#14242B" />
+);
+` : ""}${series ? `
+// The name, the number and how far it is, over every scene.
+const Row: React.FC = () => <Svg><SeriesFrame look={{ fontFamily: ${type}, fontWeight: 500, fontSize: 32, fill: "#F6F5F0" }} line={{ done: "#F0A83C", rest: "#3B5560" }} /></Svg>;
+` : ""}`;
+};
 const CAROUSEL = {
   drawn: [`import React from "react";
 import { AbsoluteFill } from "remotion";
@@ -131,7 +163,7 @@ const T: React.FC<{ x?: number; y: number; w?: number; size: number; big?: boole
 );
 `],
 };
-export const sample = (kind: "story" | "carousel", look: Look) => (kind === "story" ? STORY : CAROUSEL)[look];
+export const sample = (kind: "story" | "carousel", look: Look) => (kind === "story" ? { ...STORY, both: BOTH }[look] : CAROUSEL[look === "drawn" ? "drawn" : "photos"]);
 export const skeleton = (kind: "story" | "carousel", look: Look) => {
   const codes = sample(kind, look);
   return assemble(kind, codes.length - 1, { ...codes }).text;

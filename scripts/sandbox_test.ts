@@ -323,3 +323,19 @@ test("the studio answers this Mac only", async () => {
     process.kill(-p.pid!, "SIGKILL");
   }
 });
+
+// Another project's server often listens on every address of the Mac. A port only looked at on 127.0.0.1 seems free
+// then, and the browser, which asks "localhost", gets that project's page to draw.
+test("a port that another program has on all addresses is not taken for the drawing", async () => {
+  const other = createServer((_, res) => res.end("another project"));
+  for (const host of ["::", "0.0.0.0"]) {
+    await new Promise<void>((ok, no) => other.once("error", no).listen(0, host, () => ok()));
+    const { port } = other.address() as AddressInfo;
+    const code = `import { RenderInternals } from "@remotion/renderer"; import { wallRemotion } from "./scripts/walls"; import { getDesiredPort } from ${JSON.stringify(join(process.cwd(), "node_modules/@remotion/renderer/dist/get-port.js"))};
+wallRemotion(); getDesiredPort({ desiredPort: undefined, from: ${port}, to: ${port} + 50, hostsToTry: RenderInternals.getPortConfig(false).hostsToTry }).then((p) => console.log("PORT " + p.port));`;
+    const { stdout, stderr } = spawnSync(process.execPath, ["node_modules/tsx/dist/cli.mjs", "-e", code], { encoding: "utf8", timeout: 60_000 });
+    await new Promise((ok) => other.close(ok));
+    const got = Number(/PORT (\d+)/.exec(stdout)?.[1]);
+    assert.ok(got > port, `${host}: it took ${got || stderr}, and ${port} belongs to another program`);
+  }
+});

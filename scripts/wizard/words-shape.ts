@@ -50,7 +50,7 @@ const DIFFER = z.array(z.strictObject({ about: line(200), says: z.array(z.strict
 const moves = z.array(z.strictObject({ was: line(600), now: orNone(600) })).max(60);
 const all = {
   title: line(120),
-  lines: z.array(z.strictObject({ caption: line(400), say: line(500).optional(), stay: z.boolean().optional() })).min(2).max(60).optional(),
+  lines: z.array(z.strictObject({ caption: line(400), say: line(500).optional(), stay: z.boolean().optional(), photo: z.boolean().optional() })).min(2).max(60).optional(),
   questions: z.array(z.strictObject({ ask: line(300), answer: line(600).optional(), leftOpen: line(400).optional() })).max(40).optional(),
   type: z.enum(["itinerary", "tips"]).optional(),
   slides: z.array(z.strictObject({ kind: z.enum(["cover", "route", "day", "travel", "visa", "costs", "tip", "summary"]), ...SLIDE })).min(2).max(20).optional(),
@@ -238,7 +238,7 @@ export const putAll = (w: Words, g: StoredAll): Put => {
   if (!g.lines) errors.push("lines: a narrated video needs them");
   if (g.slides || g.caption || g.type || g.own) errors.push("this is a narrated video: it has lines, no slides, type, caption or own");
   if (g.lines?.[0]?.stay) errors.push("the first line has no scene to stay in");
-  const lines = (g.lines ?? []).map(({ caption, say, stay }) => ({ caption, ...(say && say !== caption ? { say } : {}), ...(stay ? { stay: true as const } : {}) }));
+  const lines = (g.lines ?? []).map(({ caption, say, stay, photo }) => ({ caption, ...(say && say !== caption ? { say } : {}), ...(stay ? { stay: true as const } : {}), ...(photo ? { photo: true as const } : {}) }));
   const questions = (g.questions ?? []).map(({ ask, answer, leftOpen }): Question => {
     if (!answer === !leftOpen) errors.push(`"${ask}": give either its answer, in words of the script, or why it is left open`);
     return answer ? { ask, answer } : { ask, leftOpen: leftOpen ?? "" };
@@ -266,7 +266,7 @@ export const putOne = (w: Words, { n, how, text, given: g }: { n: number; how: H
   if (w.kind === "story") {
     const was = w.it.lines[n - 1], caption = flat(g.caption ?? was.caption), say = g.caption === undefined ? (g.say ?? was.say) : g.say;
     if (g.slide || g.own) errors.push("this is a line of a narrated video: give caption and say, no slide or own");
-    next = { kind: "story", it: { ...w.it, lines: w.it.lines.map((l, i) => (i === n - 1 ? { caption, ...(say && say !== caption ? { say } : {}), ...(l.stay ? { stay: true as const } : {}) } : l)) } };
+    next = { kind: "story", it: { ...w.it, lines: w.it.lines.map((l, i) => (i === n - 1 ? { caption, ...(say && say !== caption ? { say } : {}), ...(l.stay ? { stay: true as const } : {}), ...(l.photo ? { photo: true as const } : {}) } : l)) } };
   } else {
     if (g.say || g.cues) errors.push("a carousel has no voice: give no say or cues");
     if (n === 0 ? g.slide : g.caption) errors.push(n === 0 ? "this is the caption: give caption, no slide" : "this is a slide: give slide, no caption");

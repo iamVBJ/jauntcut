@@ -11,6 +11,9 @@
 //                                                   for `npm run app`: several searches in one go, with --stops also near every
 //                                                   stop, then small copies of what was found, in .cache/photos/<slug>/.
 //                                                   --whole: words for the whole post, of which more is fetched
+//   npm run photos <idea's number> rough "words" "more words"
+//                                                   for the directions in `npm run app`, before there is a post: the same, with
+//                                                   the small copies in .cache/directions/<number>/
 // A site that asks to slow down is waited for, as long as it says. With --no-wait, for the app's own jobs, it ends
 // instead and says how long, so that the page can show it. With --smaller, take is content with a smaller copy.
 // Searching saves no photo. It adds to a page of all that was found, photos.html in out/stories/<slug>/
@@ -110,8 +113,8 @@ const copyOf = async (p: Found, small: boolean): Promise<string> => {
   if (!url) throw new Error(`Wikimedia did not say where the smaller copy of ${p.id} is`);
   return url;
 };
-const saveSmall = async (slug: string, seen: Record<string, Found[]>, failed: string[]) => {
-  const dir = join(".cache", "photos", slug), wanted = smallCopies(seen);
+const saveSmall = async (dir: string, seen: Record<string, Found[]>, failed: string[]) => {
+  const wanted = smallCopies(seen);
   mkdirSync(dir, { recursive: true });
   let here = 0, waits = 0;
   const slow = new Set<string>(), without: string[] = []; // sites that asked to slow down once too often, and what was not fetched for that
@@ -158,10 +161,11 @@ const saveSmall = async (slug: string, seen: Record<string, Found[]>, failed: st
 (async () => {
   const [slug, mode, ...rest] = words.filter((w) => w !== "--no-wait" && w !== "--smaller");
   const usage = 'usage: npm run photos <slug> near ["stop" or latitude,longitude] | category "name" | find "words" | take <id> <name> | own <file> <name> | drop <name> | gather ["--stops"] ["--whole" "words"] "words"...';
+  const rough = mode === "rough", forApp = rough || mode === "gather"; // rough: for an idea, that has no post yet
   const has = (file: string) => existsSync(join("topics", slug, file));
-  if (!slug || !/^[a-z0-9-]+$/.test(slug) || !(has("carousel.ts") || has("story.ts"))) throw new Error(`${usage}\n(topics/<slug>/story.ts or carousel.ts has to exist)`);
+  if (!slug || !/^[a-z0-9-]+$/.test(slug) || !(rough ? /^[1-9]\d*$/.test(slug) : has("carousel.ts") || has("story.ts"))) throw new Error(`${usage}\n(topics/<slug>/story.ts or carousel.ts has to exist)`);
   const kind = has("story.ts") ? "story" : "carousel", longest = KEPT[kind];
-  const seenFile = join(".cache", "photos", `${slug}.json`), creditFile = join("topics", slug, "photos.json");
+  const copies = join(".cache", rough ? "directions" : "photos", slug), seenFile = `${copies}.json`, creditFile = join("topics", slug, "photos.json");
   const read = <T,>(file: string, none: T) => (existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as T) : none);
 
   if (mode === "take" || mode === "own") {
@@ -258,14 +262,14 @@ const saveSmall = async (slug: string, seen: Record<string, Found[]>, failed: st
   const find = (words: string, whole = false) => {
     const [onCommons, onPexels] = titlesFor(words, whole), each = whole ? EACH_WHOLE : EACH;
     return Promise.all([
-      look(onCommons, () => commons({ generator: "search", gsrnamespace: "6", gsrlimit: String(each), gsrsearch: `${words} filetype:bitmap${mode === "gather" ? FREE : ""}` })),
+      look(onCommons, () => commons({ generator: "search", gsrnamespace: "6", gsrlimit: String(each), gsrsearch: `${words} filetype:bitmap${forApp ? FREE : ""}` })),
       ...(key ? [look(onPexels, () => pexels(words, key, each))] : []),
     ]);
   };
   // For the app, which shows the last line said while it goes on.
   const sayFound = (what: string, from: number) => {
     const got = searches.slice(from);
-    if (mode !== "gather" || !got.length) return; // what failed is said at the end
+    if (!forApp || !got.length) return; // what failed is said at the end
     const n = new Set(got.flatMap((s) => s.found.map((p) => p.id))).size;
     console.log(`Searched for: ${what}, ${n} ${n === 1 ? "photo" : "photos"} can be used`);
   };
@@ -279,7 +283,7 @@ const saveSmall = async (slug: string, seen: Record<string, Found[]>, failed: st
       sayFound(`the place ${name}`, from);
     }
   };
-  if (!key && (mode === "find" || mode === "gather")) console.log(mode === "gather" ? "Pexels was not searched, as it has no key. That is optional" : "Pexels: not searched, as there is no PEXELS_API_KEY in .env");
+  if (!key && (mode === "find" || forApp)) console.log(forApp ? "Pexels was not searched, as it has no key. That is optional" : "Pexels: not searched, as there is no PEXELS_API_KEY in .env");
   if (mode === "near") {
     const place = placeOf(rest[0] ?? "");
     if (!place && !has("carousel.ts")) throw new Error("a story has no stops: give a place as latitude,longitude, as in: near 39.65,141.97");
@@ -297,6 +301,12 @@ const saveSmall = async (slug: string, seen: Record<string, Found[]>, failed: st
       await find(given[i], whole);
       sayFound(given[i], from);
     }
+  } else if (rough && rest.length) {
+    for (const w of rest) {
+      const from = searches.length;
+      await find(w);
+      sayFound(w, from);
+    }
   } else throw new Error(usage);
   for (const seconds of noWait ? [] : BUSY) {
     if (!later.length) break;
@@ -313,11 +323,11 @@ const saveSmall = async (slug: string, seen: Record<string, Found[]>, failed: st
   inTurn(".", () => {
     for (const [title, found] of Object.entries(read<Record<string, Found[]>>(seenFile, {}))) seen[title] ??= found; // the newest first
     writeWhole(seenFile, JSON.stringify(seen));
-    writeWhole(page, sheet(slug, Object.entries(seen).map(([title, found]) => ({ title, found }))));
+    if (!rough) writeWhole(page, sheet(slug, Object.entries(seen).map(([title, found]) => ({ title, found }))));
   });
   const count = new Set(Object.values(seen).flat().map((p) => p.id)).size;
-  console.log(mode === "gather" ? `${count} ${count === 1 ? "photo" : "photos"} to choose from. Fetching a small picture of each` : `photos: ${searches.reduce((n, s) => n + s.found.length, 0)} found, ${count} to look at in ${page}`);
-  if (mode === "gather") await saveSmall(slug, seen, failed);
+  console.log(forApp ? `${count} ${count === 1 ? "photo" : "photos"} to choose from. Fetching a small picture of each` : `photos: ${searches.reduce((n, s) => n + s.found.length, 0)} found, ${count} to look at in ${page}`);
+  if (forApp) await saveSmall(copies, seen, failed);
   if (waitsFor) throw new Slow(waitsFor.site, Math.max(BUSY[0], waitsFor.seconds), waitsFor.why);
   for (const f of failed) console.error(`FAIL  ${f}`);
   if (failed.length) process.exitCode = 1;

@@ -81,10 +81,16 @@ export const nameFor = (root: string, slug: string, unit: Unit, at: number[]) =>
 export type Taken = { name: string; photo: Photo; at: number[] }; // at: none for one that was named by hand
 export const takenOf = (root: string, slug: string, unit: Unit, count: number): Taken[] =>
   Object.entries(photosOf(root, slug)).map(([name, photo]) => ({ name, photo, at: placesOf(name, unit).filter((n) => n >= 1 && n <= count) }));
-export const photosStand = (root: string, slug: string, unit: Unit, count: number) => {
+// Which lines or slides are to have a photo: all of them, but in a video with photos and drawings only those that say so.
+export const forPhoto = (p: { kind: "story"; it: { lines: { photo?: true }[] }; count: number } | { kind: "carousel"; count: number }): number[] => {
+  const all = Array.from({ length: p.count }, (_, i) => i + 1), said = p.kind === "story" ? all.filter((n) => p.it.lines[n - 1].photo) : [];
+  return said.length ? said : all;
+};
+export const photosStand = (root: string, slug: string, unit: Unit, count: number, need = Array.from({ length: count }, (_, i) => i + 1)) => {
   const taken = takenOf(root, slug, unit, count);
   return {
-    taken, loose: taken.filter((t) => !t.at.length), without: Array.from({ length: count }, (_, i) => i + 1).filter((n) => !taken.some((t) => t.at.includes(n))),
+    // spare: only for lines that are drawn now, as after a change of the words.
+    taken, loose: taken.filter((t) => !t.at.length), spare: taken.filter((t) => t.at.length && !t.at.some((n) => need.includes(n))), without: need.filter((n) => !taken.some((t) => t.at.includes(n))),
     // What a photo needs to be used at all. The same is asked again when it is drawn, and when the post is packed.
     wrong: taken.flatMap(({ name, photo: p }) => [
       ...(existsSync(photoFile(root, slug, name)) ? [] : [`The picture ${name} is gone from this Mac: swap it for another`]),

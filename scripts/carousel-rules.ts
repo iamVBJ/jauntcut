@@ -1,7 +1,7 @@
 // What a carousel needs before it is exported: a source for every number, days that can really be
 // done, and slides that show what was checked where it can be read. Whether a source is right, or
 // a day worth having, is for a person to judge; see carousel.ts, which prints what to read.
-import { type Carousel, HEIGHT, type Slide, type Stop, type Way, WIDTH } from "../src/carousel/schema";
+import { type Carousel, HEIGHT, MOST_SLIDES, type Slide, type Stop, type Way, WIDTH } from "../src/carousel/schema";
 import { checkedLine, day, type Drawn, goesStale, mayShow, mustShow, pinsOf, spans, VISA } from "../src/carousel/words";
 import { kmBetween } from "../src/story/geo";
 import { collide } from "../src/story/safe";
@@ -9,7 +9,6 @@ import { type Language, languageProblems } from "../src/language";
 import { ageProblem, freshUntilOf, lastingProblem } from "./fresh-rules";
 import { amountsIn } from "./number-rules";
 
-const SLIDES = 10; // Instagram's publishing service; the app itself takes 20
 const TIPS = 3;
 const DAY_HOURS = 14;
 const NEARBY = 0.5; // km: closer than this needs no way there
@@ -17,7 +16,7 @@ const NEARBY = 0.5; // km: closer than this needs no way there
 const FASTEST: Record<Way["by"], number> = { walk: 6, bike: 20, road: 80, boat: 60, train: 300, flight: 900 };
 
 const EDGE = 60; // px. The profile grid cuts 34 px off each side of a 4:5 post
-const COUNTER = { left: WIDTH - 170, top: 0, right: WIDTH, bottom: 120 }; // where the app writes "1/10"
+const COUNTER = { left: WIDTH - 170, top: 0, right: WIDTH, bottom: 120 }; // where the app writes "1/20"
 const SMALLEST = 30; // px: 11 points on a phone
 
 const covers = (whole: string, parts: string[], l?: Language) => {
@@ -79,7 +78,7 @@ export const checkCarousel = (c: Carousel, today: string, alts: "asked" | "later
   const count = (kind: Slide["kind"]) => c.slides.filter((s) => s.kind === kind).length;
   if (c.slides[0]?.kind !== "cover") problems.push("the first slide is not the cover");
   if (c.slides.at(-1)?.kind !== "summary") problems.push("the last slide is not the summary");
-  if (c.slides.length > SLIDES) problems.push(`${c.slides.length} slides, ${SLIDES} at most`);
+  if (c.slides.length > MOST_SLIDES) problems.push(`${c.slides.length} slides, ${MOST_SLIDES} at most`);
   if (c.type === "itinerary" && !count("route")) problems.push("an itinerary needs a route slide");
   if (c.type === "itinerary" && !count("day")) problems.push("an itinerary needs a day slide");
   if (c.type === "tips" && count("tip") < TIPS) problems.push(`${count("tip")} tips, needs ${TIPS}`);

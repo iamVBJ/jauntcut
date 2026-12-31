@@ -8,6 +8,7 @@ import type { Carousel } from "../src/carousel/schema";
 import type { Story } from "../src/story/schema";
 import { borrowed } from "../src/story/sound";
 import { creditLines, type Photo } from "../src/photos";
+import { borderCredits, type Borders } from "../src/story/borders";
 import { described } from "./alts";
 import { checkCarousel, freshUntil } from "./carousel-rules";
 import { jpegProblems } from "./jpeg";
@@ -53,7 +54,7 @@ export const hasPassed = (root: string, slug: string) => existsSync(passFile(roo
 export const passed = (root: string, slug: string) => writeFileSync(passFile(root, slug), `${sha(readFileSync(join(root, "out", "instagram", `${slug}.mp4`)))}\n`);
 
 // What of a topic a finished file was made from, and which of it changed since: that file is out of date.
-const FROM = { carousel: ["carousel.ts", "slides.tsx", "photos.json", "map.json"], story: ["story.ts", "scenes.tsx", "voice.json", "sound.json", "map.json", "photos.json"], reel: ["reel.ts", "layout.json", "music.json"] };
+const FROM = { carousel: ["carousel.ts", "slides.tsx", "photos.json", "map.json"], story: ["story.ts", "scenes.tsx", "voice.json", "sound.json", "map.json", "borders.json", "photos.json"], reel: ["reel.ts", "layout.json", "music.json"] };
 export const changedSince = (root: string, slug: string, kind: keyof typeof FROM, made: string): string[] =>
   [...FROM[kind].map((f) => join("topics", slug, f)), ...(kind === "story" ? [join("public", slug, "voice.mp3")] : [])]
     .filter((f) => existsSync(join(root, f)) && statSync(join(root, f)).mtimeMs > statSync(join(root, made)).mtimeMs);
@@ -112,6 +113,7 @@ export const gather = async (slug: string, root: string, now: Date): Promise<{ r
       if (![b.title, b.by, b.licence, b.url].every((w) => caption.includes(w))) problems.push(`the caption has to credit "${b.title}" by ${b.by}, ${b.licence}, ${b.url}`);
     const photos = has("photos.json") ? (JSON.parse(readFileSync(join(topic, "photos.json"), "utf8")) as Record<string, Photo>) : {};
     for (const credit of creditLines(Object.values(photos))) if (!caption.includes(credit)) problems.push(`the caption has to credit a photo, word for word: ${credit}`);
+    if (has("borders.json")) for (const line of borderCredits(JSON.parse(readFileSync(join(topic, "borders.json"), "utf8")) as Borders)) if (!caption.includes(line)) problems.push(`the caption has to say of its map, word for word: ${line}`);
     const since = post.paidVoiceSince;
     if (!since || !/^\d{4}-\d\d-\d\d$/.test(since)) problems.push("the free voice plan allows no commercial use: give paidVoiceSince, the day the paid plan started");
     else if (since > dayOf(now)) problems.push(`paidVoiceSince ${since} has not come yet`);

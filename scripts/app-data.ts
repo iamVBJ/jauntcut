@@ -20,9 +20,13 @@ import { learn, standings } from "./result-rules";
 import { readResults } from "./results";
 import { checkScript, readingOf, undatedSays } from "./script-rules";
 import { list, readJson } from "./topic-files";
+import { stateOf } from "./wizard/state";
+import type { Approvable, Look } from "./wizard/types";
 
 export type Picture = { n: number; file: string; made: number }; // n: its line or slide. made: when, so that one drawn again is told apart
-export type Card = Omit<Step, "phase"> & { slug: string; phase: Step["phase"] | "unread"; title: string; words?: string; pictures: Picture[]; video?: number };
+// video: when it was made. older: what of the post changed since then, so none if it is of the post as it is.
+// look: only where the files or the wizard tell. count: its lines or slides. todo: what the wizard needs approved next, or "files" once all is.
+export type Card = Omit<Step, "phase"> & { slug: string; phase: Step["phase"] | "unread"; title: string; words?: string; pictures: Picture[]; video?: number; older: string[]; look?: Look; count?: number; todo?: Approvable | "files" };
 export type Fix = { about: "Words" | "Pictures" | "Slides"; at?: number; text: string }; // at: which line or slide
 export type Stage = { name: string; state: "done" | "fix" | "open"; says: string };
 export type Hand = { caption: string; alts: string[]; packed: boolean; freshUntil?: string; undated?: number; title?: string };
@@ -47,7 +51,9 @@ export const picturesOf = (root: string, slug: string, kind: Kind | undefined): 
 export const videoOf = (slug: string) => join("out", "instagram", `${slug}.mp4`);
 
 const cardOf = async (slug: string, root: string, now: Date, memory?: Memory): Promise<Card> => {
-  const kind = kindIn(join(root, "topics", slug)), pictures = picturesOf(root, slug, kind), video = statSync(join(root, videoOf(slug)), { throwIfNoEntry: false })?.mtimeMs;
+  const kind = kindIn(join(root, "topics", slug)), pictures = picturesOf(root, slug, kind), video = kind === "carousel" ? undefined : statSync(join(root, videoOf(slug)), { throwIfNoEntry: false })?.mtimeMs;
+  const older = kind && video !== undefined ? changedSince(root, slug, kind, videoOf(slug)) : [], has = (f: string) => existsSync(join(root, "topics", slug, f)), made = kind === "story" || kind === "carousel";
+  const look = made ? (memory?.post(slug)?.look ?? (has("photos.json") ? "photos" : has(kind === "story" ? "scenes.tsx" : "slides.tsx") ? "drawn" : undefined)) : undefined;
   let said: Story | Carousel | undefined;
   try {
     said = kind === "story" ? (await load<{ story: Story }>(root, slug, "story.ts")).story : kind === "carousel" ? (await load<{ carousel: Carousel }>(root, slug, "carousel.ts")).carousel : undefined;
@@ -55,9 +61,10 @@ const cardOf = async (slug: string, root: string, now: Date, memory?: Memory): P
     const words = said && ("lines" in said ? said.lines[0]?.caption : Object.values(said.slides[0]?.words ?? {}).join(" "));
     const count = said && ("lines" in said ? said.lines : said.slides).length;
     // A line that was cut leaves its still behind.
-    return { slug, ...step, title: said?.title?.trim() || slug, words, pictures: pictures.filter((p) => count === undefined || p.n <= count), video };
+    const todo = made && memory ? await stateOf(memory, root, slug).then((s) => s.next ?? "files", () => undefined) : undefined;
+    return { slug, ...step, title: said?.title?.trim() || slug, words, pictures: pictures.filter((p) => count === undefined || p.n <= count), video, older, look, count, todo };
   } catch (e) {
-    return { slug, kind, phase: "unread", title: said?.title?.trim() || slug, stage: `can't be read: ${(e as Error).message.split("\n").find((l) => l.trim()) ?? "no reason given"}`, next: "", notes: [], pictures, video };
+    return { slug, kind, phase: "unread", title: said?.title?.trim() || slug, stage: `can't be read: ${(e as Error).message.split("\n").find((l) => l.trim()) ?? "no reason given"}`, next: "", notes: [], pictures, video, older, look };
   }
 };
 
@@ -78,7 +85,7 @@ export const detail = async (slug: string, root: string, now: Date, memory?: Mem
   const step = (name: string, state: Stage["state"], says: string) => void steps.push({ name, state, says });
   const film = () => {
     if (!video) return step("Video", "open", "Not made yet");
-    if (changedSince(root, slug, kind, videoOf(slug)).length) return step("Video", "open", "Made before the last changes");
+    if (card.older.length) return step("Video", "open", "Made before the last changes");
     return hasPassed(root, slug) ? step("Video", "done", "Made, and passed its last check") : step("Video", "open", "Made, but it has not passed its last check");
   };
   const caption = () => (post.caption?.trim() ? step("Caption", "done", "Written") : step("Caption", "open", "Not written yet"));

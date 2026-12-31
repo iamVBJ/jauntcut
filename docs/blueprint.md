@@ -26,7 +26,7 @@ guide, [carousels.md](carousels.md).
 kinds. It works that out from the files, so it can't fall behind, and it calls a check passed only if it
 runs it itself or its pass was noted. Most commands below end by saying the same next step.
 `npm run app` shows it in the browser, with the pictures and what to fix, and there **Create post** takes a post from idea to
-finished files in six steps: [how](../README.md#create-post). This page is the same work by hand, command by command.
+finished files in seven steps: [how](../README.md#create-post). This page is the same work by hand, command by command.
 
 ## Making a story
 
@@ -44,7 +44,7 @@ ideas -> you pick -> script -> script check -> you approve -> map -> scenes -> s
 | 2. Shortlist | write `ideas/<date>/shortlist.json`, then `npm run ideas -- check`, which takes it into `jauntcut.db` | 8 to 10 ideas, at least one of each kind it was gathered for, and one in Hindi or Marathi if it was gathered in them, scored and ranked |
 | 3. Pick | `npm run ideas -- start <number> <slug>`; for the others press **Later** or **Not for me** in Create post | the post, with the idea's hook, questions and sources in its file. The same idea is not offered twice, and its results are known by kind |
 | 4. Script | write `topics/<slug>/story.ts`, then `npm run script <slug>` | the script by scene, each viewer question beside its answer, and anything missing. Without an idea from the list, start with `npm run new <slug> story` |
-| 5. Map | `npm run map <slug>` | `topics/<slug>/map.json`: the coastline this story needs |
+| 5. Map | `npm run map <slug>` | `topics/<slug>/map.json`: the coastline this story needs, and `borders.json` if it asks for country borders |
 | 6. Photos | `npm run photos <slug> find "words"`, then `take <id> <name>` | real photos and old pictures with their licences, if the story wants them: [below](#real-photos-and-old-pictures) |
 | 7. Scenes | write `topics/<slug>/scenes.tsx` | one scene for each line, or for several lines that share it |
 | 8. Look | `npm run frames <slug>`, or `strip` to judge movement | stills in `out/stories/<slug>/`, on [estimated times](#before-the-voice) until there is a voice |
@@ -109,10 +109,26 @@ no look: you pass the type, colours and lines, so two stories built from them ca
 | `<Timeline>` | years on a line in any direction; each mark appears as it is reached | `now`, a year |
 | `<Counter>` | a number that runs up or down, and shows its real value only at the end | `share` |
 | `<Label>` | a name beside something, with a line to it if wanted | `share` |
+| `<ShortWords>` | what is being said, two to four words at a time in one place, with key words in a second colour, from `src/story/steady.tsx` | the voice |
+| `<SeriesFrame>` | the name and number of a series, and a line that fills as the video goes on, from `src/story/steady.tsx` | time |
+| `<Strip>`, `<Eyes>`, `<Bubble>`, `<Hand>`, `<DateCard>` | cut paper for a light, playful story, from `src/story/paper.tsx` | `share`, `lookAt`, `grip` |
 
 `share={between(f, cue("it took"), cue("to cross"))}` ties a part to the words, from
 `src/story/motion.ts`. For places on a map, pass them through `view(camera)` first. `loose` turns
 the word checks off for a label the camera carries out of view.
+
+### Country borders
+
+Give `borders: { countries: ["India", "Nepal"] }` beside `map` in `story.ts`, then `npm run map <slug>`. In the design,
+`shapesOf(borders)` from `src/story/borders.ts` gives the path of each country for a camera.
+
+- The shapes are Natural Earth's, as India officially sees them. `credits.txt` says so, and the post's caption has to.
+- `npm run map` lists the disputed places among them. They go in the caption as well.
+- If the script names one of them, or `borders.about` does, a line has to show its name together with a word such as
+  "disputed", or `npm run frames` fails.
+- It knows each place by Natural Earth's names and the common ones in `borders.ts`. A story that uses another name has to
+  give the place in `borders.about`, or this is not checked.
+- Two files are needed in `.cache/borders/`. The command names them and where they are if they are missing.
 
 ### Real photos and old pictures
 
@@ -282,7 +298,7 @@ that was sorted in before a rename.
 | Entry point | `src/Root.tsx` | one composition for each post it is given: all of them for the studio, one for a drawing |
 | Where a post stands | `scripts/status.ts`, `next-step.ts` | works out from the files how far each post is and what comes next |
 | The screen | `scripts/app.ts`, `app-data.ts`, `app-pages.ts` | shows every post, the ideas and the results in the browser, and runs Create post; answers only this Mac |
-| Languages | `src/language.ts`, `src/devanagari.ts`, `scripts/number-rules.ts` | speaking speed, dates, typefaces and numbers in words, for English, Hindi and Marathi |
+| Languages | `src/language.ts`, `src/devanagari.ts`, `src/numbers.ts` | speaking speed, dates, typefaces and numbers in words, for English, Hindi and Marathi |
 | Start, rename and file away | `scripts/new-topic.ts`, `start-topic.ts`, `rename-topic.ts`, `post-topic.ts`; `topic-files.ts` knows what belongs to a topic | makes a new topic, gives one another name, and moves a finished one out of the way and back |
 | Which reels | `scripts/reels.ts` | finds the reels a command is to work on, and says why one can't be used |
 | Topic lists | `scripts/topics.ts`, `topic-list.ts` | scans `topics/` and writes `src/topics.generated.ts` for the commands, without the designs, and `src/designs.generated.ts` for the studio, with them |
@@ -297,6 +313,7 @@ that was sorted in before a rename.
 | Script rules | `scripts/script-rules.ts` | what a script needs before its voice is recorded |
 | Sound | `scripts/sound.ts`, `mix-rules.ts`, `effects.ts`, `audio.ts` | makes and mixes the sounds under the voice, and measures them |
 | Scene kit | `src/story/kit.tsx`, `motion.ts`, `path.ts`, `picture.ts` | photos, routes, timelines, counters, labels and words |
+| More parts for a scene | `src/story/steady.tsx`, `short.ts`, `series.ts`, `paper.tsx`, `torn.ts`, `borders.ts` | short captions, the frame of a series, cut paper, country borders |
 | Photos | `src/photos.ts`, `src/measure.ts` | the licence and credit of each photo, and what the page really drew |
 | Word checks | `src/story/safe.ts` | stops words that leave the safe area or sit on other words |
 | Map maths | `src/story/geo.ts` | places to pixels, camera moves, coastlines |
@@ -398,7 +415,7 @@ Raw footage is never uploaded: all picture analysis runs on this Mac.
 | Speed, ramps or slow motion | `src/lib.ts` | `npm run timing-test` |
 | Whether words can be read | `src/measure.ts`, `scripts/legible.ts`, `scripts/photo-rules.ts` | `npm run story-test` and `npm run drawn-test` |
 | A quality rule | `scripts/check.ts`, `scripts/qa.py`, `scripts/reel-rules.ts`, `src/config.ts` | `npm run gates-test` and `npm run reel-test` |
-| A language: its numbers, dates, speed or typefaces | `src/language.ts`, `src/devanagari.ts`, `scripts/number-rules.ts` | `npm run language-test` and `npm run letters-test` |
+| A language: its numbers, dates, speed or typefaces | `src/language.ts`, `src/devanagari.ts`, `src/numbers.ts` | `npm run language-test` and `npm run letters-test` |
 | The screen, its pages and what a button may do | `scripts/app*.ts`, `scripts/wizard/ui.ts` | `npm run app-test` |
 | A step of Create post | `scripts/wizard/<step>.ts` and its `-jobs`; what the steps share is in `types.ts` and `state.ts` | `npm run wizard-test` |
 | How Claude is run, and what a job may do | `scripts/assistant.ts`, `scripts/runner.ts`, `scripts/job-tools.ts` | `npm run wizard-test` |

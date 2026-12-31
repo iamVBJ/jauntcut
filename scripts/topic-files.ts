@@ -68,5 +68,5 @@ export const missingToDraw = (slug: string, kind: "story" | "carousel"): string 
     return other ?? `topics/${slug} has no ${kind}.ts yet: npm run new ${slug} ${kind}`;
   }
   if (!has(look)) return `${dir}/${look} is not there: it is where the ${kind === "story" ? "scenes" : "slides"} are designed`;
-  if (!has("map.json") && readFileSync(join(dir, look), "utf8").includes("./map.json")) return `its ${look.replace(".tsx", "")} need a map: npm run map ${slug}`;
+  if (["map.json", "borders.json"].some((f) => !has(f) && readFileSync(join(dir, look), "utf8").includes(`./${f}`))) return `its ${look.replace(".tsx", "")} need a map: npm run map ${slug}`;
 };

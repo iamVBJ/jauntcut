@@ -5,14 +5,18 @@ import { NAMES } from "../../src/language";
 import { spokenText, type StoryLine } from "../../src/story/timing";
 import { ASSISTANT } from "../assistant";
 import { dayOf, voiceOn } from "../next-step";
-import { SECONDS, undatedSays } from "../script-rules";
+import { lengthOf, undatedSays } from "../script-rules";
 import { byHand } from "./files";
+import { pickedOf } from "./directions-plan";
 import { approve, type State, stateOf } from "./state";
 import { type Action, type Approvable, type Body, type Ctx, type JobRecord, number, Refused, type StepModule, text } from "./types";
 import { act, field, group, jobBox, link, more, note, panels, picks, safe } from "./ui";
 import { sweepingIn } from "./sweeping";
 import { FILE, keepTold, keepWords, loadWords, type Offer, putIn, resultOf, type Swept, sweptOf, type Told, toldOf } from "./words-keep";
 import { WORDS_KINDS } from "./words-jobs";
+import { isDeck } from "../styles";
+import { styleOf, styleWrong } from "./style-keep";
+import { credits, typeHtml, typeWords } from "./words-type";
 import { aboutWhich, alongside, countOf, cueProblems, HOWS, type How, isEmpty, type Judged, judge, linesSaying, nameOf, newProblems, printOf, type Result, saidOtherwise, saysMore, textsOf, unitOf, type Words } from "./words-shape";
 
 const WAY = "words";
@@ -25,7 +29,6 @@ const wentIn = (j: JobRecord) => {
 };
 const offers = (ctx: Ctx, slug: string) => ctx.memory.jobs({ slug, states: ["done"] }).filter((j) => isWords(j) && !j.settled && !wentIn(j));
 const and = (list: string[]) => (list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`);
-const credits = (n: number) => (n < 100 ? n : Math.round(n / 100) * 100).toLocaleString("en-GB");
 const host = (url: string) => (URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, "") || url : url);
 
 // ---- what a change costs ----
@@ -68,7 +71,7 @@ const wholeHtml = (w: Words) => {
   return `<ol class="rows">${w.it.lines.map((l, i) => `<li>${at[i].opens ? `<small class="soft">Scene ${at[i].scene}</small><br>` : ""}${lineHtml(l, w)}</li>`).join("")}</ol>`;
 };
 
-type Seen = { ctx: Ctx; slug: string; s: State; w: Words; j: Judged; told: Told[]; swept: Swept[]; off?: string };
+type Seen = { ctx: Ctx; slug: string; version: string; s: State; w: Words; j: Judged; told: Told[]; swept: Swept[]; off?: string; busy?: string }; // busy: off only while a job works on the post
 const sourcesHtml = ({ ctx, w }: Seen, n: number): string[] => {
   const row = (url: string, claim: string | undefined, backs: string[], day?: string) => `${link(url, host(url))}${readOn(url, day)}${claim ? `<br>${safe(claim)}` : ""}<br><small class="soft">Stands behind ${backs.map((b) => `“${words(b, w)}”`).join(", ")}</small>`;
   if (w.kind === "story") return w.it.sources.flatMap((s) => {
@@ -105,6 +108,7 @@ ${alone.length ? `<h3>Without a source</h3>${list(alone.map((t) => `${toldHtml(t
 ${wide.length ? `<h3>Words that claim a lot</h3>${list(wide.map((t) => `${sweptHtml(t, w)}<div class="acts">${t.agreed ? "<small>You said yes</small>" : ""}${narrow(seen, t)}</div>`))}` : ""}
 ${answers.length ? `<h3>Answers</h3>${list(answers.map((a) => `${words(a.ask, w)}<br><small class="soft">“${words(a.answer, w)}”</small>`))}` : w.kind === "story" ? `<h3>Answers</h3><p class="soft">No question of a viewer points here</p>` : ""}
 <h3>Change ${n || w.kind === "story" ? `this ${w.kind === "story" ? "line" : "slide"}` : "the caption"}</h3>${recorded ? note("This is recorded. Asking for a new version costs nothing. Using it means recording again.") : ""}
+${more("Type it yourself", typeHtml(ctx, w, n, { slug, version: seen.version, from: "words", off: seen.busy }))}
 <div class="acts">${askLine("Shorter", seen, n, "shorter")}${askLine("Simpler", seen, n, "simpler")}</div>
 ${group(`${field("wish", "Or say what you want", { rows: 2, hint: "Say why it matters to somebody in India" })}<div class="acts">${askLine("Ask for this", seen, n, "own")}</div>`, `${w.kind}-${n}`)}`;
 };
@@ -137,16 +141,26 @@ const stillWrong = (ctx: Ctx, w: Words, next: Words, r: Exclude<Result, { cannot
 
 const measured = (w: Words, ctx: Ctx, j = judge(w, dayOf(ctx.now))) => {
   const wrong = j.problems.length ? `<span class="fix">${j.problems.length} to put right</span>` : "nothing to put right";
-  return `<p class="soft">${w.kind === "story" ? `${w.it.lines.length} lines, about ${minutes(j.seconds ?? 0)} (${SECONDS.join(" to ")} seconds is right), ${j.answered.length} questions answered` : `${w.it.slides.length} slides`}, ${wrong}${j.undated.length ? `, ${j.undated.length} ${j.undated.length === 1 ? "source" : "sources"} not checked for age` : ""}</p>`;
+  return `<p class="soft">${w.kind === "story" ? `${w.it.lines.length} lines, about ${minutes(j.seconds ?? 0)} (${lengthOf(w.it).join(" to ")} seconds is right), ${j.answered.length} questions answered` : `${w.it.slides.length} slides`}, ${wrong}${j.undated.length ? `, ${j.undated.length} ${j.undated.length === 1 ? "source" : "sources"} not checked for age` : ""}</p>`;
 };
 const everySource = (w: Words) => more("Every source", list((w.kind === "story" ? w.it.sources.map((s) => ({ ...s, day: s.checked })) : (w.it as Carousel).facts.map((f) => ({ claim: "", url: f.url, backs: f.backs, day: f.checked, shows: [] as string[] })))
   .map((s) => `${link(s.url, host(s.url))}${readOn(s.url, s.day)}${s.claim ? `<br>${safe(s.claim)}` : ""}${[...(s.backs ?? []), ...(s.shows ?? [])].map((b) => `<br><small class="soft">“${words(b, w)}”</small>`).join("")}`)));
 const everyQuestion = (j: Judged, w: Words) => (j.answered.length || j.open.length ? more("What a viewer will ask", `${list(j.answered.map((a) => `${words(a.ask, w)}<br><small class="soft">Line ${a.line}: “${words(a.answer, w)}”</small>`))}${j.open.length ? `<h3>Left open</h3>${list(j.open.map((o) => `${words(o.ask, w)}<br><small class="soft">${safe(o.leftOpen)}</small>`))}` : ""}`) : "");
 
 // ---- a post with no words yet ----
+const follows = (ctx: Ctx, slug: string) => {
+  try {
+    const p = pickedOf(ctx.root, slug);
+    const style = styleOf(ctx.root, slug)?.style;
+    return p ? `<p>They follow the direction you picked, “${safe(p.plan.name)}”: its rule, its order and how it ends. Its facts are checked now.${style ? ` The ${isDeck(style) ? "carousel" : "video"} is told in the style “${safe(style.name)}”.` : ""}</p>` : "";
+  } catch (e) {
+    if (e instanceof Refused) return styleWrong(ctx.root, slug) ? "" : note(safe(e.message), "warn"); // the page still opens, and says what to do. Of the style the app says it on every page
+    throw e;
+  }
+};
 const emptyHtml = ({ ctx, slug, w, off }: Seen) => {
   const id = ctx.memory.post(slug)?.idea, idea = id === undefined ? undefined : ctx.memory.idea(id)?.idea;
-  return `<p>Nothing is written yet. ${safe(ASSISTANT.name)} reads the sources, writes ${w.kind === "story" ? "the script" : "the slides and the caption"} and puts right what the check finds. You read it before anything is drawn.</p>
+  return `<p>Nothing is written yet. ${safe(ASSISTANT.name)} reads the sources, writes ${w.kind === "story" ? "the script" : "the slides and the caption"} and puts right what the check finds. You read it before anything is drawn.</p>${follows(ctx, slug)}
 ${group(`${field("wish", "Anything it should know first (you can leave this empty)", { rows: 2 })}<div class="acts">${act("Write the words", `${WAY}/write`, { slug }, { off })}</div>`, "write")}
 ${idea ? `<section class="side"><h2>${safe(idea.hook)}</h2><h3>What it has to answer</h3>${list(idea.questions.map((q) => safe(q)))}<h3>Where it starts reading</h3>${list(idea.sources.map((s) => `${link(s.url, host(s.url))}<br>${safe(s.claim)}`))}</section>` : ""}`;
 };
@@ -155,7 +169,7 @@ const page: StepModule["page"] = async (ctx, at) => {
   const slug = at.slug ?? "", { w, version } = await loadWords(ctx, slug), s = await stateOf(ctx.memory, ctx.root, slug), j = judge(w, dayOf(ctx.now)), told = toldOf(ctx.memory, slug, j.alone), swept = sweptOf(ctx.memory, slug, j.sweeping);
   const busy = working(ctx, slug), off = busy ? "Wait until the job on this post is done, or stop it" : undefined;
   const cannotAsk = off ?? (ctx.assistant === "ready" ? undefined : `${ASSISTANT.name} is not connected`);
-  const seen: Seen = { ctx, slug, s, w, j, told, swept, off: cannotAsk }, canUse: Seen = { ...seen, off };
+  const seen: Seen = { ctx, slug, version, s, w, j, told, swept, off: cannotAsk, busy: off }, canUse: Seen = { ...seen, off };
   const last = ctx.memory.jobs({ slug }).filter(isWords)[0], stuck = last && !last.settled && ["failed", "paused", "stopped"].includes(last.state) ? last : undefined;
   const title = "Words", approved = s.approved.includes("words");
   const top = `${ctx.assistant === "ready" ? "" : note(`${safe(ASSISTANT.name)} is not connected, so nothing can be written or changed here. <a href="/settings">Connect it in Settings</a>.`, "warn")}${busy ? jobBox(busy) : ""}${stuck ? `${jobBox(stuck)}<div class="acts">${keepOld(slug, stuck.id, "Close this")}</div>` : ""}`;
@@ -299,4 +313,4 @@ const remember: Action = async (ctx, b) => {
   return { go: `/create/${slug}/words` };
 };
 
-export const wordsStep: StepModule = { page, actions: { write, line: changeLine, all: changeAll, use, keep, agree, approve: approveWords, remember } };
+export const wordsStep: StepModule = { page, actions: { write, line: changeLine, all: changeAll, use, keep, agree, approve: approveWords, remember, type: typeWords } };

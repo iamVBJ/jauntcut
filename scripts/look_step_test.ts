@@ -19,9 +19,10 @@ import { checkDesign, type DesignFile } from "./wizard/design-check";
 import { loadCarousel, loadStory } from "./wizard/files";
 import { lookStep } from "./wizard/look";
 import { assemble, draftFile } from "./wizard/look-draft";
-import { sample, skeleton } from "./wizard/look-examples";
-import { effortOf, EXAMPLE, FIXING, lookJobs, outline, partsText, ROUNDS, unfinished } from "./wizard/look-jobs";
-import { bringBack, keepDesign, postOf, standing, versionsOf } from "./wizard/look-keep";
+import { sample, skeleton, steadyExample } from "./wizard/look-examples";
+import { effortOf, EXAMPLE, examplesFor, FIXING, lookJobs, outline, partsText, ROUNDS, unfinished } from "./wizard/look-jobs";
+import { creditsOf } from "./wizard/caption";
+import { bringBack, drawSteps, keepDesign, lookFaults, postOf, standing, versionsOf } from "./wizard/look-keep";
 import { altsMissing, altsOf, described, notOfTheDrawing, tooLong } from "./alts";
 import { keepLooked, keepNoted } from "./looked-at";
 import { LONGEST_CAPTION, withCredits } from "../src/photos";
@@ -31,6 +32,10 @@ import { findsFor, nameFor, ownPicture, photosOf, renamed } from "./wizard/look-
 import { keepAcross, keepWords } from "./wizard/still-words";
 import { keepSearches } from "./wizard/searches";
 import { stateOf } from "./wizard/state";
+import { FIRST as STYLES } from "./styles-first";
+import { type Extra } from "./wizard/design-check";
+import { keepStyle } from "./wizard/style-keep";
+import { mannerOf } from "./wizard/style-look";
 import { setUp } from "./wizard/testing";
 import type { Approvable, Connected, ToolCtx, ToolReply } from "./wizard/types";
 
@@ -75,7 +80,7 @@ const photo = (id: string, more: Partial<Photo> = {}): Photo => ({ id, title: "i
 const found = (n: number, more: Partial<Found> = {}): Found => ({ ...photo(`commons-${n}`), file: `https://upload.wikimedia.org/${n}.jpg`, thumb: `https://upload.wikimedia.org/t${n}.jpg`, ...more });
 const tell = (name: "story" | "carousel", what: object) => `import type { ${name === "story" ? "Story" : "Carousel"} } from "../../src/${name}/schema";\nexport const ${name} = ${JSON.stringify(what)};\n`;
 
-const world = ({ kind = "story" as "story" | "carousel", look = "drawn" as "drawn" | "photos", design = undefined as string | undefined, assistant = "ready" as Connected, story = STORY, carousel = CAROUSEL } = {}) => {
+const world = ({ kind = "story" as "story" | "carousel", look = "drawn" as "drawn" | "photos" | "both", design = undefined as string | undefined, assistant = "ready" as Connected, story = STORY, carousel = CAROUSEL } = {}) => {
   const w = setUp({ assistant, now: new Date(Date.now() + 60_000) }), { root, memory, ctx } = w, file = kind === "story" ? "scenes.tsx" : "slides.tsx", dir = kind === "story" ? "out/stories/tide" : "out/carousels/tide";
   const put = (f: string, body: string | Buffer, when?: Date) => {
     mkdirSync(dirname(join(root, f)), { recursive: true });
@@ -101,7 +106,7 @@ const world = ({ kind = "story" as "story" | "carousel", look = "drawn" as "draw
   };
   // As frames or carousel would have left it, `late` seconds after now.
   const drawn = ({ failed = [] as string[], late = 30, count = kind === "story" ? 2 : carousel.slides.length, only = undefined as number[] | undefined, look = (_n: number): Buffer => png(4, 4) } = {}) => {
-    const when = new Date(Date.now() + late * 1000);
+    const when = late ? new Date(Date.now() + late * 1000) : undefined; // now: the disk's own time, as a date has whole milliseconds and would be before a file of the same one
     if (only) { // lines of their own: neither checked.txt nor failed.txt is written, and a failure takes the first away
       for (const n of only) put(`${dir}/${n}.png`, look(n), when);
       if (failed.length) rmSync(join(root, dir, "checked.txt"), { force: true });
@@ -114,7 +119,7 @@ const world = ({ kind = "story" as "story" | "carousel", look = "drawn" as "draw
       if (!failed.length) for (let n = 1; n <= count; n++) put(`${dir}/${n}.jpg`, slidePicture(n), when);
       else { // as carousel.ts leaves it: nothing exported, and what was drawn put aside to be looked at
         for (let n = 1; n <= count; n++) put(`${dir}/.drawing-x/${n}.jpg`, slidePicture(n));
-        keepLooked(root, "tide", join(root, dir, ".drawing-x"), Array.from({ length: count }, (_, i) => ({ n: i + 1, file: join(root, dir, ".drawing-x", `${i + 1}.jpg`) })), failed.filter((f) => !notOfTheDrawing(f)), when);
+        keepLooked(root, "tide", join(root, dir, ".drawing-x"), Array.from({ length: count }, (_, i) => ({ n: i + 1, file: join(root, dir, ".drawing-x", `${i + 1}.jpg`) })), failed.filter((f) => !notOfTheDrawing(f)), when ?? new Date());
       }
     }
   };
@@ -153,7 +158,7 @@ test("every design there is passes the reading of a design, and so do the built-
   for (const s of existsSync(topics) ? readdirSync(topics) : []) for (const f of ["scenes.tsx", "slides.tsx"] as const) if (!s.startsWith("_") && existsSync(join(topics, s, f))) all.push([s, f, readFileSync(join(topics, s, f), "utf8")]);
   // topics/ is not part of the project's own files, so another Mac has none to try: it is said, not passed over.
   t.diagnostic(`designs read from topics/: ${all.length} (${all.map(([s]) => s).join(", ") || "none on this Mac"})`);
-  for (const kind of ["story", "carousel"] as const) for (const look of ["drawn", "photos"] as const) all.push([`${kind} ${look}`, kind === "story" ? "scenes.tsx" : "slides.tsx", skeleton(kind, look)]);
+  for (const kind of ["story", "carousel"] as const) for (const look of ["drawn", "photos", "both"] as const) all.push([`${kind} ${look}`, kind === "story" ? "scenes.tsx" : "slides.tsx", skeleton(kind, look)]);
   for (const [name, file, text] of all) assert.deepEqual(await checkDesign(text, file), [], name);
 });
 
@@ -709,6 +714,12 @@ dns.lookup = async () => [{ address: readFileSync("at.txt", "utf8"), family: 4 }
 syncBuiltinESMExports();
 globalThis.fetch = async (url, { redirect } = {}) => { appendFileSync("asked.txt", url + "\\n"); if (String(url).endsWith("/moved.jpg")) { if (redirect === "error") throw new TypeError("fetch failed: it sends on to another address"); return new Response(readFileSync("a.png"), { headers: { "content-type": "image/png" } }); } return String(url).includes("api.php") ? new Response(${JSON.stringify(JSON.stringify({ query: { pages } }))}) : String(url).endsWith("/1.jpg") ? new Response(readFileSync("a.png"), { headers: { "content-type": "image/png" } }) : new Response("", { status: 404 }); };\n`);
   const run = (...words: string[]) => spawnSync(process.execPath, [join(PROJECT, "node_modules/tsx/dist/cli.mjs"), "--import", join(w.root, "net.mjs"), join(PROJECT, "scripts/photos.ts"), "tide", ...words], { cwd: w.root, encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME } });
+  // For an idea there is no post yet: the same search, kept apart, and nothing written into any post's folder.
+  const rough = spawnSync(process.execPath, [join(PROJECT, "node_modules/tsx/dist/cli.mjs"), "--import", join(w.root, "net.mjs"), join(PROJECT, "scripts/photos.ts"), "12", "rough", "a bay", "--no-wait"], { cwd: w.root, encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME } });
+  assert.match(rough.stderr, /FAIL {2}the small picture of commons-3: HTTP 404/, "what is missing is said");
+  assert.deepEqual([rough.status, readdirSync(join(w.root, ".cache/directions")).sort(), readdirSync(join(w.root, ".cache/directions/12"))], [1, ["12", "12.json"], ["commons-1.jpg"]]);
+  assert.deepEqual([existsSync(join(w.root, "topics/12")), existsSync(join(w.root, ".cache/photos/12.json")), existsSync(join(w.root, "out/carousels/12"))], [false, false, false]);
+  assert.equal(run("rough", "a bay").status, 1, "a post's name is no idea's number");
   const got = run("gather", "a bay");
   assert.equal(got.status, 1, got.stdout + got.stderr);
   assert.match(got.stderr, /FAIL {2}the small picture of commons-3: HTTP 404/);
@@ -1879,4 +1890,179 @@ test("a line that may be meant is told to the assistant and stands at its slide,
   const html = await w.page();
   assert.match(html.split(`id="picture-2"`)[1].split(`id="picture-3"`)[0], /not a fault by itself: “?&quot;Go&quot; has a line/);
   await w.does("approve", { print: (await stateOf(w.memory, w.root, "tide")).prints.look });
+});
+
+// ---- told in a style ----
+const styleNamed = (id: string) => STYLES.find((f) => f.id === id)!.style;
+const SERIES = { name: "Deep water", number: 4 };
+const THREE: Story = { ...STORY, lines: [{ caption: "One night the sea came in.", photo: true }, { caption: "It stood this high by morning." }, { caption: "Somebody wrote it down.", photo: true }] };
+const told = (id: string, o: Parameters<typeof world>[0] = {}, story: Story = THREE) => {
+  const w = world({ story, look: styleNamed(id).pictures, ...o });
+  keepStyle(w.root, "tide", { id, style: styleNamed(id) });
+  return w;
+};
+const SCENE = `\nexport const Scene: React.FC<SceneProps> = () => <Svg><rect width={10} height={10} fill="#000" /></Svg>;\n`, TOP = `import React from "react";\nimport { Svg } from "../../src/story/kit";\nimport type { SceneProps } from "../../src/story/StoryReel";\n`;
+
+test("the parts of a style are let in only where its post asks for them, and nothing else of their files", async () => {
+  const reads = (line: string, more: Extra[] = []) => checkDesign(`${TOP}${line}${SCENE}`, "scenes.tsx", "tide", more).then((all) => all.join("\n"));
+  const steady = `import { ShortWords, SeriesFrame } from "../../src/story/steady";\nconst A = () => <Svg><SeriesFrame look={{ fill: "#fff" }} line={{ done: "#fff", rest: "#000" }} /></Svg>;\nconst B = () => <ShortWords y={900} look={{ fontSize: 90 }} />;`, paper = `import { Eyes } from "../../src/story/paper";\nconst A = () => <Svg><Eyes at={[1, 1]} r={40} lookAt={[2, 2]} white={{ fill: "#fff" }} pupil="#000" /></Svg>;`;
+  assert.match(await reads(steady), /may not bring in/);
+  assert.match(await reads(paper, ["story/steady"]), /may not bring in/);
+  assert.equal(await reads(steady, ["story/steady"]), "");
+  assert.equal(await reads(paper, ["story/paper"]), "");
+  assert.match(await reads(`import { Playing } from "../../src/story/steady";\nconst A = Playing;`, ["story/steady"]), /Playing of .* is not for a design/);
+  assert.match(await reads(`import { Eyes } from "../../src/story/paper";\nconst A = () => <Svg><Eyes at={[1, 1]} r={40} lookAt={[2, 2]} white={{ ref: (e) => { e?.remove(); } }} pupil="#000" /></Svg>;`, ["story/paper"]), /reaches the page itself/);
+  assert.match(await reads(`import { Eyes } from "../../src/story/paper";\nconst A = () => <Svg><Eyes at={[1, 1]} r={40} lookAt={[2, 2]} white={{ onClick: () => undefined }} pupil="#000" /></Svg>;`, ["story/paper"]), /onClick is not for a design/);
+  for (const [short, series] of [[true, undefined], [true, SERIES], [false, SERIES]] as const) assert.equal((await checkDesign(`${steadyExample({ short, series })}import { Svg as S } from "../../src/story/kit";\nimport type { SceneProps } from "../../src/story/StoryReel";${SCENE.replaceAll("Svg", "S")}`, "scenes.tsx", "tide", ["story/steady"])).join("\n"), "", `${short} ${!!series}`);
+});
+test("which parts a post may use comes from its style, its series, and a design that has them already", async () => {
+  const more = async (w: ReturnType<typeof world>) => mannerOf(w.root, "tide", await postOf(w.root, "tide")).more;
+  assert.deepEqual(await more(told("sea-chart")), []);
+  assert.deepEqual(await more(told("paper-map")), ["story/steady", "story/paper"]);
+  assert.deepEqual(await more(told("dark-diagrams")), []); // each line whole, and no frame without a series
+  assert.deepEqual(await more(world({ story: { ...STORY, series: SERIES } })), ["story/steady"]);
+  assert.deepEqual(await more(world({ design: `${TOP}import { Eyes } from "../../src/story/paper";${SCENE}` })), ["story/paper"]);
+  assert.deepEqual(await more(world()), []);
+});
+test("the design is told the style, and every check, number and room for words as ever", async () => {
+  const usual = (await world().job("design").prompt()).system, w = told("paper-map", {}, { ...THREE, series: SERIES }), { system, ask } = await w.job("design").prompt(), style = styleNamed("paper-map");
+  for (const t of [style.holds, style.shown, style.movement]) assert.ok(system.includes(t) && !usual.includes(t), t);
+  for (const t of ["3 to 1 when large, 4.5 to 1", "between 250 and 1520 from the top", "is a claim like any other", "never by hiding words", "It reaches nothing else"]) assert.ok(system.includes(t) && usual.includes(t), t);
+  assert.ok(usual.includes("Show each caption whole") && !system.includes("Show each caption whole") && system.includes("<ShortWords>"));
+  assert.ok(usual.includes("Never the same layout twice.") && !system.includes("Never the same layout twice.") && system.includes("one place in every scene"));
+  assert.match(system, /number 4 of the series "Deep water"/);
+  assert.match(ask, /export const Eyes: React\.FC[^]*<SeriesFrame/);
+  assert.ok(!ask.includes("const Playing"));
+  const loose = (await told("dark-diagrams").job("design").prompt()).system;
+  assert.match(loose, /in no series, so leave the frame/);
+  assert.match(loose, /Real photos and drawings[^]*Silhouette first/);
+});
+test("a design that leaves out what its style needs is not drawn, however it says it", async () => {
+  const w = told("paper-map", {}, { ...STORY, series: SERIES }), j = w.job("design"), last = await handIn(j, [`${PIECES[0]}// <ShortWords and <SeriesFrame are only named here\n`, ...PIECES.slice(1)]);
+  assert.match(last, /few words at a time[^]*number 4 of a series/);
+  assert.match(texts(await j.use("draw")), /few words at a time/);
+  assert.deepEqual(j.ran, []);
+  const both = told("dark-diagrams", {}, { ...STORY, lines: THREE.lines.slice(0, 2) }), k = both.job("design");
+  assert.match(await handIn(k, PIECES), /real photos and drawings: draw the photos with <Photo>/);
+});
+test("in a video with both, photos are looked for, picked and asked about for their own lines alone", async () => {
+  const w = told("dark-diagrams");
+  await assert.rejects(w.does("find"), /words/);
+  await w.approve("words");
+  w.finds({ 1: [found(1)], 3: [found(3)] });
+  const html = await w.page();
+  assert.match(html, /2 of its 3 lines are shown with a photo/);
+  assert.ok(html.includes("Line 1") && html.includes("Line 3") && !html.includes("Line 2"));
+  await w.does("pick");
+  assert.deepEqual(w.asked.at(-1)!.about.input, { ns: [1, 3] });
+  await assert.rejects(w.does("search", { n: 2, words: "wave" }), /Line 2 is drawn/);
+  await assert.rejects(w.does("swap", { n: 2, id: "commons-1" }), /Line 2 is drawn/);
+  await assert.rejects(w.does("own", { n: 2, path: "/a.jpg" }), /Line 2 is drawn/);
+  assert.doesNotMatch(texts(await w.job("pick-photos").use("list_finds")), /line 2/);
+  await assert.rejects(w.does("design"), /photos/);
+  for (const j of w.memory.jobs({ slug: "tide" })) w.memory.changeJob(j.id, { state: "done" });
+  w.onList({ "line-1": photo("commons-1"), "line-3": photo("commons-3") });
+  assert.doesNotMatch(await w.page(), /no photo\. Approve all the same/);
+  const { prints } = await stateOf(w.memory, w.root, "tide");
+  assert.deepEqual(await w.does("approve-photos", { print: prints.photos }), { go: "/create/tide/look" });
+  await w.does("design");
+  assert.equal(w.asked.at(-1)!.think, "design");
+});
+test("a post told in another style is no example of how one is built", async () => {
+  const w = told("paper-map"), add = (slug: string, style?: string) => {
+    w.put(`topics/${slug}/story.ts`, tell("story", { ...STORY, slug }));
+    w.put(`topics/${slug}/scenes.tsx`, DRAWN);
+    if (style) keepStyle(w.root, slug, { id: style, style: styleNamed(style) });
+  };
+  add("plain"); add("chart", "sea-chart"); add("paper", "paper-map");
+  assert.deepEqual(examplesFor(w.root, "tide", "story", "drawn"), ["paper", "plain"]);
+  assert.deepEqual(examplesFor(w.root, "plain", "story", "drawn"), []);
+  assert.deepEqual(examplesFor(w.root, "new", "story", "drawn"), ["plain"]);
+});
+test("the example of the steady parts in Hindi and Marathi has a typeface and a height for their letters", async () => {
+  for (const language of ["hi", "mr"] as const) {
+    const code = steadyExample({ short: true, series: SERIES, language });
+    assert.ok(!code.includes("jost") && code.includes("fontFamily: mukta") && code.includes("lineHeight: 1.3"));
+    assert.equal((await checkDesign(`${code}import { Svg as S } from "../../src/story/kit";\nimport type { SceneProps } from "../../src/story/StoryReel";${SCENE.replaceAll("Svg", "S")}`, "scenes.tsx", "tide", ["story/steady"])).join("\n"), "");
+    const { ask } = await told("paper-map", {}, { ...STORY, language }).job("design").prompt();
+    assert.match(ask, /How the parts that stay in place are used:[^]*fontFamily: mukta/);
+  }
+});
+test("a photo of a line that is drawn now can be seen and taken off, and the design is not told of it", async () => {
+  const w = told("dark-diagrams");
+  await w.approve("words");
+  w.onList({ "line-1": photo("commons-1"), "line-2": photo("commons-2"), "line-3": photo("commons-3") });
+  assert.match(await w.page(), /For lines that are drawn now[^]*Line 2[^]*Take this one off/);
+  const j = w.job("design"), { ask } = await j.prompt();
+  w.memory.changeJob(j.id, { state: "done" });
+  assert.ok(ask.includes('"line-1"') && ask.includes('"line-3"') && !ask.includes('"line-2"'));
+  assert.match(JSON.stringify(await w.does("drop", { name: "line-2" })), /job/);
+});
+test("approving fewer photos than the style wants says that it does", async () => {
+  const w = told("dark-diagrams");
+  await w.approve("words");
+  w.onList({ "line-3": photo("commons-3") });
+  assert.match(await w.page(), /Line 1 has no photo\. The style wants a photo in the first line, and at least 3 in all\. Approve all the same/);
+});
+test("in a video with photos and drawings too, no look is approved that leaves the caption no room", async () => {
+  const w = told("dark-diagrams", { design: DRAWN });
+  w.onList(Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`line-1${"abcdefghijklmn"[i]}`, { ...photo(`commons-${i}`), by: `Somebody with a long name ${"x".repeat(120)}` }])));
+  assert.match(lookFaults(w.root, w.memory, "tide", await postOf(w.root, "tide"), w.ctx.now).join(), /no caption fits beside them/);
+});
+test("the Look page of a post in a style says what no check looks at", async () => {
+  const w = told("dark-diagrams", { design: DRAWN });
+  await w.approve("words");
+  w.onList({ "line-1": photo("commons-1"), "line-3": photo("commons-3") });
+  await w.approve("photos");
+  w.drawn({ count: 3 });
+  assert.match(await w.page(), /no check says how well the pictures follow the style “Dark photos and diagrams”, or that a drawn line shows no photo/);
+  const plain = world({ design: DRAWN });
+  await plain.approve("words");
+  plain.drawn();
+  assert.doesNotMatch(await plain.page(), /no check says/);
+});
+
+// ---- countries on a map ----
+const BORDER_FILES = ["ne_10m_admin_0_countries_ind.geojson", "ne_10m_admin_0_disputed_areas.geojson"].map((f) => `.cache/borders/${f}`);
+const CUT = { box: [0, 0, 20, 20], countries: { Chad: [[[1, 1], [9, 1], [9, 9]]] }, disputed: [{ name: "Green Hills", names: ["Green Hills"], note: "", rings: [[[2, 2], [3, 2], [3, 3]]] }], others: [] };
+const LANDS = `import borders from "./borders.json";\nimport { shapesOf } from "../../src/story/borders";\nconst shape = shapesOf(borders);\nconst Land: React.FC = () => <path d={shape("Chad", { lon: 5, lat: 5, pxPerDeg: 40 })} fill="#445566" />;\n`;
+test("country borders are for a design in a style alone, where this Mac has them, and only their shapes", async () => {
+  const reads = (line: string, more: Extra[]) => checkDesign(`${TOP}${line}${SCENE}`, "scenes.tsx", "tide", more).then((all) => all.join("\n"));
+  assert.equal(await reads(LANDS, ["story/borders"]), "");
+  assert.match(await reads(LANDS, ["story/steady", "story/paper"]), /may not bring in/);
+  assert.match(await reads(`import borders from "./borders.json";\nconst A = borders.box;`, []), /may not bring in "\.\/borders\.json"/);
+  assert.match(await reads(`import { cutBorders } from "../../src/story/borders";\nconst A = cutBorders;`, ["story/borders"]), /cutBorders of .* is not for a design/);
+  const has = async (w: ReturnType<typeof world>) => mannerOf(w.root, "tide", await postOf(w.root, "tide")).more.includes("story/borders");
+  const w = told("sea-chart"), plain = world(), real = told("red-line");
+  assert.match((await w.job("design").prompt()).system, /no country borders on this Mac[^]*never draw the shape of a country from memory/);
+  for (const x of [w, plain, real]) for (const f of BORDER_FILES) x.put(f, "{}");
+  assert.deepEqual([await has(w), await has(plain), await has(real)], [true, false, false]);
+  const { system, ask } = await w.job("design").prompt();
+  assert.match(system, /shape of a country comes from \.\/borders\.json alone[^]*India's official view/);
+  assert.match(ask, /export const shapesOf/);
+  assert.ok(!ask.includes("cutBorders"));
+});
+test("a design with countries has them cut, keeps the words approved, and leaves none behind when it draws no more", async () => {
+  const w = told("sea-chart", {}, STORY), cut = ([script]: string[]) => (script === "map" ? (w.put("topics/tide/map.json", "[]"), w.put("topics/tide/borders.json", JSON.stringify(CUT)), { code: 0, said: "map: 1 pieces\nborders: Chad. Disputed here: Green Hills (status disputed)" }) : script === "frames" ? (w.drawn({ late: 60 }), undefined) : undefined);
+  for (const f of BORDER_FILES) w.put(f, "{}");
+  await w.approve("words");
+  const j = w.job("design", {}, cut), lands = [`${PIECES[0]}${LANDS}`, ...PIECES.slice(1)];
+  await j.use("plan_design", planFor(PIECES.length - 1));
+  assert.match(texts(await j.use("save_piece", { n: 0, code: lands[0] })), /give the map box the countries are cut to[^]*give in borders which countries it needs/);
+  await handIn(j, lands, { map: [0, 0, 20, 20], borders: { countries: ["Chad"] } });
+  assert.match(texts(await j.use("draw")), /Cut for the map:\n.*Green Hills/);
+  assert.ok(j.ran.includes("map tide"));
+  const story = async () => { const p = await postOf(w.root, "tide"); return p.kind === "story" ? p.it : undefined; };
+  assert.deepEqual((await story())!.borders, { countries: ["Chad"] });
+  assert.ok((await stateOf(w.memory, w.root, "tide")).approved.includes("words"), "countries are no words");
+  assert.ok(creditsOf(w.root, "tide", (await story())!).some((c) => /India's official view/.test(c.line)));
+  await w.page(); // a design that somebody saw is kept, and the next round is another one
+  const with_ = versionsOf(w.root, "tide")[0].n;
+  await handIn(j, PIECES, { map: null, borders: null });
+  await j.use("draw");
+  assert.equal((await story())!.borders, undefined);
+  assert.ok(!existsSync(join(w.root, "topics/tide/borders.json")));
+  assert.equal((await bringBack(w.root, "tide", with_, w.ctx.now)).map, true);
+  assert.deepEqual((await story())!.borders, { countries: ["Chad"] });
+  assert.deepEqual((await drawSteps(w.root, "tide"))[0], ["map", "tide"], "they are cut again before anything is drawn");
 });

@@ -262,6 +262,36 @@ test("cutting the map says what comes next", () => {
   assert.equal(exit, 0, said);
   assert.match(lineOf(said).join(), /npm run frames tide/);
 });
+// Two countries side by side, and a hill that both want.
+const square = (x: number, y: number, side: number) => [[x, y], [x + side, y], [x + side, y + side], [x, y + side], [x, y]];
+const bordersOn = {
+  ".cache/geo/land-10m.json": JSON.stringify({ transform: { scale: [1, 1], translate: [0, 0] }, arcs: [[[1, 1], [5, 0], [0, 5], [-5, 0], [0, -5]]], objects: { land: { geometries: [{ type: "Polygon", arcs: [[0]] }] } } }),
+  ".cache/borders/ne_10m_admin_0_countries_ind.geojson": JSON.stringify({ features: [["Nord", 1], ["Sud", 4]].map(([ADMIN, x]) => ({ properties: { ADMIN }, geometry: { type: "Polygon", coordinates: [square(x as number, 1, 3)] } })) }),
+  ".cache/borders/ne_10m_admin_0_disputed_areas.geojson": JSON.stringify({ features: [{ properties: { BRK_NAME: "Green Hill", TYPE: "Disputed", NOTE_BRK: "Admin. by Nord; Claimed by Sud" }, geometry: { type: "Polygon", coordinates: [square(3, 2, 1)] } }] }),
+};
+test("borders are cut with the map, and a wrong name leaves both files as they were", () => {
+  const s = folder(), wants = (countries: string[]) => written({ map: [0, 0, 10, 10], borders: { countries } });
+  s.put({ ...bordersOn, "topics/tide/story.ts": wants(["Nord"]), "topics/tide/scenes.tsx": 'import borders from "./borders.json";' });
+  const first = s.run("map.ts", "tide");
+  assert.equal(first.exit, 0, first.said);
+  assert.match(first.said, /borders: Nord.*Disputed here: Green Hill \(Admin\. by Nord; Claimed by Sud\)/);
+  const [map, borders] = [s.read("topics/tide/map.json"), s.read("topics/tide/borders.json")];
+  assert.deepEqual(Object.keys(JSON.parse(borders).countries), ["Nord"]);
+  s.put({ "topics/tide/story.ts": wants(["Nordd"]) });
+  const wrong = s.run("map.ts", "tide");
+  assert.equal(wrong.exit, 1);
+  assert.match(wrong.said, /no country "Nordd".*Nord/);
+  assert.deepEqual([s.read("topics/tide/map.json"), s.read("topics/tide/borders.json")], [map, borders]);
+});
+test("borders without a file to cut them from name it, and the design waits for them", async () => {
+  const s = folder(), { ".cache/geo/land-10m.json": land } = bordersOn;
+  s.put({ ".cache/geo/land-10m.json": land, "topics/tide/story.ts": written({ map: [0, 0, 10, 10], borders: { countries: ["Nord"] } }), "topics/tide/scenes.tsx": 'import borders from "./borders.json";' });
+  says(await s.step(), /map/, /npm run map tide/);
+  const { exit, said } = s.run("map.ts", "tide");
+  assert.equal(exit, 1);
+  assert.match(said, /save https:\/\/raw\.githubusercontent\.com\/.*countries_ind\.geojson as \.cache\/borders\//);
+  assert.ok(!s.has("topics/tide/map.json"), "and nothing is written half");
+});
 test("the voice and the sounds under it say what comes next", () => {
   const s = folder(), v = estimateVoice(LINES);
   const tone = made(["-f", "lavfi", "-i", `sine=frequency=220:duration=${Math.ceil(v.lines.at(-1)!.to) + 1}`, "-b:a", "128k"], "a.mp3");

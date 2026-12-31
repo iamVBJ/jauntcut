@@ -11,8 +11,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cards, detail, filedIn, ideaList, ideasOrWhy, learnedFrom, picturesOf, slugsIn, videoOf } from "./app-data";
-import { detailPage, ideasPage, postsPage, resultsPage, settingsPage, sorryPage, withNow, wizardPage } from "./app-pages";
+import { detailPage, ideasPage, postsPage, resultsPage, settingsPage, sorryPage, learnPage, stylesPage, withNow, wizardPage } from "./app-pages";
 import { connected } from "./assistant";
+import { makeLive } from "./live";
 import { Memory } from "./memory";
 import { moveIn, sayMoved } from "./move-in";
 import { dayOf, kindIn } from "./next-step";
@@ -20,15 +21,22 @@ import { standings } from "./result-rules";
 import { readResults } from "./results";
 import { makeRunner } from "./runner";
 import { settings, type SettingsStep } from "./wizard/settings";
+import { stylesStep } from "./wizard/styles-page";
+import { DRAFTS, isDraft, slidesOf, sweepDrafts } from "./wizard/study-files";
+import { type StudyStep, studyStep } from "./wizard/study-page";
+import { learnActions, learnStart, videoPage, watchPage } from "./wizard/learn";
+import { stillsOf } from "./wizard/learn-files";
 import { loadCarousel, loadStory } from "./wizard/files";
-import { type State, stateOf } from "./wizard/state";
+import { stateOf } from "./wizard/state";
 import { MODULES } from "./wizard/steps";
+import { styleWrong } from "./wizard/style-keep";
+import { note, safe } from "./wizard/ui";
 import { type Action, type Body, type Connected, type Ctx, type JobRecord, number, Refused, type Reply, type Runner, type StepModule, type StepName, STEPS } from "./wizard/types";
 
 const PORT = 4321;
 const MINE = /^(localhost|127\.0\.0\.1)(:\d+)?$/; // another website that points its own name here is refused
 
-type Found = { html: string } | { file: string; type: string } | { steps: string } | { to: string } | { data: Buffer; type: string } | { json: object };
+type Found = { html: string; frame?: string; film?: boolean } | { file: string; type: string } | { steps: string } | { to: string } | { data: Buffer; type: string } | { json: object };
 // A file is handed over only from the folder it is meant to be in, and where it really is: a link there could
 // lead to .env, the memory, or anything else on this Mac. What is given back is the real one, which is then read.
 const really = (root: string, file: string, ...folders: string[]): string | undefined => {
@@ -68,11 +76,10 @@ const find = async (root: string, url: URL, now: Date, memory: Memory): Promise<
 };
 
 // ---- the wizard ----
-export type AppOptions = { memory?: Memory; runner?: Runner & { close?(): Promise<void> }; connected?: () => Promise<Connected>; modules?: Record<StepName, StepModule>; settings?: SettingsStep };
-type Parts = { modules: Record<StepName, StepModule>; settings: SettingsStep };
+export type AppOptions = { memory?: Memory; runner?: Runner & { close?(): Promise<void> }; connected?: () => Promise<Connected>; modules?: Record<StepName, StepModule>; settings?: SettingsStep; styles?: StepModule; live?: ReturnType<typeof makeLive> };
+type Parts = { modules: Record<StepName, StepModule>; settings: SettingsStep; styles: StepModule; study: StudyStep };
 const isStep = (s: string): s is StepName => (STEPS as readonly string[]).includes(s);
 const makes = (root: string, slug: string) => ["story", "carousel"].includes(kindIn(join(root, "topics", slug)) ?? "");
-const current = (s: State) => s.open.at(-1)!; // the first that is not approved yet
 const standing = async ({ root, memory }: Ctx, slug: string) => {
   const state = await stateOf(memory, root, slug), { title } = state.kind === "story" ? await loadStory(root, slug) : await loadCarousel(root, slug);
   return { title: title?.trim() || slug, state, idea: memory.post(slug)?.idea };
@@ -94,7 +101,7 @@ const asksFirst = ({ kind, input, result }: JobRecord) => {
   const did = (result as { did?: unknown } | null | undefined)?.did, steps = Array.isArray(input.steps) ? (input.steps as unknown[]) : [];
   return steps.slice(Number.isInteger(did) && (did as number) > 0 ? (did as number) : 0).some((s) => Array.isArray(s) && ASKED_FIRST.includes(s[0]));
 };
-const findInWizard = async (ctx: Ctx, url: URL, { modules, settings }: Parts): Promise<Found | undefined> => {
+const findInWizard = async (ctx: Ctx, url: URL, { modules, settings, styles, study }: Parts): Promise<Found | undefined> => {
   const [what, a, b, c, d, ...more] = url.pathname.split("/").slice(1), { root, memory } = ctx, query = url.searchParams;
   if (more.length) return undefined;
   if (what === "job") {
@@ -105,18 +112,37 @@ const findInWizard = async (ctx: Ctx, url: URL, { modules, settings }: Parts): P
     if (a === undefined) return { html: settingsPage(await settings.page(ctx, { query })) };
     return a === "sample" && b && c && d === undefined ? settings.sample(ctx, b, c) : undefined;
   }
+  if (what === "styles") {
+    if (a === undefined) return query.get("for") === "carousels" ? { html: learnPage(await study.page(ctx, { query })) } : { html: stylesPage(await styles.page(ctx, { query })) };
+    if (a === "slide" && isDraft(b) && /^[1-9]\d?$/.test(c ?? "") && d === undefined) {
+      const real = really(root, slidesOf(root, b)[Number(c) - 1] ?? "", join(DRAFTS, b));
+      return real ? { file: real, type: "image/jpeg" } : undefined;
+    }
+    if (a === "still" && isDraft(b) && /^\d{1,3}$/.test(c ?? "") && d === undefined) {
+      const real = really(root, stillsOf(root, b).find((s) => s.n === Number(c))?.file ?? "", join(DRAFTS, b));
+      return real ? { file: real, type: "image/jpeg" } : undefined;
+    }
+    if (a !== "learn" || c !== undefined) return undefined;
+    if (b === undefined) return { html: learnPage(learnStart()) };
+    const shown = b === "carousel" ? await study.add(ctx, { query }) : b === "video" ? videoPage(ctx, { query }) : b === "watch" ? watchPage(ctx, { query }) : undefined;
+    return shown && ("to" in shown ? { to: shown.to } : { html: learnPage(shown), ...("frame" in shown && typeof shown.frame === "string" ? { frame: shown.frame } : {}), ...(b === "video" ? { film: true } : {}) });
+  }
   if (what !== "create") return undefined;
-  // Going back to the idea or the format of a post that is there: its own steps stay on top.
+  // Going back to the idea or the directions for a post that is there: its own steps stay on top.
   const from = query.get("post") ?? "", back = async (idea?: number) => {
     const known = slugsIn(root).includes(from) && makes(root, from) ? memory.post(from)?.idea : undefined;
     return known !== undefined && (idea ?? known) === known ? standing(ctx, from) : undefined;
   };
   if (a === undefined) return { html: wizardPage("idea", await modules.idea.page(ctx, { query }), await back()) };
-  if (a === "format" && c === undefined && /^[1-9]\d*$/.test(b ?? "")) return memory.idea(Number(b)) && { html: wizardPage("format", await modules.format.page(ctx, { idea: Number(b), query }), await back(Number(b))) };
+  if (a === "directions" && c === "file" && b !== undefined) {
+    const name = nameIn(d), file = name ? await modules.directions.file?.(ctx, b, name) : undefined, real = file && MEDIA.test(file.type) ? really(root, file.file, join(".cache", "directions", b)) : undefined;
+    return real ? { file: real, type: file!.type } : undefined;
+  }
+  if (a === "directions" && c === undefined && /^[1-9]\d*$/.test(b ?? "")) return memory.idea(Number(b)) && { html: wizardPage("directions", await modules.directions.page(ctx, { idea: Number(b), query }), await back(Number(b))) };
   if (!slugsIn(root).includes(a)) return undefined;
   if (!makes(root, a)) return b === undefined ? { to: `/post/${a}` } : undefined;
-  if (b !== undefined && (!isStep(b) || b === "idea" || b === "format")) return undefined;
-  const state = await stateOf(memory, root, a), at = `/create/${a}/${current(state)}`;
+  if (b !== undefined && (!isStep(b) || b === "idea" || b === "directions")) return undefined;
+  const state = await stateOf(memory, root, a), at = `/create/${a}/${state.at}`;
   if (b === undefined) return { to: at };
   if (c !== undefined) {
     const name = nameIn(d);
@@ -126,7 +152,8 @@ const findInWizard = async (ctx: Ctx, url: URL, { modules, settings }: Parts): P
     return real ? { file: real, type: file!.type } : undefined;
   }
   if (!state.open.includes(b)) return { to: at };
-  return { html: wizardPage(b, await modules[b].page(ctx, { slug: a, query }), await standing(ctx, a)) };
+  const shown = await modules[b].page(ctx, { slug: a, query }), wrong = styleWrong(root, a);
+  return { html: wizardPage(b, wrong ? { ...shown, body: `${note(safe(wrong), "warn")}${shown.body}` } : shown, await standing(ctx, a)) };
 };
 
 // ---- what a button asks ----
@@ -176,22 +203,24 @@ const jobActions: Record<string, Action> = {
     return { job: runner.goOn(j.id) };
   },
 };
-const actionFor = (path: string, { modules, settings }: Parts): { step: string; run: Action } => {
+const actionFor = (path: string, { modules, settings, styles, study }: Parts): { step: string; run: Action } => {
   const [, step = "", name = "", ...more] = path.split("/").slice(1);
-  const actions = more.length ? undefined : step === "job" ? jobActions : step === "settings" ? settings.actions : isStep(step) ? modules[step].actions : undefined;
+  const actions = more.length ? undefined : step === "job" ? jobActions : step === "settings" ? settings.actions : step === "styles" ? styles.actions : step === "study" ? study.actions : step === "learn" ? learnActions : isStep(step) ? modules[step].actions : undefined;
   if (!actions || !Object.hasOwn(actions, name)) throw new No(404, "This button does nothing yet");
   return { step, run: actions[name] };
 };
 // What is asked of a post that is there, at a step that is open.
 const checkStep = async (ctx: Ctx, step: string, slug: unknown): Promise<string> => {
-  if (!isStep(step) || step === "idea" || step === "format") return typeof slug === "string" && slugsIn(ctx.root).includes(slug) ? slug : step;
+  if (!isStep(step) || step === "idea" || step === "directions") return typeof slug === "string" && slugsIn(ctx.root).includes(slug) ? slug : step;
   if (typeof slug !== "string" || !slugsIn(ctx.root).includes(slug)) throw new No(404, "This post isn’t there, or it was filed away");
   return slug;
 };
 const answer = async (ctx: Ctx, step: string, run: Action, body: Body): Promise<Reply> => {
-  if (isStep(step) && step !== "idea" && step !== "format") {
+  if (isStep(step) && step !== "idea" && step !== "directions") {
     const { open } = await stateOf(ctx.memory, ctx.root, body.slug as string);
     if (!open.includes(step)) throw new No(409, "This step isn’t open yet: approve the one before it first");
+    const wrong = styleWrong(ctx.root, body.slug as string);
+    if (wrong) throw new Refused(wrong); // nothing goes on in a style nobody can read
   }
   const { go, job, say } = await run(ctx, body);
   if (go !== undefined && !/^\/(?![/\\])/.test(go)) throw new Error(`${step} leads away from this screen`);
@@ -200,26 +229,28 @@ const answer = async (ctx: Ctx, step: string, run: Action, body: Body): Promise<
 
 const PLAIN = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cross-Origin-Resource-Policy": "same-origin", "Cache-Control": "no-cache", "Content-Security-Policy": "frame-ancestors 'none'" };
 const sendJson = (res: ServerResponse, status: number, what: object) => res.writeHead(status, { ...PLAIN, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }).end(JSON.stringify(what));
-const sendPage = (res: ServerResponse, status: number, html: string, secret: string) => {
+// `frame`: the one other address a page may show: where a post of ours plays (live.ts), or, on the page that learns from a link, the
+// site that post is on. `film`: a recording the person chose may be played there. It stays in the browser.
+const sendPage = (res: ServerResponse, status: number, html: string, secret: string, frame?: string, more: Record<string, string> = {}, film = false) => {
   // How far a job has come is followed by the page itself: a new line there is no change of the page.
   const tag = `"${createHash("sha256").update(html.replace(/<p class="last"[^]*?<\/p>/g, "")).digest("hex").slice(0, 16)}"`, nonce = randomBytes(16).toString("base64");
   const body = html.replace("@TAG@", () => tag.replaceAll('"', "&quot;")).replace("@SECRET@", () => secret).replace("@NONCE@", () => nonce);
-  res.writeHead(status, { ...PLAIN, "Content-Type": "text/html; charset=utf-8", ETag: tag, "Content-Security-Policy": `default-src 'none'; img-src 'self' data:; media-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` });
+  res.writeHead(status, { ...PLAIN, "Content-Type": "text/html; charset=utf-8", ETag: tag, "Content-Security-Policy": `default-src 'none'; img-src 'self' data:; media-src 'self'${film ? " blob:" : ""}; connect-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; ${frame ? `frame-src ${frame}/; ` : ""}base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, ...more });
   res.end(body);
 };
 // All of it, or the part a player asks for.
-const sendPart = (req: IncomingMessage, res: ServerResponse, size: number, type: string, part: (from: number, to: number) => NodeJS.ReadableStream | Buffer) => {
+const sendPart = (req: IncomingMessage, res: ServerResponse, size: number, type: string, part: (from: number, to: number) => NodeJS.ReadableStream | Buffer, more: Record<string, string> = {}) => {
   const [, a, b] = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "") ?? [];
   const some = a !== undefined && (a || b);
   const from = some ? (a ? Number(a) : Math.max(0, size - Number(b))) : 0, to = some && a && b ? Math.min(Number(b), size - 1) : size - 1;
   if (some && from > to) return void res.writeHead(416, { ...PLAIN, "Content-Range": `bytes */${size}` }).end();
-  res.writeHead(some ? 206 : 200, { ...PLAIN, "Content-Type": type, "Content-Length": to - from + 1, "Accept-Ranges": "bytes", ...(some ? { "Content-Range": `bytes ${from}-${to}/${size}` } : {}) });
+  res.writeHead(some ? 206 : 200, { ...PLAIN, "Content-Type": type, "Content-Length": to - from + 1, "Accept-Ranges": "bytes", ...more, ...(some ? { "Content-Range": `bytes ${from}-${to}/${size}` } : {}) });
   if (req.method === "HEAD" || !size) return void res.end();
   const what = part(from, to);
   if (Buffer.isBuffer(what)) res.end(what);
   else what.on("error", () => res.destroy()).pipe(res);
 };
-const sendFile = (req: IncomingMessage, res: ServerResponse, file: string, type: string) => sendPart(req, res, statSync(file).size, type, (start, end) => createReadStream(file, { start, end }));
+const sendFile = (req: IncomingMessage, res: ServerResponse, file: string, type: string, more?: Record<string, string>) => sendPart(req, res, statSync(file).size, type, (start, end) => createReadStream(file, { start, end }), more);
 
 // What was kept in files before is read in at the start. If a file can't be, the pages say which and why.
 const remembering = (root: string, now: Date) => {
@@ -235,13 +266,24 @@ const remembering = (root: string, now: Date) => {
 const FRESH = 30_000; // how long the assistant's state is taken as it was: asking it starts a program
 export const appServer = (root: string, clock = () => new Date(), given: AppOptions = {}): Server & { finish(): Promise<void> } => {
   const memory = given.memory ?? remembering(root, clock()), runner = given.runner ?? makeRunner(memory, root, clock);
-  const parts: Parts = { modules: given.modules ?? MODULES, settings: given.settings ?? settings }, secret = randomBytes(32).toString("base64url");
+  const parts: Parts = { modules: given.modules ?? MODULES, settings: given.settings ?? settings, styles: given.styles ?? stylesStep, study: studyStep }, secret = randomBytes(32).toString("base64url");
+  // Screenshots of a post nobody finished learning from: at the start, each time Styles is opened, and every hour.
+  const sweep = () => {
+    try {
+      sweepDrafts(root, clock());
+    } catch (e) {
+      console.error(`Old screenshots in ${DRAFTS} could not be deleted: ${(e as Error).message}`);
+    }
+  };
+  sweep();
+  const sweeping = setInterval(sweep, 60 * 60 * 1000).unref();
+  const live = given.live ?? makeLive(root, () => (server.address() as { port: number } | null)?.port);
   let known: { at: number; state: Promise<Connected> } | undefined;
   const assistant = (anew = false) => {
     if (anew || !known || Date.now() - known.at > FRESH) known = { at: Date.now(), state: (given.connected ?? connected)().catch((e) => (console.error(e), "missing" as const)) };
     return known.state;
   };
-  const context = async (anew = false): Promise<Ctx> => ({ root, now: clock(), memory, runner, assistant: await assistant(anew) });
+  const context = async (anew = false): Promise<Ctx> => ({ root, now: clock(), memory, runner, assistant: await assistant(anew), live });
   const lines = new Map<string, Promise<unknown>>(); // by post: one action after the other
   const inLine = <T>(who: string, what: () => Promise<T>): Promise<T> => {
     const mine = (lines.get(who) ?? Promise.resolve()).then(what, what), over = mine.catch(() => undefined).then(() => void (lines.get(who) === over && lines.delete(who)));
@@ -269,17 +311,19 @@ export const appServer = (root: string, clock = () => new Date(), given: AppOpti
     const looks = req.method === "GET" || req.method === "HEAD", does = /^\/do(\/|\?|$)/.test(req.url ?? "");
     if (does && req.method === "POST") return act(req, res);
     if (does || !looks) return void res.writeHead(405, { ...PLAIN, Allow: does ? "POST" : "GET, HEAD" }).end(does ? "for the buttons only" : "for looking only");
-    const show = (status: number, html: string) => sendPage(res, status, withNow(html, memory.jobs({ states: ["waiting", "going", "paused"] })), secret);
+    const studying = /^\/styles(\/|\?|$)/.test(req.url ?? ""), more = studying ? { "Cache-Control": "no-store" } : undefined; // the browser keeps none of a stranger's pictures
+    if (studying) sweep();
+    const show = (status: number, html: string, frame = live.origin(), film = false) => sendPage(res, status, withNow(html, memory.jobs({ states: ["waiting", "going", "paused"] })), secret, frame, more, film);
     try {
       const url = URL.canParse(req.url ?? "", "http://localhost") ? new URL(req.url!, "http://localhost") : undefined;
       const part = url?.pathname.split("/")[1] ?? "";
-      const found = url && (["create", "settings", "job"].includes(part) ? await findInWizard(part === "job" ? { root, now: clock(), memory, runner, assistant: "missing" } : await context(part === "settings"), url, parts) : await find(root, url, clock(), memory));
+      const found = url && (["create", "settings", "styles", "job"].includes(part) ? await findInWizard(part === "job" ? { root, now: clock(), memory, runner, assistant: "missing" } : await context(part === "settings"), url, parts) : await find(root, url, clock(), memory));
       if (!found) return show(404, sorryPage("Nothing here", "This post or page isn’t there, or it was filed away."));
-      if ("html" in found) return show(200, found.html);
+      if ("html" in found) return show(200, found.html, found.frame, found.film);
       if ("to" in found) return void res.writeHead(302, { ...PLAIN, Location: found.to }).end();
       if ("json" in found) return void sendJson(res, 200, found.json);
       if ("data" in found) return sendPart(req, res, found.data.length, found.type, (start, end) => found.data.subarray(start, end + 1));
-      if ("file" in found) return sendFile(req, res, found.file, found.type);
+      if ("file" in found) return sendFile(req, res, found.file, found.type, more);
       // Made by `npm run pack`, with its pictures and its copy buttons inside it. In a sandbox it is a site of its
       // own: its script can't read this screen's pages, or the secret in them.
       res.writeHead(200, { ...PLAIN, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox allow-scripts" });
@@ -293,6 +337,8 @@ export const appServer = (root: string, clock = () => new Date(), given: AppOpti
   // The jobs are stopped first, so that each is listed as stopped and none goes on alone.
   let finished: Promise<void> | undefined;
   const finish = () => (finished ??= (async () => {
+    clearInterval(sweeping);
+    await live.close();
     await given.runner?.close?.();
     if (!given.runner) await (runner as Runner & { close(): Promise<void> }).close();
     if (!given.memory) memory.close();

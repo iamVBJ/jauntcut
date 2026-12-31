@@ -1,4 +1,4 @@
-// How an idea looks on the pages for picking one and for choosing its format.
+// How an idea looks on the pages for picking one and for picking its direction.
 import { day as dayNumber } from "../../src/carousel/words";
 import { NAMES } from "../../src/language";
 import { slugsIn } from "../app-data";
@@ -12,7 +12,7 @@ import type { Ctx, KeptIdea } from "./types";
 import { link, more, note, safe } from "./ui";
 
 export const big = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-export const ROW = 'style="display:grid;gap:8px;justify-items:start;padding:20px 0"';
+export const ROW = 'class="idea-row"'; // the day, what it is, and the choices: side by side where there is room
 export const sayDay = (d: string) => (dayNumber(d) === undefined ? d : new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }));
 export const inTongue = (l: Idea["language"]) => (l ? ` lang="${safe(l)}"` : "");
 export const kindOfIdea = (i: Idea) => i.kind ?? "story";
@@ -57,13 +57,20 @@ const part = (label: string, words: string | undefined) => (words?.trim() ? `<p>
 export const head = (i: Idea) => `<h2${inTongue(i.language)}>${safe(i.hook)}</h2>
 <p class="soft">${safe(big(nameOfKind(kindOfIdea(i))))}${i.language ? `, in ${NAMES[i.language]}` : ""}: ${safe(i.title)}</p>`;
 export const whyNow = (i: Idea) => `<p><b>Why now:</b> ${safe(big(i.now.why))}${i.now.date ? ` (${i.kind === "news" ? "post it by" : "for"} ${safe(sayDay(i.now.date))})` : ""}</p>`;
+// The same with the day apart, so that a list can be gone through by its days.
+export const whenRow = (i: Idea) => {
+  const d = i.now.date, known = d !== undefined && dayNumber(d) !== undefined;
+  return `<p class="when">${d ? `<small>${i.kind === "news" ? "Post it by" : "For"}</small> <b>${known ? new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : safe(d)}</b>` : "<small>No set day</small>"}</p>`;
+};
+export const whyRow = (i: Idea) => `<p><b>Why now:</b> ${safe(big(i.now.why))}</p>`;
 export const asked = (i: Idea) => (i.questions.length ? `<p><b>Viewers will ask:</b> <span${inTongue(i.language)}>${i.questions.map(safe).join(" ")}</span></p>` : "");
-export const details = (i: Idea, open = false) => more("Sources and the rest of it", `${part("Where:", i.place)}${"gives" in i ? part("What it gives the viewer:", i.gives) : part("The turn at the end:", i.turn)}
+// `first`: what else is kept in it, before the rest.
+export const details = (i: Idea, open = false, first = "") => more(first ? "Questions, sources and the rest" : "Sources and the rest of it", `${first}${part("Where:", i.place)}${"gives" in i ? part("What it gives the viewer:", i.gives) : part("The turn at the end:", i.turn)}
 ${"known" in i && i.known?.length ? part("What is known:", i.known.join(" ")) : ""}${"guess" in i ? part("Only a guess:", i.guess) : ""}
 ${"months" in i && i.months?.length ? part("When to go:", i.months.map((m) => MONTHS[m - 1]).filter(Boolean).join(", ")) : ""}${"safe" in i ? part("Travel warning nearby:", i.safe) : ""}${part("The visa rule is for:", i.passport)}
 ${i.official ? `<p><b>Official page:</b> ${link(i.official.url, i.official.url)}, read ${safe(sayDay(i.official.checked))}</p>` : ""}${sourcesOf(i.sources)}`, open);
 export const oldNotes = (i: Idea, today: string) => gotOld(i, today).map((s) => note(safe(`${s}.`), "warn")).join("");
 
 // What did not pass. It can be read, and not made.
-export const thinOnes = (all: Found["thin"]) => all.map((t) => `<li ${ROW}><h3${inTongue(t.language)}>${safe(t.hook)}</h3><p class="soft">${safe(big(nameOfKind(t.kind)))}: ${safe(t.title)}</p>
+export const thinOnes = (all: Found["thin"]) => all.map((t) => `<li class="thin"><h3${inTongue(t.language)}>${safe(t.hook)}</h3><p class="soft">${safe(big(nameOfKind(t.kind)))}: ${safe(t.title)}</p>
 <p class="fix">Too thin to make as it is:</p><ul class="fix">${t.problems.map((p) => `<li>${safe(big(p))}</li>`).join("")}</ul>${more("Sources", sourcesOf(t.sources))}</li>`).join("");

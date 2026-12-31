@@ -273,7 +273,7 @@ test("the voice is approved only if it is of these words by this narrator, mixed
   w.memory.choose({ paidVoiceSince: "2026-12-20" });
   await assert.rejects(w.does("voice/approve", { print: "an older one" }), /has changed since this page was loaded/);
   assert.equal(w.memory.approval("tide", "voice"), undefined);
-  assert.deepEqual(await press(), { go: "/create/tide/finish" });
+  assert.deepEqual(await press(), { go: "/create/tide/preview" });
   assert.equal((await stateOf(w.memory, w.root, "tide")).next, undefined);
 });
 test("only the recording and its mix can be listened to, and only while they are of this post", async () => {
@@ -800,6 +800,16 @@ test("a video that did not pass its last check is not packed", async () => {
   filmed(w, false);
   assert.equal(await w.shown("finish", "finish/pack"), undefined);
   assert.match(await w.finish(), /did not pass the last check/);
+});
+test("the video can be watched in Finish, and says when it is not of the post as it is", async () => {
+  const w = await finished(), said = async () => { const html = await w.finish(); return { plays: /<video src="\/video\/tide\?\d+" controls/.test(html), old: html.includes("This video is from before the last changes"), unpassed: html.includes("it did not pass the last check") }; };
+  assert.deepEqual(await said(), { plays: false, old: false, unpassed: false }); // none is made
+  filmed(w);
+  assert.deepEqual(await said(), { plays: true, old: false, unpassed: false });
+  w.put(25, { "out/instagram/tide.mp4": "another film, not checked" });
+  assert.deepEqual(await said(), { plays: true, old: false, unpassed: true });
+  w.put(26, { "topics/tide/voice.json": readFileSync(join(w.root, "topics/tide/voice.json"), "utf8") });
+  assert.deepEqual(await said(), { plays: true, old: true, unpassed: false });
 });
 test("what packing finds is said without commands", async () => {
   const w = await finished();

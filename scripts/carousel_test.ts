@@ -147,12 +147,12 @@ test("a day is 14 hours at most, and its times are real", () => {
 test("travel times we worked out ourselves are listed", () => assert.deepEqual(checkCarousel(make(), TODAY).estimates, ["Galle to Koggala: 30 min by road"]));
 
 // ---- the post ----
-test("a carousel starts with a cover, ends with a summary, and has 10 slides at most", () => {
+test("a carousel starts with a cover, ends with a summary, and has 20 slides at most", () => {
   only(problems((c) => c.slides.shift()), /cover/);
   only(problems((c) => c.slides.pop()), /summary/);
   const tip: Slide = { kind: "tip", alt: "a tip", words: { t: "Go early" } };
-  assert.deepEqual(problems((c) => c.slides.splice(4, 0, ...Array(5).fill(tip))), []);
-  only(problems((c) => c.slides.splice(4, 0, ...Array(6).fill(tip))), /11 slides/);
+  assert.deepEqual(problems((c) => c.slides.splice(4, 0, ...Array(15).fill(tip))), []);
+  only(problems((c) => c.slides.splice(4, 0, ...Array(16).fill(tip))), /21 slides, 20 at most/);
 });
 test("an itinerary has a route and a day, tips have three tips", () => {
   only(problems((c) => c.slides.splice(1, 1)), /route/);

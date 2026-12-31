@@ -16,9 +16,9 @@ export const postsIn = (only?: string): Lists => {
   const left: string[] = [];
   const has = (s: string, f: string) => existsSync(join(dir, s, f));
   const all = (only === undefined ? readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith("_")).map((d) => d.name) : [only]).sort();
-  // Whether a topic has the map its drawing asks for. One that does not is left out, by name.
+  // Whether a topic has the map and the borders its drawing asks for. One that does not is left out, by name.
   const mapped = (kind: string, s: string, file: string) => {
-    const ready = has(s, "map.json") || !readFileSync(join(dir, s, file), "utf8").includes("./map.json");
+    const ready = ["map.json", "borders.json"].every((f) => has(s, f) || !readFileSync(join(dir, s, file), "utf8").includes(`./${f}`));
     if (!ready) left.push(`${kind} ${s} left out: its ${file.replace(".tsx", "")} need a map: npm run map ${s}`);
     return ready;
   };
@@ -49,6 +49,7 @@ export const listCode = ({ reels, stories, carousels }: Lists, up: string, desig
       ...(designs ? [`import { Scene as Scene${i} } from "${file(s, "scenes")}";`] : []),
       json(`mix${i}`, s, "sound.json", "undefined"),
       json(`photos${i}`, s, "photos.json", "undefined"),
+      json(`borders${i}`, s, "borders.json", "undefined"),
     ]),
     ...reels.flatMap((s, i) => [
       `import { reel as reel${i} } from "${file(s, "reel")}";`,
@@ -59,7 +60,7 @@ export const listCode = ({ reels, stories, carousels }: Lists, up: string, desig
     ]),
     "",
     `export const topics: (ReelInput & { track: unknown; layout: unknown; media: unknown; tracks: unknown })[] = [${reels.map((_, i) => `{ ...reel${i}, track: track${i}, layout: layout${i}, media: media${i}, tracks: tracks${i} }`).join(", ")}];`,
-    `export const stories: ${kind("StoryTopic")}[] = [${stories.map((_, i) => `{ story: story${i}, voice: voice${i}, mix: mix${i}, photos: photos${i} as StoryTopic["photos"]${designs ? `, Scene: Scene${i}` : ""} }`).join(", ")}];`,
+    `export const stories: ${kind("StoryTopic")}[] = [${stories.map((_, i) => `{ story: story${i}, voice: voice${i}, mix: mix${i}, photos: photos${i} as StoryTopic["photos"], borders: borders${i} as unknown as StoryTopic["borders"]${designs ? `, Scene: Scene${i}` : ""} }`).join(", ")}];`,
     `export const carousels: ${kind("CarouselTopic")}[] = [${carousels.map((_, i) => `{ carousel: carousel${i}${designs ? `, Slide: Slide${i}` : ""} }`).join(", ")}];`,
     "",
   ].join("\n");

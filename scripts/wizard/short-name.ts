@@ -5,7 +5,7 @@ import { SLUG } from "../mcp-files";
 import type { Memory } from "../memory";
 
 const LONGEST = 40; // letters
-const RESERVED = ["format"]; // /create/format/… is a page of its own
+const RESERVED = ["directions"]; // /create/directions/… is a page of its own
 const CONSONANTS: Record<string, string> = {
   क: "k", ख: "kh", ग: "g", घ: "gh", ङ: "n", च: "ch", छ: "chh", ज: "j", झ: "jh", ञ: "n", ट: "t", ठ: "th", ड: "d", ढ: "dh", ण: "n", त: "t", थ: "th", द: "d", ध: "dh", न: "n",
   प: "p", फ: "ph", ब: "b", भ: "bh", म: "m", य: "y", र: "r", ल: "l", व: "v", श: "sh", ष: "sh", स: "s", ह: "h", ळ: "l",

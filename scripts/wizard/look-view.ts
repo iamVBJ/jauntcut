@@ -9,17 +9,20 @@ import { LONGEST_ALT, notOfTheDrawing } from "../alts";
 import { lookedFile } from "../looked-at";
 import { creditLines } from "../photo-rules";
 import { byHand, versionIn } from "./files";
+import { LEAST_PHOTOS } from "./directions-plan";
 import { DESIGNED, LOOK_KINDS, PICKED, roomIn, ROUNDS, saysOf, stopsOf } from "./look-jobs";
 import { type Apart, captionRoom, currentVersion, FILE, lookFaults, type Post, lookedAt, type Standing, standing, type Told, toldOf, type Version, versionsOf } from "./look-keep";
 import { cameAs } from "../photo-rules";
-import { findsFor, findsOf, photosStand, renamed, searchesFor, type Taken, textOfDesign } from "./look-photos";
+import { findsFor, findsOf, forPhoto, photosStand, renamed, searchesFor, type Taken, textOfDesign } from "./look-photos";
+import { LOST, loses, sameNumber } from "./series-number";
 import type { State } from "./state";
-import type { Ctx, JobRecord } from "./types";
+import { mannerOf } from "./style-look";
+import { type Ctx, type JobRecord, withPhotos } from "./types";
 import { act, field, group, jobBox, more, note, panels, picks, safe } from "./ui";
 
 export const WHAT = { finding: "Finding photos", picking: "Picking photos", taking: "Fetching a photo", designing: "Designing", changing: "Changing the design", drawing: "Drawing the pictures", telling: "Describing the pictures", back: "Going back to another design" };
 const at = (slug: string, name: string, tag?: string | number) => `/create/${safe(slug)}/look/file/${safe(name)}${tag === undefined ? "" : `?${safe(String(tag))}`}`;
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const and = (l: (string | number)[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`);
 // The beginning of a longer text, never broken off inside a word.
 export const short = (text: string, most: number) => {
@@ -29,7 +32,7 @@ export const short = (text: string, most: number) => {
 };
 const lang = (p: Post) => (p.it.language ? ` lang="${p.it.language}"` : "");
 export const asked = (ctx: Ctx) => ctx.assistant === "ready" ? undefined : ctx.assistant === "missing" ? `${ASSISTANT.name} isn’t set up on this Mac` : `${ASSISTANT.name} isn’t signed in`;
-const offLine = (ctx: Ctx) => (asked(ctx) ? note(`${safe(asked(ctx)!)}. What is made already can still be looked at and approved. <a href="/settings">Open Settings</a>`, "warn") : "");
+export const offLine = (ctx: Ctx) => (asked(ctx) ? note(`${safe(asked(ctx)!)}. What is made already can still be looked at and approved. <a href="/settings">Open Settings</a>`, "warn") : "");
 
 // ---- what a change costs ----
 const NAMED = { words: "the words", photos: "the photos", look: "the look", voice: "the voice" } as const;
@@ -64,7 +67,7 @@ ${why ? `<p>${safe(why)}</p>` : ""}${others ? `<p class="soft">${safe(others.tri
 ${t.photo.people ? note("Shows people who can be recognised. Think twice before it promotes anything", "warn") : ""}${room < 1 ? note("It is too small to fill the whole frame, so it can only be a part of the picture", "warn") : ""}
 <div class="acts">${act("Take this one off", "look/drop", { slug: s.slug, name: t.name }, { quiet: true, off: s.busy?.what && "Wait until it is done" })}</div>`;
 };
-const findHtml = (s: Seen, n: number, old?: string) => {
+export const findHtml = (s: Seen, n: number, old?: string) => {
   const finds = findsFor(s.ctx.root, s.slug, n, stopsOf(s.p, n), findsOf(s.ctx.root, s.slug)).slice(0, 36), off = s.busy ? "Wait until it is done" : undefined;
   const words = [...new Set([n, 0].flatMap((i) => searchesFor(s.ctx.root, s.slug, i)))];
   return `<h3>${finds.length ? "Other finds" : "Nothing found yet"}</h3>${words.length ? `<p class="soft">Searched for: ${words.map((w) => safe(w)).join(", ")}</p>` : ""}
@@ -73,8 +76,8 @@ ${group(`${field("words", "Search in other words", { hint: "Two to five words, b
 ${group(`${field("path", "Or use a picture of your own: where it is on this Mac", { hint: "/Users/you/Pictures/bay.jpg" })}<div class="acts">${act("Use my picture", "look/own", { slug: s.slug, n, ...(old ? { old } : {}) }, { quiet: true, off, ask: "Use it only if you took it, or have the right to post it. It is copied into the post, and gets no credit line." })}</div>`, `own-${n}`)}`;
 };
 export const photosBody = (s: Seen): string => {
-  const { ctx, slug, st, p, busy } = s, stand = photosStand(ctx.root, slug, p.unit, p.count), done = ctx.memory.jobs({ slug, kind: "pick-photos" }).find((j) => j.state === "done"), picked = PICKED.safeParse(done?.result).data;
-  const numbers = Array.from({ length: p.count }, (_, i) => i + 1), approved = st.approved.includes("photos"), any = numbers.some((n) => findsFor(ctx.root, slug, n, stopsOf(p, n)).length), off = busy ? "Wait until it is done" : undefined, room = captionRoom(ctx.root, slug, p);
+  const { ctx, slug, st, p, busy } = s, numbers = forPhoto(p), stand = photosStand(ctx.root, slug, p.unit, p.count, numbers), done = ctx.memory.jobs({ slug, kind: "pick-photos" }).find((j) => j.state === "done"), picked = PICKED.safeParse(done?.result).data;
+  const approved = st.approved.includes("photos"), any = numbers.some((n) => findsFor(ctx.root, slug, n, stopsOf(p, n)).length), off = busy ? "Wait until it is done" : undefined, room = captionRoom(ctx.root, slug, p);
   // A photo is missing only once it was searched for and picking is over. Without the assistant nobody picks but the person.
   const ran = ctx.memory.jobs({ slug }), over = (j: JobRecord) => ["done", "failed", "stopped"].includes(j.state);
   const tried = !busy && ran.some((j) => j.what === WHAT.finding && over(j)) && (asked(ctx) !== undefined || ran.some((j) => j.kind === "pick-photos" && over(j)));
@@ -88,28 +91,29 @@ export const photosBody = (s: Seen): string => {
   });
   const search = act(any ? "Search again for all" : "Find photos", "look/find", { slug }, { quiet: any || stand.taken.length > 0, off });
   const pick = any && stand.without.length ? act(stand.taken.length ? "Let it pick the missing ones" : "Let it pick", "look/pick", { slug }, { quiet: true, off: off ?? asked(ctx) }) : "";
-  const missing = stand.without.length ? `${cap(p.unit)}${stand.without.length > 1 ? "s" : ""} ${and(stand.without)} ${stand.without.length > 1 ? "have" : "has"} no photo. Approve all the same?` : undefined;
-  return `<p>This post uses real photos, so they come first. The design is made for the ones you approve.</p>${offLine(ctx)}${busy ? jobBox(busy) : wentWrong(s, [WHAT.finding, WHAT.picking, WHAT.taking])}
+  const missing = stand.without.length ? `${cap(p.unit)}${stand.without.length > 1 ? "s" : ""} ${and(stand.without)} ${stand.without.length > 1 ? "have" : "has"} no photo.${st.look === "both" && (stand.without.includes(1) || numbers.length - stand.without.length < LEAST_PHOTOS) ? ` The style wants a photo in the first line, and at least ${LEAST_PHOTOS} in all.` : ""} Approve all the same?` : undefined;
+  return `<p>${st.look === "both" ? `This video has real photos and drawings. ${numbers.length} of its ${p.count} lines are shown with a photo, and those come first. The others are drawn with the design, which is made for the photos you approve.` : "This post uses real photos, so they come first. The design is made for the ones you approve."}</p>${offLine(ctx)}${busy ? jobBox(busy) : wentWrong(s, [WHAT.finding, WHAT.picking, WHAT.taking])}
 ${stand.wrong.map((w) => note(safe(w), "wrong")).join("")}<div class="acts">${search}${pick}</div>
 <div class="two">${picks("photo", items)}${panels("photo", items.map((i) => ({ key: i.key, html: i.panel })))}</div>
 ${stand.loose.length ? `<h2>Not tied to a ${p.unit}</h2><p class="soft">Every photo on the list is credited, so take off those the post doesn’t use.</p>${stand.loose.map((t) => `<section class="side"><h3>${safe(t.name)}</h3>${photoHtml(s, t)}</section>`).join("")}` : ""}
+${stand.spare.length ? `<h2>For lines that are drawn now</h2><p class="soft">These are not shown in the video, and are credited as long as they are on the list. Take them off, or say in Words that their line has a photo.</p>${stand.spare.map((t) => `<section class="side"><h3>Line ${and(t.at)}</h3>${photoHtml(s, t)}</section>`).join("")}` : ""}
 ${room.warn ? note(safe(room.warn), "warn") : ""}${room.fault ? apartHtml(room.fault) : ""}
 ${approved ? note(`You approved these photos. <a href="/create/${safe(slug)}/look">Open the design</a>`) : `<div class="acts">${act("Approve the photos", "look/approve-photos", { slug, print: st.prints.photos }, { ask: missing, off: off ?? (stand.taken.length ? (stand.wrong[0] ?? (room.fault && "The caption has no room for the credits yet")) : "There are no photos yet") })}</div>`}`;
 };
 
 // ---- the design ----
-const imageOf = (s: Seen, stand: Standing, n: number) => {
+export const imageOf = (s: Seen, stand: Standing, n: number) => {
   const pic = stand.pictures.find((x) => x.n === n);
   // Those that were not exported are only shown here, and nowhere as pictures of the post.
   return pic && { src: pic.file === lookedFile(s.slug, n) ? at(s.slug, `slide-${n}.jpg`, pic.made) : `/picture/${safe(s.slug)}/${n}?${pic.made}`, fresh: pic.fresh };
 };
 const apartHtml = ({ says, to, label }: Apart) => note(`${safe(says)}. <a href="${safe(to)}">${safe(label)}</a>`, "wrong");
 // What the slide shows, for people who can't see it. Read beside the very picture, and put right there.
-const toldHtml = (s: Seen, t: Told, off?: string) => {
+export const toldHtml = (s: Seen, t: Told, off?: string) => {
   const why = t.stands ? "" : !t.of ? "It is written once the slide is drawn as it is now" : t.text ? "This was written for another picture. Read it beside this one, and put it right" : "Nobody has written it yet";
   return `<h3>What it shows, for people who can’t see it</h3>${why ? note(safe(why), t.of ? "warn" : "plain") : ""}${t.of ? group(`${field("text", `One plain sentence, up to ${LONGEST_ALT} letters`, { value: t.text, rows: 3, lang: s.p.it.language })}<div class="acts">${act(t.stands ? "Save it" : t.text ? "It is right for this picture" : "Save it", "look/describe", { slug: s.slug, n: t.n, of: t.of }, { quiet: true, off, ask: costs(s.ctx, s.st, s.p, ["look"]) || undefined })}</div>`, `alt-${t.n}-${t.of}`) : ""}`;
 };
-const comment = (s: Seen, n: number, off?: string) => {
+export const comment = (s: Seen, n: number, off?: string) => {
   const ask = costs(s.ctx, s.st, s.p, ["look", "voice"]) || undefined;
   return group(`${field("wish", "What should be different?", { rows: 3, hint: "The words are hard to read over the waves" })}<div class="acts">${act(`Change this ${s.p.kind === "story" ? "picture" : "slide"}`, "look/change", { slug: s.slug, n }, { off, ask })}${act("Change all of them", "look/change", { slug: s.slug, n: 0 }, { quiet: true, off, ask })}</div>`, `picture-${n}`);
 };
@@ -119,7 +123,7 @@ const versionHtml = (s: Seen, v: Version, all: Version[], now: number | undefine
   `<li><div class="top"><div style="flex:1">${v.cover ? `<img src="${at(s.slug, `version-${v.n}.jpg`, v.print)}" alt="" style="width:72px;float:left;margin-right:14px">` : ""}<b>Design ${v.n}</b>${v.n === now ? " (this one)" : ""}<br><small class="soft"><time datetime="${safe(v.made)}" data-local>${safe(v.made.slice(0, 10))}</time>. ${safe(short(v.why, 200))}${wentOnTo(v, all) ? `, not finished yet: ${safe(ASSISTANT.name)} went on to design ${wentOnTo(v, all)}` : ""}${v.approved && v.why !== "The one you approved" ? ". You approved it" : ""}</small></div>${v.n === now ? "" : act("Go back to this one", "look/back", { slug: s.slug, version: v.n }, { quiet: true, off, ask: backAsk(s) })}</div></li>`;
 const everyDesign = (s: Seen, versions: Version[], now: number | undefined, off?: string) => (versions.length ? more(`Every design, ${versions.length} so far`, `<ul class="rows">${versions.map((v) => versionHtml(s, v, versions, now, off)).join("")}</ul>`) : "");
 export const backAsk = (s: Seen) => `The pictures are drawn again, which takes a minute or two. The design you have now is kept too. ${costs(s.ctx, s.st, s.p, ["photos", "look", "voice"])}`.trim();
-const jobNews = (s: Seen, last: JobRecord | undefined) => {
+export const jobNews = (s: Seen, last: JobRecord | undefined) => {
   if (!last || last.state !== "done" || last.settled) return "";
   const r = DESIGNED.safeParse(last.result), wish = typeof last.input.wish === "string" ? last.input.wish.trim() : "";
   if (!r.success) return `<section class="side">${note("What came back can’t be read. Look at the pictures, or ask again", "warn")}<div class="acts">${act("Close this", "look/keep", { slug: s.slug, job: last.id }, { quiet: true })}</div></section>`;
@@ -135,14 +139,20 @@ const jobNews = (s: Seen, last: JobRecord | undefined) => {
 ${left.length ? note(`After ${rounds === 1 ? "one round" : `${rounds} rounds`} of drawing, ${left.length === 1 ? "one thing is" : `${left.length} things are`} still not right. ${left.length === 1 ? "It is" : "They are"} shown below, at the picture ${left.length === 1 ? "it belongs" : "each belongs"} to or above them all`, "warn") : ""}
 <div class="acts">${act(wish ? "Keep it" : "Close this", "look/keep", { slug: s.slug, job: last.id }, { quiet: true })}${wish ? act("Remember this for every post", "look/remember", { slug: s.slug, job: last.id }, { quiet: true }) : ""}</div></section>`;
 };
+const numberHtml = async (s: Seen, off?: string) => {
+  const { ctx, slug, st, p } = s, series = p.kind === "story" ? p.it.series : undefined;
+  if (!series) return "";
+  const same = await sameNumber(ctx.root, slug, series), ask = [loses(ctx.root, slug) ? LOST : "", costs(ctx, st, p, ["look", "voice"])].filter(Boolean).join(" ");
+  return group(`<div class="pair" style="max-width:460px">${field("number", `Its number in “${series.name}”`, { value: String(series.number) })}${act("Change the number", "look/number", { slug }, { quiet: true, off, ask: ask || undefined })}</div>${same.length ? `<p class="soft">${same.map((x) => `<a href="/post/${safe(x)}">${safe(x)}</a>`).join(", ")} ${same.length === 1 ? "has" : "have"} the same number.</p>` : ""}`, "number");
+};
 export const designBody = async (s: Seen): Promise<string> => {
   const { ctx, slug, st, p, busy } = s, stand = standing(ctx.root, slug, p), faults = lookFaults(ctx.root, ctx.memory, slug, p, ctx.now, stand), off = busy ? "Wait until it is done" : undefined, none = off ?? asked(ctx);
-  const back = st.look === "photos" ? `<p class="of"><a href="/create/${safe(slug)}/look?show=photos">Look at the photos again</a></p>` : "";
-  const anyWrong = stand.failed.size > 0 || stand.general.length > 0, real = st.look === "photos", room = real ? captionRoom(ctx.root, slug, p) : {}, told = real ? toldOf(ctx.root, slug, p, stand) : [];
+  const back = withPhotos(st.look) ? `<p class="of"><a href="/create/${safe(slug)}/look?show=photos">Look at the photos again</a></p>` : "";
+  const anyWrong = stand.failed.size > 0 || stand.general.length > 0, real = withPhotos(st.look), room = real ? captionRoom(ctx.root, slug, p) : {}, told = real ? toldOf(ctx.root, slug, p, stand) : [];
   await lookedAt(ctx.root, slug);
   // A drawing that found something wrong is told on the pictures themselves, not as a job that broke.
   const box = busy ? jobBox(busy) : wentWrong(s, [WHAT.designing, WHAT.changing, WHAT.telling, ...(anyWrong ? [] : [WHAT.drawing, WHAT.back])]);
-  if (!stand.design) return `${back}<p>${safe(ASSISTANT.name)} designs ${p.kind === "story" ? "a scene for every line" : "every slide"}${st.look === "photos" ? " around your photos" : ""}, draws them on this Mac and looks at them, up to ${ROUNDS} times over. Your Mac works hard for some minutes.</p>${offLine(ctx)}${byHandLine(ctx, slug, p)}${box}
+  if (!stand.design) return `${back}<p>${safe(ASSISTANT.name)} designs ${p.kind === "story" ? "a scene for every line" : "every slide"}${withPhotos(st.look) ? " around your photos" : ""}, draws them on this Mac and looks at them, up to ${ROUNDS} times over. Your Mac works hard for some minutes.</p>${offLine(ctx)}${byHandLine(ctx, slug, p)}${box}${await numberHtml(s, off)}
 ${group(`${field("wish", "Anything it should know first (you can leave this empty)", { rows: 2, hint: "Calm, and mostly the sea at night" })}<div class="acts">${act("Design it", "look/design", { slug }, { off: none })}</div>`, "design")}${everyDesign(s, versionsOf(ctx.root, slug), undefined, off)}`;
   const versions = versionsOf(ctx.root, slug), now = await currentVersion(ctx.root, slug, versions), before = versions.find((v) => (now ? v.n < now.n : true));
   const old = stand.pictures.some((x) => !x.fresh) || (stand.sheet && !stand.sheet.fresh), drawn = stand.pictures.length > 0 || !!stand.sheet, swapped = renamed(ctx.root, slug, p.unit, textOfDesign(ctx.root, slug, FILE[p.kind]) ?? "");
@@ -156,16 +166,17 @@ ${!img ? `<p class="soft">Not drawn yet</p>` : img.fresh ? "" : note("Drawn befo
     };
   });
   const sheet = stand.sheet ? `<div class="big"><img src="${at(slug, "sheet.jpg", stand.sheet.made)}" alt="All slides side by side" style="height:auto;max-width:100%"></div>` : "";
-  const approved = st.approved.includes("look");
+  const approved = st.approved.includes("look"), { style } = mannerOf(ctx.root, slug, p);
+  const unseen = style && drawn ? `<p class="soft">Look yourself: no check says how well the pictures follow the style “${safe(style.name)}”${st.look === "both" ? ", or that a drawn line shows no photo" : ""}.</p>` : "";
   const sounds = p.kind === "story" && p.it.sound ? [...(p.it.sound.places ?? []).map((x) => `${cap(x.play)}, from “${x.on}”${x.until ? ` until “${x.until}”` : " to the end of the line"}`), ...(p.it.sound.effects ?? []).map((x) => `${cap("play" in x ? x.play : x.title)}, on “${x.on}”`), ...(p.it.sound.music ? [`Music: ${p.it.sound.music.title}`] : [])] : [];
-  return `${back}${offLine(ctx)}${byHandLine(ctx, slug, p)}${box}${busy ? "" : jobNews(s, last)}
+  return `${back}${offLine(ctx)}${byHandLine(ctx, slug, p)}${box}${busy ? "" : jobNews(s, last)}${await numberHtml(s, off)}
 ${swapped.length ? note(`${swapped.length === 1 ? "One photo was" : `${swapped.length} photos were`} swapped since this was designed. Draw again puts the new ${swapped.length === 1 ? "one" : "ones"} in the same place`, "warn") : ""}
 ${!drawn ? note("This design has not been drawn yet", "warn") : old ? note("These pictures were drawn before the last change", "warn") : ""}
 ${room.fault ? apartHtml(room.fault) : ""}${room.warn ? note(safe(room.warn), "warn") : ""}${stand.general.length ? `<h2>Wrong, and not about one ${p.unit} alone</h2><ul class="rows">${stand.general.map((g) => `<li class="fix">${safe(g)}</li>`).join("")}</ul><p class="soft">${stand.general.some((g) => /^photos? /.test(g)) ? `<a href="/create/${safe(slug)}/look?show=photos">Open the photos</a>, or have it put right in the design` : "Have it put right in the design"} with the button below.</p>` : ""}${sheet}
 ${panels("picture", items.map((i) => ({ key: i.key, html: i.panel })))}${picks("picture", items, undefined, { row: true })}
 ${sounds.length ? `<h2>Sounds under the voice</h2><ul class="rows"${lang(p)}>${sounds.map((x) => `<li>${safe(x)}</li>`).join("")}</ul><p class="soft">You hear them in Voice. To change them, say so above.</p>` : ""}
-${approved ? note(`You approved this look. <a href="/create/${safe(slug)}/${st.next ? (st.next === "voice" ? "voice" : "look") : "finish"}">Go on</a>`) : ""}
-<div class="acts">${approved ? "" : act("Approve the look", "look/approve", { slug, print: st.prints.look }, { off: off ?? faults[0] })}${stand.passed && !old ? "" : again}${anyWrong ? act("Put right what is wrong", "look/fix", { slug }, { quiet: true, off: none }) : ""}${stand.passed && told.some((t) => !t.stands) ? act(`Let ${ASSISTANT.name} describe the pictures`, "look/tell", { slug }, { quiet: true, off: none, ask: costs(ctx, st, p, ["look"]) || undefined }) : ""}${before ? act("Go back to the one before", "look/back", { slug, version: before.n }, { quiet: true, off, ask: backAsk(s) }) : ""}</div>
+${approved ? note(`You approved this look. <a href="/create/${safe(slug)}/${st.next ? (st.next === "voice" ? "voice" : "look") : "preview"}">Go on</a>`) : ""}
+${unseen}<div class="acts">${approved ? "" : act("Approve the look", "look/approve", { slug, print: st.prints.look }, { off: off ?? faults[0] })}${stand.passed && !old ? "" : again}${anyWrong ? act("Put right what is wrong", "look/fix", { slug }, { quiet: true, off: none }) : ""}${stand.passed && told.some((t) => !t.stands) ? act(`Let ${ASSISTANT.name} describe the pictures`, "look/tell", { slug }, { quiet: true, off: none, ask: costs(ctx, st, p, ["look"]) || undefined }) : ""}${before ? act("Go back to the one before", "look/back", { slug, version: before.n }, { quiet: true, off, ask: backAsk(s) }) : ""}</div>
 ${everyDesign(s, versions, now?.n, off)}
 ${more("Start over with another design", group(`${field("wish", "What should the new one be like? (you can leave this empty)", { rows: 2 })}<div class="acts">${act("Make a new design", "look/design", { slug }, { quiet: true, off: none, ask: `A new design is made from the beginning. This one is kept. ${costs(ctx, st, p, ["look", "voice"])}`.trim() })}</div>`, "again"))}`;
 };

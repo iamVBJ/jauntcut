@@ -15,7 +15,7 @@ import { Files, type Kind, READABLE, SLUG, versionOf, WRITABLE } from "./mcp-fil
 import { GOES_ON, type Job, Jobs, plainEnv, shorten, shrunk } from "./mcp-jobs";
 import type { Found } from "./photo-rules";
 import { toRecord } from "./voice-print";
-import { checkDesign } from "./wizard/design-check";
+import { checkDesign, EXTRA, type Extra } from "./wizard/design-check";
 import { loadStory, wizardKind } from "./wizard/files";
 import { printOf } from "./wizard/state";
 import { inPlace, waiting } from "./wizard/takes";
@@ -113,7 +113,7 @@ export const makeServer = (files: Files, jobs: Jobs) => {
   // there: the next tool runs it.
   const onlyDraws = async (s: string, file: string, body: string) => {
     if (file !== "scenes.tsx" && file !== "slides.tsx") return;
-    const problems = await checkDesign(body, file, s);
+    const problems = await checkDesign(body, file, s, file === "scenes.tsx" ? (Object.keys(EXTRA) as Extra[]) : []); // whose style it is, the person writing by hand decides
     if (problems.length) throw new Error(`Not written. ${file} may only hold what draws the ${file === "slides.tsx" ? "slides" : "scenes"}:\n${problems.slice(0, 30).map((p) => `- ${p}`).join("\n")}${problems.length > 30 ? `\nand ${problems.length - 30} more` : ""}`);
   };
   const written = (s: string) => versionOf(WRITABLE.map((f) => (files.has("topics", s, f) ? files.read(s, f).text : "")).join("\0"));

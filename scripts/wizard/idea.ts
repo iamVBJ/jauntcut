@@ -7,7 +7,8 @@ import { SLUG } from "../mcp-files";
 import { dayOf } from "../next-step";
 import { type Found, foundIn, IDEA_JOBS, isWhole, likeNotes } from "./idea-check";
 import { LONGEST_TOPIC } from "./idea-jobs";
-import { asked, big, coveredBy, coveredNote, details, head, kindOfIdea, notReady, oldNotes, ROW, sayDay, thinOnes, toPost, whyNow } from "./idea-view";
+import { asked, big, coveredBy, coveredNote, details, head, kindOfIdea, notReady, oldNotes, ROW, sayDay, thinOnes, toPost, whenRow, whyRow } from "./idea-view";
+import { directionsJobsFor } from "./directions-plan";
 import { lastGathered } from "./leads";
 import { type Body, type Ctx, type JobRecord, type KeptIdea, number, Refused, type StepModule, text } from "./types";
 import { act, filterBox, group, jobBox, more, note, only, safe } from "./ui";
@@ -39,9 +40,9 @@ const buttons = (ctx: Ctx, k: KeptIdea, post?: string) => {
 const one = (ctx: Ctx, k: KeptIdea, notes: Parameters<typeof coveredBy>[2], post?: string, fresh = false) => {
   const i = k.idea, warned = k.state === "made" ? [] : coveredBy(ctx, k, notes), old = k.state === "made" ? "" : oldNotes(i, dayOf(ctx.now));
   const find = [i.title, i.hook, i.place ?? "", nameOfKind(kindOfIdea(i)), ...i.questions].join(" ");
-  return `<li ${ROW} data-find="${safe(find)}" data-tag="${safe([kindOfIdea(i), k.state].join(" "))}">${head(i)}${k.state === "later" ? `<p class="soft">Kept for later</p>` : ""}${k.posts.length ? `<p>Made as ${k.posts.map((p) => toPost(ctx.root, p)).join(", ")}</p>` : ""}
-${whyNow(i)}${asked(i)}${coveredNote(ctx, warned)}${old}${details(i, fresh)}
-<div class="acts">${buttons(ctx, k, post)}${warned.length ? act("Find a new angle", "idea/angle", { idea: k.id, post: warned[0].post }, { quiet: true, off: notReady(ctx) }) : ""}${old ? act("Look into it again", "idea/explore", { topic: i.title.slice(0, LONGEST_TOPIC) }, { quiet: true, off: notReady(ctx) }) : ""}</div></li>`;
+  return `<li ${ROW} data-find="${safe(find)}" data-tag="${safe([kindOfIdea(i), k.state].join(" "))}">${whenRow(i)}<div>${head(i)}${k.state === "later" ? `<p class="soft">Kept for later</p>` : ""}${k.posts.length ? `<p>Made as ${k.posts.map((p) => toPost(ctx.root, p)).join(", ")}</p>` : ""}
+${whyRow(i)}${coveredNote(ctx, warned)}${warned.length ? act("Find a new angle", "idea/angle", { idea: k.id, post: warned[0].post }, { quiet: true, off: notReady(ctx) }) : ""}${old}${old ? act("Look into it again", "idea/explore", { topic: i.title.slice(0, LONGEST_TOPIC) }, { quiet: true, off: notReady(ctx) }) : ""}${details(i, fresh, asked(i))}</div>
+<div class="acts">${buttons(ctx, k, post)}</div></li>`;
 };
 
 // What a job brought back, until you have looked at it.
@@ -118,10 +119,10 @@ ${post ? note(`Choose the idea ${toPost(ctx.root, post)} is about instead.`) : "
 ${going.map((j) => `${jobBox(j)}${soFar(ctx, j, found.get(j.id), byId, post)}`).join("")}${failed.map((j) => `${jobBox(j)}<div class="acts">${act("Hide this", "idea/seen", { job: j.id }, { quiet: true })}</div>`).join("")}
 ${done.map((j) => broughtBack(ctx, j, found.get(j.id), byId, post)).join("")}
 ${why ? note(`What your results say about each kind can’t be read, so it isn’t used here: ${safe(why)}`, "warn") : ""}${broken ? note(`${many(broken, "idea")} in the list can’t be read, and ${broken === 1 ? "isn’t" : "aren’t"} shown.`, "warn") : ""}
-${done.length || above.size ? "<h2>Your ideas</h2>" : ""}${group(`${filterBox(LIST, "Search your ideas, or type any topic", { name: "topic", hint: "A place, a question, a thing" })}${tags.length > 1 ? only(LIST, tags) : ""}
+${ideas.length ? '<p class="soft">Best first. Nothing here for you? <a href="#find">Find new ideas</a>.</p>' : ""}${done.length || above.size ? "<h2>Your ideas</h2>" : ""}${group(`${filterBox(LIST, "Search your ideas, or type any topic", { name: "topic", hint: "A place, a question, a thing" })}${tags.length > 1 ? only(LIST, tags) : ""}
 ${ideas.length ? `<ul class="rows" id="${LIST}">${ideas.map((k) => one(ctx, k, notes.get(k.id), post)).join("")}</ul><p class="soft" data-none hidden>Nothing in your list fits that.</p>` : `<ul class="rows" id="${LIST}"></ul><p class="soft">No ideas in the list yet. Type a topic, or find new ideas.</p>`}
 <div class="note" data-typed-only hidden><p><b>Explore “<span data-typed></span>”</b></p><p class="soft">Reads up on it and brings back three angles, each with its sources.</p>${act("Explore", "idea/explore", {}, { off })}</div>`)}
-<section><h2>Find new ideas</h2><p class="soft">Gathers what people look up, ask and read about, then writes a shortlist, about one for each kind chosen in <a href="/settings">Settings</a>. The first time in a day takes about ten minutes. You can go on meanwhile.</p>
+<section id="find"><h2>Find new ideas</h2><p class="soft">Gathers what people look up, ask and read about, then writes a shortlist, about one for each kind chosen in <a href="/settings">Settings</a>. The first time in a day takes about ten minutes. You can go on meanwhile.</p>
 ${act("Find new ideas", "idea/find", {}, { off: off ?? (gathering(ctx) ? "It is looking already" : undefined) })}${lastTime(ctx.root)}</section>`,
     };
   },
@@ -130,12 +131,12 @@ ${act("Find new ideas", "idea/find", {}, { off: off ?? (gathering(ctx) ? "It is 
       const k = theIdea(ctx, body), post = body.post === undefined ? undefined : text(body, "post");
       if (post !== undefined && !SLUG.test(post)) throw new Refused("There is no such post");
       if (!isWhole(k)) throw new Refused("This idea can’t be read, so nothing can be made from it");
-      const asked = ctx.memory.jobs({ kind: "format" }).some((j) => j.input.idea === k.id && ["waiting", "going", "paused", "done"].includes(j.state));
+      const asked = directionsJobsFor(ctx.memory, k.id).some((j) => ["waiting", "going", "paused", "done"].includes(j.state));
       // Only a help. The next page works without it, and can ask again.
       if (ctx.assistant === "ready" && !asked) try {
-        ctx.runner.think("format", { what: `Suggest a format for “${k.idea.title}”`, input: { idea: k.id } });
+        ctx.runner.think("directions", { what: `Make three directions for “${k.idea.title}”`, input: { idea: k.id, language: k.idea.language ?? ctx.memory.choices().language } });
       } catch {}
-      return { go: `/create/format/${k.id}${post ? `?post=${post}` : ""}` };
+      return { go: `/create/directions/${k.id}${post ? `?post=${post}` : ""}` };
     },
     no: change("no"),
     later: change("later"),

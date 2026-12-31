@@ -9,11 +9,12 @@ import { dayOf } from "../next-step";
 import { topicDir, versionIn } from "./files";
 import { LOOK_KINDS, stopsOf } from "./look-jobs";
 import { bringBack, captionRoom, coverFor, drawSteps, FILE, keepDesign, keepTold, lookFaults, postOf, type Post, sheetFile, standing, toldOf, versionPicture } from "./look-keep";
-import { addSearch, FIND, findsFor, NAME, nameFor, ownPicture, photoFile, photosOf, photosStand, placesOf, renamed, searchesFor, searchWords, smallOf, textOfDesign } from "./look-photos";
+import { addSearch, FIND, findsFor, forPhoto, NAME, nameFor, ownPicture, photoFile, photosOf, photosStand, placesOf, renamed, searchesFor, searchWords, smallOf, textOfDesign } from "./look-photos";
 import { and, asked, designBody, photosBody, WHAT } from "./look-view";
+import { changeNumber } from "./series-number";
 import { free, notApproved, refuseFor, working } from "./stands";
 import { approve, stateOf } from "./state";
-import { type Action, type Body, type Ctx, number, Refused, type StepModule, text } from "./types";
+import { type Action, type Body, type Ctx, number, Refused, type StepModule, text, withPhotos } from "./types";
 
 const read = async (ctx: Ctx, slug: string) => ({ st: await stateOf(ctx.memory, ctx.root, slug), p: await postOf(ctx.root, slug) });
 const LONGEST = 2000;
@@ -33,17 +34,22 @@ const which = (b: Body, p: Post, name = "n") => {
 // The photo steps only take part in a post that has photos, and only once the words are approved.
 const forPhotos = async (ctx: Ctx, b: Body) => {
   const slug = text(b, "slug"), { st, p } = await read(ctx, slug);
-  if (st.look !== "photos") throw new Refused("This post is drawn, and a post is drawn or has photos, never both");
+  if (!withPhotos(st.look)) throw new Refused("This post is drawn, and a post is drawn or has photos, never both");
   refuseFor(notApproved(st, "words"));
   return { slug, st, p };
 };
 const forDesign = async (ctx: Ctx, b: Body) => {
   const slug = text(b, "slug"), { st, p } = await read(ctx, slug);
-  refuseFor(notApproved(st, "words", ...(st.look === "photos" ? ["photos" as const] : [])));
+  refuseFor(notApproved(st, "words", ...(withPhotos(st.look) ? ["photos" as const] : [])));
   return { slug, st, p };
 };
 const hasDesign = (ctx: Ctx, slug: string, p: Post) => {
   if (textOfDesign(ctx.root, slug, FILE[p.kind]) === undefined) throw new Refused("There is no design yet");
+};
+const whichPhoto = (b: Body, p: Post) => {
+  const n = which(b, p);
+  if (!forPhoto(p).includes(n)) throw new Refused(`Line ${n} is drawn in this video, so it takes no photo`);
+  return n;
 };
 // The one it takes the place of, if it still has the same place.
 const oldOf = (ctx: Ctx, slug: string, p: Post, n: number, b: Body) => {
@@ -84,21 +90,21 @@ const jobIn = (ctx: Ctx, slug: string, b: Body) => {
 export const lookStep: StepModule = {
   async page(ctx, { slug = "", query }) {
     const { st, p } = await read(ctx, slug), seen = { ctx, slug, st, p, busy: working(ctx, slug) };
-    const photos = st.look === "photos" && (query.get("show") === "photos" || !st.approved.includes("photos"));
+    const photos = withPhotos(st.look) && (query.get("show") === "photos" || !st.approved.includes("photos"));
     return { title: photos ? "Photos" : "Look", body: photos ? photosBody(seen) : await designBody(seen) };
   },
 
   actions: {
     // ---- photos ----
     async find(ctx, b) {
-      const { slug, p } = await forPhotos(ctx, b), all = Array.from({ length: p.count }, (_, i) => i + 1), whole = searchesFor(ctx.root, slug, 0), words = [...new Set(all.flatMap((n) => searchesFor(ctx.root, slug, n)))].filter((w) => !whole.includes(w)), stops = all.some((n) => stopsOf(p, n).length);
+      const { slug, p } = await forPhotos(ctx, b), all = forPhoto(p), whole = searchesFor(ctx.root, slug, 0), words = [...new Set(all.flatMap((n) => searchesFor(ctx.root, slug, n)))].filter((w) => !whole.includes(w)), stops = all.some((n) => stopsOf(p, n).length);
       if (!words.length && !whole.length && !stops) throw new Refused(`There are no words to search with yet. Open a ${p.unit} and search in your own`);
-      const without = photosStand(ctx.root, slug, p.unit, p.count).without;
+      const without = photosStand(ctx.root, slug, p.unit, p.count, forPhoto(p)).without;
       free(ctx, slug);
       return { job: ctx.runner.run([["photos", slug, "gather", ...(stops ? ["--stops"] : []), ...whole.flatMap((w) => ["--whole", w]), ...words]], { slug, what: WHAT.finding, heavy: false, evenIfFailed: true, ...(without.length && !asked(ctx) ? { then: { kind: "pick-photos", what: WHAT.picking, input: { ns: without } } } : {}) }) };
     },
     async pick(ctx, b) {
-      const { slug, p } = await forPhotos(ctx, b), ns = photosStand(ctx.root, slug, p.unit, p.count).without;
+      const { slug, p } = await forPhotos(ctx, b), ns = photosStand(ctx.root, slug, p.unit, p.count, forPhoto(p)).without;
       needsHelp(ctx);
       if (!ns.length) throw new Refused(`Every ${p.unit} has a photo`);
       if (!ns.some((n) => findsFor(ctx.root, slug, n, stopsOf(p, n)).length)) throw new Refused("Nothing was found for those yet. Search first");
@@ -106,18 +112,18 @@ export const lookStep: StepModule = {
       return { job: ctx.runner.think("pick-photos", { slug, what: WHAT.picking, input: { ns } }) };
     },
     async search(ctx, b) {
-      const { slug, p } = await forPhotos(ctx, b), n = which(b, p), words = searchWords(text(b, "words"));
+      const { slug, p } = await forPhotos(ctx, b), n = whichPhoto(b, p), words = searchWords(text(b, "words"));
       free(ctx, slug);
       addSearch(ctx.root, slug, n, words);
       return { job: ctx.runner.run([["photos", slug, "gather", words]], { slug, what: WHAT.finding, heavy: false }) };
     },
     async swap(ctx, b) {
-      const { slug, p } = await forPhotos(ctx, b), n = which(b, p), id = text(b, "id"), old = oldOf(ctx, slug, p, n, b);
+      const { slug, p } = await forPhotos(ctx, b), n = whichPhoto(b, p), id = text(b, "id"), old = oldOf(ctx, slug, p, n, b);
       if (!FIND.test(id) || !findsFor(ctx.root, slug, n, stopsOf(p, n)).some((f) => f.id === id)) throw new Refused("That photo isn’t among the finds any more. Load the page again");
       return swapIn(ctx, slug, p, n, old, (name) => ["take", id, name]);
     },
     async own(ctx, b) {
-      const { slug, p } = await forPhotos(ctx, b), n = which(b, p), old = oldOf(ctx, slug, p, n, b), path = ownPicture(text(b, "path"));
+      const { slug, p } = await forPhotos(ctx, b), n = whichPhoto(b, p), old = oldOf(ctx, slug, p, n, b), path = ownPicture(text(b, "path"));
       return swapIn(ctx, slug, p, n, old, (name) => ["own", path, name]);
     },
     async drop(ctx, b) {
@@ -127,7 +133,7 @@ export const lookStep: StepModule = {
       return { job: ctx.runner.run([["photos", slug, "drop", name]], { slug, what: WHAT.taking, heavy: false }) };
     },
     async "approve-photos"(ctx, b) {
-      const { slug, p } = await forPhotos(ctx, b), stand = photosStand(ctx.root, slug, p.unit, p.count);
+      const { slug, p } = await forPhotos(ctx, b), stand = photosStand(ctx.root, slug, p.unit, p.count, forPhoto(p));
       if (!stand.taken.length) throw new Refused("There are no photos yet");
       if (stand.wrong.length) throw new Refused(stand.wrong.join(". "));
       const { fault } = captionRoom(ctx.root, slug, p);
@@ -138,6 +144,11 @@ export const lookStep: StepModule = {
     },
 
     // ---- the design ----
+    async number(ctx, b) {
+      const { slug } = await forDesign(ctx, b);
+      free(ctx, slug);
+      return (await changeNumber(ctx.root, slug, b.number)) ? { say: "Saved. The pictures are drawn again before you approve them" } : {};
+    },
     async design(ctx, b) {
       const { slug, p } = await forDesign(ctx, b), wish = wishIn(b);
       needsHelp(ctx);
@@ -201,7 +212,7 @@ export const lookStep: StepModule = {
       settle(ctx, slug);
       closeLeft(ctx, slug);
       await keepDesign(ctx.root, slug, { why: "The one you approved", now: ctx.now, approved: true, picture: coverFor(ctx.root, slug, stand) });
-      return { go: `/create/${slug}/${p.kind === "story" ? "voice" : "finish"}` };
+      return { go: `/create/${slug}/${p.kind === "story" ? "voice" : "preview"}` };
     },
     async keep(ctx, b) {
       ctx.memory.changeJob(jobIn(ctx, text(b, "slug"), b).id, { settled: true });

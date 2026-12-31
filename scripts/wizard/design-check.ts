@@ -36,7 +36,10 @@ const LONGEST = 100_000; // letters, as in mcp-files.ts
 const say = (names: string) => new Set(names.split(/\s+/));
 // ---- what a design may use ----
 const SRC = say("fonts devanagari lib language story/geo story/kit story/motion story/path story/picture story/safe story/StoryReel story/timing story/schema story/sound carousel/Photo carousel/schema");
-const DATA = say("./map.json ./photos.json");
+// Parts that only some posts may use, by the style they are told in, and what a design may take of each.
+export const EXTRA = { "story/steady": ["ShortWords", "SeriesFrame"], "story/paper": ["Strip", "Eyes", "Bubble", "Hand", "DateCard"], "story/borders": ["shapesOf"] } as const;
+export type Extra = keyof typeof EXTRA;
+const DATA = say("./map.json ./photos.json"), BORDERS = "./borders.json"; // the borders only with story/borders
 const REACT = say("Fragment createElement memo useCallback useId useMemo");
 // Photos are drawn with <Photo>, which finds their licence, so not Img or staticFile. No design uses a package of @remotion/.
 const REMOTION = say("AbsoluteFill Easing Freeze Loop Sequence Series interpolate interpolateColors measureSpring random spring useCurrentFrame useVideoConfig");
@@ -73,13 +76,13 @@ const REACHES = /https?:|wss?:|ftp:|(file|data|blob|javascript):\S|url\(\s*["']?
 const PRAGMA = /@ts-|@jsx|sourceMappingURL|\/\/\/\s*</;
 const RANDOM = "has to give the same picture each time: take random(\"a word\") from remotion";
 
-export const checkDesign = async (text: string, file: DesignFile, slug = "zz-a-design"): Promise<string[]> => {
+export const checkDesign = async (text: string, file: DesignFile, slug = "zz-a-design", more: readonly Extra[] = []): Promise<string[]> => {
   if (text.length > LONGEST) return [`it is ${text.length} letters, ${LONGEST} at most`];
   if (PRAGMA.test(text)) return ["it holds an instruction to the compiler (@ts-, @jsx, /// < or sourceMappingURL): take it out"];
   const { API } = await import("typescript/unstable/sync");
   const dir = join(HOME, "topics", slug), at = join(dir, file), config = join(dir, "tsconfig.json");
   // Only these are made up, and nothing is written. Any map has the same type, and a real one can be 6 MB.
-  const made: Record<string, string> = { [at]: text, [join(dir, "map.json")]: "[[[0,0]]]", [config]: JSON.stringify({ extends: join(HOME, "tsconfig.json"), compilerOptions: { types: [] }, include: [], files: [at] }) };
+  const made: Record<string, string> = { [at]: text, [join(dir, "map.json")]: "[[[0,0]]]", [join(dir, "borders.json")]: '{"box":[0,0,1,1],"countries":{"A":[[[0,0]]]},"disputed":[{"name":"B","names":["B"],"note":"","rings":[[[0,0]]]}],"others":[]}', [config]: JSON.stringify({ extends: join(HOME, "tsconfig.json"), compilerOptions: { types: [] }, include: [], files: [at] }) };
   const api = new API({ cwd: HOME, fs: { readFile: (f) => made[f], fileExists: (f) => (f in made ? true : undefined), directoryExists: (d) => (d === dir ? true : undefined) } });
   try {
     const project = api.updateSnapshot({ openProjects: [config] }).getProject(config), source = project?.program.getSourceFile(at);
@@ -88,7 +91,7 @@ export const checkDesign = async (text: string, file: DesignFile, slug = "zz-a-d
     const tell = (all: readonly { pos: number; text: string; messageChain?: readonly { text: string }[] }[]) => all.map((d) => `line ${line(d.pos)}: ${[d.text, ...(d.messageChain ?? []).map((m) => m.text)].join(" ")}`);
     const broken = tell(program.getSyntacticDiagnostics(at));
     if (broken.length) return broken;
-    const refused = await read(source, project);
+    const refused = await read(source, project, more);
     // The rules above lean on the types being right, so a design with a type that is wrong is not let through either.
     return refused.length ? refused : [...new Set([...tell([...program.getBindDiagnostics(at), ...program.getSemanticDiagnostics(at)]), ...program.getProgramDiagnostics().map((d) => d.text)])];
   } finally {
@@ -96,7 +99,7 @@ export const checkDesign = async (text: string, file: DesignFile, slug = "zz-a-d
   }
 };
 
-const read = async (source: SourceFile, { checker }: Project): Promise<string[]> => {
+const read = async (source: SourceFile, { checker }: Project, more: readonly Extra[]): Promise<string[]> => {
   const { SyntaxKind } = await import("typescript/unstable/ast"), { TypeFlags, SignatureKind } = await import("typescript/unstable/sync");
   const problems: string[] = [], mine = source.path, kindOf = (n: Node) => SAME[SyntaxKind[n.kind]] ?? SyntaxKind[n.kind];
   const textOf = (n: Node) => (n as unknown as { text: string }).text, codeOf = (n: Node) => n.getText(source);
@@ -121,15 +124,16 @@ const read = async (source: SourceFile, { checker }: Project): Promise<string[]>
   // ---- what it brings in and gives out ----
   for (const { n, kind } of nodes) {
     if (kind !== "ImportDeclaration") continue;
-    const from = textOf(part(n, "moduleSpecifier")!), clause = part(n, "importClause"), ours = from.startsWith("../../src/") && SRC.has(from.slice(10));
+    const from = textOf(part(n, "moduleSpecifier")!), clause = part(n, "importClause"), extra = more.find((m) => from === `../../src/${m}`), ours = !!extra || (from.startsWith("../../src/") && SRC.has(from.slice(10))), data = DATA.has(from) || (from === BORDERS && more.includes("story/borders"));
     if (part(n, "attributes")) no(n, "an import with attributes");
     if (!clause) no(n, `it brings in ${from} without using anything of it`);
-    else if (!ours && !DATA.has(from) && from !== "react" && from !== "remotion") no(n, `it may not bring in "${from}": only react, remotion, ./map.json, ./photos.json and ${[...SRC].map((s) => `../../src/${s}`).join(", ")}`);
-    else if (part(clause, "name") && from !== "react" && !DATA.has(from)) no(n, `${from} has nothing to bring in as a whole`);
+    else if (!ours && !data && from !== "react" && from !== "remotion") no(n, `it may not bring in "${from}": only react, remotion, ./map.json, ./photos.json${more.includes("story/borders") ? `, ${BORDERS}` : ""} and ${[...SRC, ...more].map((s) => `../../src/${s}`).join(", ")}`);
+    else if (part(clause, "name") && from !== "react" && !data) no(n, `${from} has nothing to bring in as a whole`);
     else if (from === "react" && part(clause, "name") && textOf(part(clause, "name")!) !== "React") no(n, "react comes in as React: import React from \"react\"");
     const allowed = from === "react" ? REACT : from === "remotion" ? REMOTION : undefined, wholeType = /^import\s+type\s+[^,\s]/.test(codeOf(n));
     part(clause ?? n, "namedBindings")?.forEachChild((s) => {
       const name = textOf(part(s, "propertyName") ?? part(s, "name")!), asType = wholeType || /^type\s+[^,]/.test(codeOf(s));
+      if (extra && (asType || !(EXTRA[extra] as readonly string[]).includes(name))) no(s, `${name} of ${from} is not for a design: it may use ${EXTRA[extra].join(", ")}`);
       if (allowed && asType && !(from === "react" && REACT_TYPES.has(name))) no(s, `the type ${name} of ${from} is not for a design`);
       if (allowed && !asType && !allowed.has(name)) no(s, `${name} of ${from} is not for a design: it may use ${[...allowed].join(", ")}`);
     });

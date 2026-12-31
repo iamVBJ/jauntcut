@@ -20,13 +20,13 @@ import { LONGEST_CAPTION, withCredits } from "../photo-rules";
 import { readingOf } from "../script-rules";
 import { readJson } from "../topic-files";
 import { loadCarousel, loadStory, saveCarousel, saveStory, topicDir, versionIn, wizardKind } from "./files";
-import { creditsOf } from "./caption";
+import { borderLines, creditsOf } from "./caption";
 import { photoFile, photosOf, type Unit } from "./look-photos";
 import { inTurn, writeWhole } from "./photo-list";
 import { madeSince } from "./drawn-from";
 import { lookOf } from "./state";
 import { printOfStill } from "./still-words";
-import { type JobRecord, Refused } from "./types";
+import { type JobRecord, Refused, withPhotos } from "./types";
 
 const and = (l: number[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`);
 export const FILE = { story: "scenes.tsx", carousel: "slides.tsx" } as const;
@@ -98,7 +98,7 @@ export const captionRoom = (root: string, slug: string, p: Post): { fault?: Apar
     const over = taken ? p.it.caption.length + taken - most : 0;
     return over > 0 ? { fault: { says: `The caption has ${many(p.it.caption.length)} letters and the credits of the photos take ${many(taken)}: ${many(p.it.caption.length + taken)} in all, and an app takes ${many(most)}. Make the caption ${many(over)} letters shorter, or take a photo off`, to: `/create/${slug}/words`, label: "Shorten the caption in Words" } } : {};
   }
-  const sounds = (p.it.sound ? creditsOf(root, slug, p.it) : []).filter((c) => c.parts.length > 1).reduce((n, c) => n + c.line.length + 1, 0), left = most - taken - sounds;
+  const sounds = (p.it.sound ? creditsOf(root, slug, p.it) : []).filter((c) => c.parts.length > 1).reduce((n, c) => n + c.line.length + 1, 0) + borderLines(root, slug).reduce((n, l) => n + l.length + 1, 0), left = most - taken - sounds;
   if (!photos.length || left >= ROOM) return {};
   const says = `The credits take ${many(taken + sounds)} of the ${many(most)} letters an app allows under a video`;
   return left <= 0 ? { fault: { says: `${says}, so no caption fits beside them. Take a photo off`, to: `/create/${slug}/look?show=photos`, label: "Open the photos" } } : { warn: `${says}, which leaves ${many(left)} for the caption. That is a short one: with fewer photos there is more room` };
@@ -123,7 +123,7 @@ export const keepTold = (root: string, slug: string, p: Post, given: { n: number
 // Why the look can't be approved, worked out again each time it is asked.
 export const lookFaults = (root: string, memory: Memory, slug: string, p: Post, now: Date, s = standing(root, slug, p)): string[] => {
   if (!s.design) return ["There is no design yet"];
-  const real = lookOf(memory, root, slug) === "photos", words = p.kind === "carousel" ? checkCarousel(p.it, dayOf(now), real ? "apart" : "asked").problems : readingOf(p.it, dayOf(now)).problems;
+  const real = withPhotos(lookOf(memory, root, slug)), words = p.kind === "carousel" ? checkCarousel(p.it, dayOf(now), real ? "apart" : "asked").problems : readingOf(p.it, dayOf(now)).problems;
   if (words.length) return [`The words no longer pass their check: ${words.join("; ")}`];
   const { fault } = real ? captionRoom(root, slug, p) : {}, wrong = [...failedCount(s), ...(fault ? [fault.says] : [])];
   if (wrong.length) return wrong;
@@ -140,12 +140,13 @@ const failedCount = (s: Standing) => {
 };
 
 // ---- every design it had ----
-export type Settings = { map: Box | null; sound: StorySound | null };
+export const BORDERS = z.strictObject({ countries: z.array(z.string().min(1)).min(1).max(40), about: z.array(z.string().min(1)).max(12).optional() });
+export type Settings = { map: Box | null; sound: StorySound | null; borders?: Story["borders"] }; // borders: only where there are some, so that older prints still hold
 export type Present = { design: string; settings: Settings; photos: string | null };
 const ABOUT = z.object({ made: z.string(), why: z.string(), print: z.string(), job: z.number().optional(), run: z.string().optional(), approved: z.string().optional() });
 export type Version = z.infer<typeof ABOUT> & { n: number; cover: boolean };
 const dirOf = (root: string, slug: string, n?: number) => join(root, ".cache", "designs", slug, ...(n === undefined ? [] : [String(n)]));
-const settingsOf = (p: Post): Settings => ({ map: p.it.map ?? null, sound: (p.kind === "story" && p.it.sound) || null });
+const settingsOf = (p: Post): Settings => ({ map: p.it.map ?? null, sound: (p.kind === "story" && p.it.sound) || null, ...(p.kind === "story" && p.it.borders ? { borders: p.it.borders } : {}) });
 export const present = async (root: string, slug: string): Promise<Present | undefined> => {
   const p = await postOf(root, slug), design = read(topicDir(root, slug), FILE[p.kind]);
   return design === undefined ? undefined : { design, settings: settingsOf(p), photos: read(topicDir(root, slug), "photos.json") ?? null };
@@ -234,21 +235,22 @@ const needsMix = (root: string, slug: string, s: Story) => {
   return recorded && !(existsSync(made) && isFresh(readJson(made), s.sound!, voice!.lines));
 };
 
-// Writes only the map and the sounds: every word of the post is put back as it was read.
+// Writes only the map with its borders, and the sounds: every word of the post is put back as it was read.
 export const putSettings = async (root: string, slug: string, want: Partial<Settings>) => {
   const p = await postOf(root, slug), had = settingsOf(p), next = { ...had, ...want }, differs = (k: keyof Settings) => JSON.stringify(had[k]) !== JSON.stringify(next[k]);
-  const changed = { map: differs("map"), sound: p.kind === "story" && differs("sound") };
+  const changed = { map: differs("map") || differs("borders"), sound: p.kind === "story" && differs("sound") };
   if (!changed.map && !changed.sound) return changed;
   if (p.kind === "story") {
-    const { map: _m, sound: _s, ...it } = p.it;
-    saveStory(root, slug, { ...it, ...(next.map ? { map: next.map } : {}), ...(next.sound ? { sound: next.sound } : {}) });
+    const { map: _m, sound: _s, borders: _b, ...it } = p.it;
+    saveStory(root, slug, { ...it, ...(next.map ? { map: next.map } : {}), ...(next.borders ? { borders: next.borders } : {}), ...(next.sound ? { sound: next.sound } : {}) });
+    if (!next.borders) rmSync(join(topicDir(root, slug), "borders.json"), { force: true }); // cut for the design before, and credited as long as it is there
   } else {
     const { map: _m, ...it } = p.it;
     saveCarousel(root, slug, { ...it, ...(next.map ? { map: next.map } : {}) });
   }
   return changed;
 };
-const SAVED = z.object({ map: z.tuple([z.number(), z.number(), z.number(), z.number()]).nullable(), sound: z.custom<StorySound>((s) => typeof s === "object" && s !== null && !Array.isArray(s)).nullable() });
+const SAVED = z.object({ map: z.tuple([z.number(), z.number(), z.number(), z.number()]).nullable(), sound: z.custom<StorySound>((s) => typeof s === "object" && s !== null && !Array.isArray(s)).nullable(), borders: BORDERS.optional() });
 export const bringBack = async (root: string, slug: string, n: number, now: Date) => {
   const kind = wizardKind(root, slug), dir = dirOf(root, slug, n), v = versionsOf(root, slug).find((x) => x.n === n), design = read(dir, FILE[kind]);
   if (!v || design === undefined) throw new Refused("That design isn’t kept any more");
@@ -270,7 +272,7 @@ export const bringBack = async (root: string, slug: string, n: number, now: Date
   if (kept) settings = { ...settings, sound: Object.keys(kept.sound).length ? kept.sound : null };
   const files = new Files(root), topic = topicDir(root, slug);
   files.write(slug, FILE[kind], design, versionIn(root, slug, FILE[kind]));
-  const changed = await putSettings(root, slug, settings);
+  const changed = await putSettings(root, slug, { ...settings, borders: settings.borders });
   inTurn(root, () => {
     if ((listed ?? null) === (read(topic, "photos.json") ?? null)) return;
     if (listed !== undefined) files.write(slug, "photos.json", listed, versionIn(root, slug, "photos.json"));
@@ -283,9 +285,13 @@ export const bringBack = async (root: string, slug: string, n: number, now: Date
 };
 export const versionPicture = (root: string, slug: string, n: number) => join(dirOf(root, slug, n), "cover.jpg");
 
+// What a design draws of the world, and whether it was cut out for it.
+const CUT = ["map.json", "borders.json"];
+export const needsMap = (design: string) => CUT.some((f) => design.includes(`./${f}`));
+export const mapIsCut = (root: string, slug: string, design: string) => CUT.every((f) => !design.includes(`./${f}`) || existsSync(join(topicDir(root, slug), f)));
 // What has to run so that the pictures show the design as it is now. All of it is refused by the runner while another job is at this post.
 export const drawSteps = async (root: string, slug: string, { map = false } = {}): Promise<string[][]> => {
   const p = await postOf(root, slug), design = read(topicDir(root, slug), FILE[p.kind]) ?? "";
-  const cut = design.includes("./map.json") && p.it.map && (map || !existsSync(join(topicDir(root, slug), "map.json")));
+  const cut = needsMap(design) && p.it.map && (map || !mapIsCut(root, slug, design));
   return [...(cut ? [["map", slug]] : []), ...(p.kind === "story" && p.it.sound && needsMix(root, slug, p.it) ? [["sound", slug]] : []), [p.kind === "story" ? "frames" : "carousel", slug]];
 };

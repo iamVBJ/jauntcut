@@ -7,7 +7,8 @@ import type { Memory } from "../memory";
 import { versionOf } from "../mcp-files";
 import { drawnFrom, isFile, nameless, unsureOf } from "./drawn-from";
 import { loadCarousel, loadStory, topicDir, wizardKind } from "./files";
-import type { Approvable, Look, StepName } from "./types";
+import { styleOf } from "./style-keep";
+import { type Approvable, type Look, Refused, type StepName, withPhotos } from "./types";
 
 export type State = {
   slug: string; kind: "story" | "carousel"; look: Look;
@@ -15,11 +16,12 @@ export type State = {
   approved: Approvable[]; // those that still count
   next: Approvable | undefined; // the first that is missing. None: only Finish is left
   prints: Record<Approvable, string>; // of each as it is now
-  steps: StepName[]; // the pages of this post, without idea and format
+  steps: StepName[]; // the pages of this post, without those before it had a folder
+  at: StepName; // the one it is at: of the first approval that is missing, or Finish
   open: StepName[]; // those that can be opened
 };
 const STEP_OF: Record<Approvable, StepName> = { words: "words", photos: "look", look: "look", voice: "voice" };
-export const lookOf = (memory: Memory, root: string, slug: string): Look => memory.post(slug)?.look ?? (existsSync(join(root, "topics", slug, "photos.json")) ? "photos" : "drawn");
+export const lookOf = (memory: Memory, root: string, slug: string): Look => memory.post(slug)?.look ?? (existsSync(join(root, "topics", slug, "photos.json")) ? (styleOf(root, slug)?.style.pictures === "both" ? "both" : "photos") : "drawn");
 
 const prints = async (root: string, slug: string, kind: "story" | "carousel"): Promise<Record<Approvable, string>> => {
   const dir = topicDir(root, slug), read = (...f: string[]) => (isFile(join(...f)) ? readFileSync(join(...f), "utf8") : "");
@@ -31,8 +33,10 @@ const prints = async (root: string, slug: string, kind: "story" | "carousel"): P
     const look = print(photos, map ?? null, read(dir, "slides.tsx"), rest, ...(alts ? [alts] : []));
     return { words, photos, look, voice: look };
   }
-  const { map, voice, sound, slug: _, ...said } = await loadStory(root, slug);
-  const words = print(said), photos = print(words, onFile, pictures), look = print(photos, map ?? null, read(dir, "scenes.tsx"), rest);
+  // Countries on a map belong to the design, as the map does.
+  // The number in its series is drawn in the frame and is no word of the script: another one asks for the look again.
+  const { map, borders, voice, sound, series, slug: _, ...said } = await loadStory(root, slug);
+  const words = print(said), photos = print(words, onFile, pictures), look = print(photos, map ?? null, read(dir, "scenes.tsx"), rest, ...(series ? [series] : []), ...(borders ? [borders] : []));
   return { words, photos, look, voice: print(look, voice, sound ?? null, read(dir, "voice.json"), read(dir, "sound.json"), heard) };
 };
 const listedIn = (photos: string): string[] => {
@@ -46,19 +50,21 @@ const listedIn = (photos: string): string[] => {
 export const printOf = async (root: string, slug: string) => (await prints(root, slug, wizardKind(root, slug))).voice;
 export const stateOf = async (memory: Memory, root: string, slug: string): Promise<State> => {
   const kind = wizardKind(root, slug), look = lookOf(memory, root, slug), now = await prints(root, slug, kind);
-  const order: Approvable[] = ["words", ...(look === "photos" ? ["photos" as const] : []), "look", ...(kind === "story" ? ["voice" as const] : [])];
+  const order: Approvable[] = ["words", ...(withPhotos(look) ? ["photos" as const] : []), "look", ...(kind === "story" ? ["voice" as const] : [])];
   const missing = order.findIndex((a) => memory.approval(slug, a)?.print !== now[a]);
   const approved = missing < 0 ? order : order.slice(0, missing), next = missing < 0 ? undefined : order[missing];
-  const steps: StepName[] = ["words", "look", ...(kind === "story" ? ["voice" as const] : []), "finish"];
-  return { slug, kind, look, order, approved, next, prints: now, steps, open: steps.slice(0, steps.indexOf(next ? STEP_OF[next] : "finish") + 1) };
+  const steps: StepName[] = ["words", "look", ...(kind === "story" ? ["voice" as const] : []), "preview", "finish"], at = next ? STEP_OF[next] : "finish";
+  // Preview approves nothing by being looked at. So it is open as soon as there is a design to play, whatever is approved.
+  const plays = isFile(join(topicDir(root, slug), kind === "story" ? "scenes.tsx" : "slides.tsx"));
+  return { slug, kind, look, order, approved, next, prints: now, steps, at, open: steps.filter((s, i) => (s === "preview" ? plays : i <= steps.indexOf(at))) };
 };
 // Approves the step as it was shown. `print` comes from the page, so a change made since is not approved unseen.
 export const approve = async (memory: Memory, root: string, slug: string, step: Approvable, print: string, now: Date) => {
   const unsure = step === "words" ? [] : unsureOf(root, slug);
-  if (unsure.length) throw new Error(unsure.join(". "));
+  if (unsure.length) throw new Refused(unsure.join(". "));
   const s = await stateOf(memory, root, slug), at = s.order.indexOf(step);
   if (at < 0) throw new Error(`${step} is not a step of this post`);
-  if (at > s.approved.length) throw new Error(`${s.next} has to be approved first`);
-  if (s.prints[step] !== print) throw new Error("It has changed since this page was loaded: look at it again, then approve");
+  if (at > s.approved.length) throw new Refused(`${s.next} has to be approved first`);
+  if (s.prints[step] !== print) throw new Refused("It has changed since this page was loaded: look at it again, then approve");
   memory.approve(slug, step, print, now);
 };

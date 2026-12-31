@@ -338,6 +338,28 @@ test("after a lost connection a job goes on by itself, twice at most, and what w
   assert.equal(t.given.length, 5);
 });
 
+test("a job that keeps no conversation notes none, and starts from the beginning after a lost connection, a limit or Stop", async () => {
+  const LIMIT = (g: Given) => ({ print: [INIT(g), { type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: 1798573200 } }, { ...SAYS("limit"), error: "rate_limit" }, { ...GOOD, is_error: true, api_error_status: 429 }], exit: 1 });
+  const s = setUp({ waits: [10, 10], kinds: [kind("a", { kept: false })], acts: [(g) => LOST(g), LIMIT, holding, (g) => ({ print: [INIT(g), GOOD] })] }), id = s.runner.think("a", { what: "Study" });
+  await s.is(id, "paused");
+  assert.match(s.memory.job(id)!.said.join("\n"), /from the beginning/);
+  s.runner.goOn(id);
+  await until(() => s.given.length === 3 && s.memory.job(id)?.state === "going", "it never went on");
+  await s.runner.stop(id);
+  s.runner.goOn(id);
+  await s.is(id, "done");
+  assert.deepEqual(s.given.map((g) => [g.session, g.kept]), Array(4).fill([undefined, false]));
+  for (const n of [1, 2, 4]) assert.equal(s.heard(n), "Do a", `start ${n}`);
+  assert.equal(s.memory.job(id)!.session, undefined);
+});
+
+test("a job that keeps no conversation and was cut off is not begun again by itself", async () => {
+  const s = setUp({ kinds: [kind("a", { kept: false })], acts: [CUT] }), id = s.runner.think("a", { what: "Study" });
+  await s.is(id, "failed");
+  assert.equal(s.given.length, 1);
+  assert.match(s.memory.job(id)!.why!, /too long/);
+});
+
 test("what trying again can't help is not tried again", async () => {
   const wrong = (result: string, error: string, status: number | null) => (g: Given) => ({ print: [INIT(g), { ...SAYS(result), error }, { ...GOOD, is_error: true, api_error_status: status, result }], exit: 1 });
   for (const [act, state] of [[wrong("Request rejected (429)", "rate_limit", 429), "paused"], [wrong("Failed to authenticate", "authentication_failed", 401), "failed"], [wrong("safeguards flagged this message", "invalid_request", null), "failed"], [wrong("400 no", "unknown", 400), "failed"], [(g: Given) => ({ print: [INIT(g)], exit: 3 }), "failed"]] as [Act, JobState][]) {
@@ -779,7 +801,7 @@ test("a post that a connected app's command works on is left to it until that ha
 test("a database from before is brought up to date with all that is in it", () => {
   const root = mkdtempSync(join(tmpdir(), "older-")), was = new Memory(root), id = was.addJob({ kind: "a", what: "Old", slug: "tide" }, now());
   after(() => rmSync(root, { recursive: true, force: true }));
-  was.db.exec("drop table children; drop table users; alter table jobs drop column held; pragma user_version = 1");
+  was.db.exec("drop table answers; drop table patterns; drop table studied; drop table styles; drop table series; drop table children; drop table users; alter table jobs drop column held; pragma user_version = 1");
   was.close();
   const memory = new Memory(root);
   assert.equal(memory.job(id)!.what, "Old");

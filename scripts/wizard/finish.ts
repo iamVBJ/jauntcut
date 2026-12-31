@@ -1,10 +1,11 @@
 // The Finish step: the caption, the files to post, and noting that they were posted. Nothing is sent from here.
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Carousel } from "../../src/carousel/schema";
 import { day } from "../../src/carousel/words";
 import type { Story } from "../../src/story/schema";
+import { videoOf } from "../app-data";
 import { ASSISTANT } from "../assistant";
 import { ALTS, altsMissing } from "../alts";
 import { checkCarousel } from "../carousel-rules";
@@ -100,15 +101,20 @@ const captionPart = (ctx: Ctx, s: Stand, busy: boolean) => {
 
 // ---- making the files ----
 const HARD = "Your Mac works hard and gets warm meanwhile, and nothing else heavy can start.";
+// The video that is there, whatever it is of. With the time it was made, so that one made again is loaded again.
+const watch = (ctx: Ctx, slug: string) => `<div class="big"><video src="/video/${safe(slug)}?${Math.round(statSync(join(ctx.root, videoOf(slug)), { throwIfNoEntry: false })?.mtimeMs ?? 0)}" controls playsinline preload="metadata"></video></div>`;
 const filesPart = async (ctx: Ctx, s: Stand) => {
   const { slug } = s, film = !!s.story, what = film ? "video" : "slides", wrong = wentWrong(ctx, slug, [FILM, SLIDES, PACK]);
   const title = (s.story ?? s.carousel!).title || slug, ask = film ? `Make the video of ${title}? It takes ten minutes or more. ${HARD}` : `Make the slides of ${title}? It takes a few minutes. ${HARD}`;
   const failed = wrong ? `${note(wrong.state === "stopped" ? "It was stopped before it was done" : s.made ? `The ${what} ${film ? "is" : "are"} made. Packing did not work` : s.unpassed && film ? "The video was made, but did not pass its last check" : `The ${what} could not be made`, "wrong")}${said(wrong)}${s.story ? stillsWrong(slug, voiceStands(ctx.root, slug, s.story).failed) : ""}` : "";
+  const player = film && s.there ? watch(ctx, slug) : "";
+  // Which of the two it is, where the files tell. For slides they don't.
+  const oldOnes = !s.there ? "" : !film ? (wrong ? "" : "The slides there are from before the last changes, or did not pass the last check") : !s.unpassed ? "This video is from before the last changes" : wrong ? "" : "This video is of the post as it is now, but it did not pass the last check";
   const make = (label: string, quiet = false) => act(label, "finish/make", { slug }, { quiet, ask, off: s.shut.length ? "Not yet: see what is missing above" : undefined });
-  if (!s.made) return `<h2>Files</h2>${failed}${s.there && !wrong ? note(`The ${what} there ${film ? "is" : "are"} from before the last changes, or did not pass the last check`, "warn") : ""}${whys(s.shut)}${make("Make the files")}`;
-  if (s.packed) return `<h2>Files</h2>${whys(s.shut)}${note(`Everything to post is in out/packs/${safe(slug)}/`)}<div class="acts"><a class="b" href="/steps/${safe(slug)}">Open the steps</a>${act("Show in Finder", "finish/show", { slug }, { quiet: true })}${make("Make them again", true)}</div>`;
+  if (!s.made) return `<h2>Files</h2>${player}${failed}${oldOnes ? note(oldOnes, "warn") : ""}${whys(s.shut)}${make("Make the files")}`;
+  if (s.packed) return `<h2>Files</h2>${player}${whys(s.shut)}${note(`Everything to post is in out/packs/${safe(slug)}/`)}<div class="acts"><a class="b" href="/steps/${safe(slug)}">Open the steps</a>${act("Show in Finder", "finish/show", { slug }, { quiet: true })}${make("Make them again", true)}</div>`;
   const found = s.shut.length ? [] : await readyToPack(slug, ctx.root, ctx.now).then((r) => r.problems, (e: Error) => [e.message.replaceAll(`${resolve(ctx.root)}/`, "")]);
-  return `<h2>Files</h2>${failed}${note(`The ${what} ${film ? "is" : "are"} made and up to date. ${film ? "It does" : "They do"} not have to be made again, only packed.`)}${whys(s.shut)}${found.length ? `${note("This is in the way of packing", "wrong")}<ul class="rows">${found.map((p) => `<li>${safe(plain(p))}</li>`).join("")}</ul>` : ""}
+  return `<h2>Files</h2>${player}${failed}${note(`The ${what} ${film ? "is" : "are"} made and up to date. ${film ? "It does" : "They do"} not have to be made again, only packed.`)}${whys(s.shut)}${found.length ? `${note("This is in the way of packing", "wrong")}<ul class="rows">${found.map((p) => `<li>${safe(plain(p))}</li>`).join("")}</ul>` : ""}
     <div class="acts">${act("Pack them", "finish/pack", { slug }, { off: s.shut.length ? "Not yet: see what is missing above" : undefined })}${make("Make them again", true)}</div>`;
 };
 
@@ -161,7 +167,7 @@ export const finishStep: StepModule = {
     const caption = s.story ? `${captionPart(ctx, s, !!job)}${label}` : `<h2>Caption</h2><p class="panel"${s.carousel!.language ? ` lang="${s.carousel!.language}"` : ""}>${safe(s.carousel!.caption)}</p><p class="soft">Approved with the words. To change it, <a href="/create/${safe(slug)}/words">go back to Words</a>.</p>`;
     const until = s.post.goodUntil && day(s.post.goodUntil) !== undefined && !tooOld(s.post, dayOf(ctx.now)).length ? note(`This is news: post it by ${inDays(s.post.goodUntil)}`) : "";
     const files = job ? `<h2>Files</h2>${jobBox(job)}` : await filesPart(ctx, s), posted = postedPart(ctx, s);
-    return { title: "Finish", body: `<div class="two"><div><section class="side">${caption}</section></div><div><section class="side">${until}${files}</section>${posted ? `<section class="side">${posted}</section>` : ""}</div></div>` };
+    return { title: "Finish", body: `<p class="of"><a href="/create/${safe(slug)}/preview">See it play first</a></p><div class="two"><div><section class="side">${caption}</section></div><div><section class="side">${until}${files}</section>${posted ? `<section class="side">${posted}</section>` : ""}</div></div>` };
   },
 
   actions: {

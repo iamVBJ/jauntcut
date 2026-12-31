@@ -13,8 +13,10 @@ import { checkCarousel } from "./carousel-rules";
 import { checkScript } from "./script-rules";
 import { loadCarousel, loadStory, saveCarousel, saveStory } from "./wizard/files";
 import { lookFaults, postOf } from "./wizard/look-keep";
+import { FIRST } from "./styles-first";
 import { keepSearches, searchesOf } from "./wizard/searches";
 import { stateOf } from "./wizard/state";
+import { keepStyle } from "./wizard/style-keep";
 import { setUp } from "./wizard/testing";
 import type { Ctx, JobTool, Reply } from "./wizard/types";
 import { wordsStep } from "./wizard/words";
@@ -1053,4 +1055,46 @@ test("nothing in the news lasts, whatever the assistant calls it", async () => {
   const job = (await press(kit, "write")).job!;
   assert.match(await hand(kit, job, "save_words", script({ sources: script().sources.map((s) => ({ ...s, lasting: true })) })), /^Taken/);
   assert.deepEqual((await loadStory(kit.root, S)).sources.map((s) => s.lasting), [undefined, undefined]);
+});
+
+// ---- told in a style ----
+const STYLED = (id: string) => ({ id, style: FIRST.find((f) => f.id === id)!.style });
+const inBoth = () => {
+  const kit = begin(), { style, id } = STYLED("dark-diagrams");
+  starter(kit);
+  kit.memory.keepPost({ ...kit.memory.post(S)!, look: "both" });
+  keepStyle(kit.root, S, { id, style: { ...style, seconds: [60, 120] } });
+  return kit;
+};
+const REAL = [1, 5, 13], withPhoto = LINES.map((l, i) => ({ ...l, ...(REAL.includes(i + 1) ? { photo: true } : {}) })), SEARCHED = [{ n: 0, words: ["dead cedars"] }, ...REAL.map((n) => ({ n, words: ["ghost forest cedars"] }))];
+test("a video with photos and drawings says for each line which it is, and only the photos are searched for", async () => {
+  const kit = inBoth(), job = (await press(kit, "write")).job!, says = (more: Record<string, unknown>) => hand(kit, job, "save_words", script(more));
+  const none = await says({});
+  for (const w of [/0 lines are shown with a photo[^]*at least 3/, /the first line is shown with a photo/, /number 0 is for the whole post/]) assert.match(none, w);
+  assert.match(await says({ lines: withPhoto, searches: SEARCHED.slice(0, 3) }), /give some for each line with a photo: 13 has none/);
+  assert.match(await says({ lines: withPhoto, searches: [...SEARCHED, { n: 2, words: ["harbour"] }] }), /line 2 is drawn, so it takes no search/);
+  assert.match(await says({ lines: withPhoto, searches: SEARCHED }), /^Taken/);
+  done(kit, job);
+  const { lines } = await loadStory(kit.root, S);
+  assert.deepEqual(lines.flatMap((l, i) => (l.photo ? [i + 1] : [])), REAL);
+  assert.deepEqual(Object.keys(searchesOf(kit.root, S)), ["0", ...REAL.map(String)]);
+  // A line that is changed stays what it was, and a drawn one is still not searched for.
+  const one = await ask(kit, 5, "own", { wish: "Say it more warmly" }), caption = "The first clue stood across the Pacific: whole forests of dead cedars, still upright in salt marsh.";
+  assert.match(await hand(kit, one, "propose_line", { caption, searches: ["dead cedars"] }), /^Taken/);
+  done(kit, one);
+  await press(kit, "use", { job: one });
+  assert.deepEqual((await loadStory(kit.root, S)).lines[4], { caption, photo: true });
+  const other = await ask(kit, 4, "own", { wish: "Shorter" });
+  assert.match(await hand(kit, other, "propose_line", { caption: "A great wave needs a cause, and here there was none.", searches: ["wave"], noSource: [{ text: "A great wave needs a cause, and here there was none.", why: "It sums up" }] }), /this line is drawn, so it takes no search/);
+});
+test("the words follow the style, and what is asked of every script is asked all the same", async () => {
+  const prompts = async (kit: Kit) => { const job = (await press(kit, "write")).job!; return wordsJobs[0].prompt({ ...kit.toolCtx(job) }); };
+  const plain = begin();
+  starter(plain);
+  const { system: usual } = await prompts(plain), { system } = await prompts(inBoth()), style = STYLED("dark-diagrams").style;
+  for (const t of [style.holds, ...style.told]) assert.ok(system.includes(t) && !usual.includes(t), t);
+  for (const w of ["Open and read the page before you rely on it", "Every such point goes in differ", "Words without a source", "a viewer must not be left with a question", "At least 5 are answered"]) assert.ok(system.includes(w) && usual.includes(w), w);
+  assert.ok(system.includes("60 to 120 seconds") && usual.includes("75 to 120 seconds") && !usual.includes("in the order of its style"));
+  assert.match(system, /For every line say in photo which it is/);
+  assert.match(await page(inBoth()), /Nothing is written yet/);
 });

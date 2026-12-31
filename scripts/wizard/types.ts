@@ -6,10 +6,11 @@ import type { Idea } from "../idea-rules";
 import type { Choice } from "../country-rules";
 import type { Memory } from "../memory";
 
-export const STEPS = ["idea", "format", "words", "look", "voice", "finish"] as const;
+export const STEPS = ["idea", "directions", "words", "look", "voice", "preview", "finish"] as const;
 export type StepName = (typeof STEPS)[number];
 export type Approvable = "words" | "photos" | "look" | "voice"; // photos: only for a post with real ones
-export type Look = "drawn" | "photos";
+export type Look = "drawn" | "photos" | "both"; // both: only a video, and only in a style that asks for it
+export const withPhotos = (l: Look | undefined) => l === "photos" || l === "both";
 
 export type IdeaState = "suggested" | "later" | "no" | "made";
 export type IdeaFrom = "list" | "explore" | "angle";
@@ -22,6 +23,7 @@ export type Choices = {
   ideas: Choice; // who for, about where, which kinds, which languages to look in
   language: Language | "en"; // the one a new post starts in
   look: Look;
+  style?: string; // the one the next directions are to be told in, from "Use it" on the Styles page
   narrators: Partial<Record<Language | "en", Narrator>>;
   paidVoiceSince?: string; // the day the paid voice plan began. Never guessed
 };
@@ -64,6 +66,7 @@ export type JobKind = {
   draws: boolean; // it draws stills, so it needs the heavy place too
   turns: number;
   effort?: "low" | "medium" | "high"; // how long it may think before each step. None: as the program has it
+  kept?: false; // its conversation is never saved on the Mac, so after a break it starts from the beginning
   tools: JobTool[];
   prompt(ctx: Omit<ToolCtx, "handIn" | "say" | "opened" | "command">): Promise<{ system: string; ask: string }>;
   done?(result: unknown): string | undefined; // why it is not finished, though the assistant stopped
@@ -73,7 +76,9 @@ export const tool = <S extends z.ZodRawShape>(t: JobTool<S>): JobTool => t as un
 
 // ---- pages ----
 export type Connected = "missing" | "signedout" | "ready"; // whether the assistant can be given jobs
-export type Ctx = { root: string; now: Date; memory: Memory; runner: Runner; assistant: Connected };
+// Where a post plays without being made: the address of its frame. `version` changes when the post does.
+export type Live = { at(slug: string, version: string): Promise<string> };
+export type Ctx = { root: string; now: Date; memory: Memory; runner: Runner; assistant: Connected; live?: Live };
 export type Body = Record<string, unknown>;
 export type Reply = { go?: string; job?: number; say?: string }; // go: the page to open next. With none, the page loads again
 export type Action = (ctx: Ctx, body: Body) => Promise<Reply>;

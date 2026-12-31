@@ -84,6 +84,7 @@ export type Given = {
   tools: string[]; server: { command: string; args: string[] }; // our own tools by name, and what serves them
   web: boolean; turns: number; effort?: JobKind["effort"];
   session?: string; // the conversation to go on with
+  kept?: false; // the program is not to save the conversation, so there is none to go on with
   say(line: string): void; // a plain line for the page
   began(session: string): void;
   started?(pid: number): void; // the program's number, the moment there is one
@@ -110,6 +111,7 @@ const SAYS = {
   missing: `${ASSISTANT.program} isn’t installed on this Mac`, signedout: `Nobody is signed in to ${ASSISTANT.program}`, limit: `The limit of your ${ASSISTANT.name} plan was reached`,
   turns: `${ASSISTANT.name} took as many steps as this job allows and was not finished`, gone: "The conversation isn’t there any more",
   cut: `An answer of ${ASSISTANT.name} was cut off because it was too long`,
+  old: `This ${ASSISTANT.program} is too old to leave a conversation unsaved, and what is in this one must not stay on your Mac. Update ${ASSISTANT.program}, then continue`,
 };
 
 const TSX = resolve(__dirname, "../node_modules/tsx/dist/cli.mjs"), TSCONFIG = resolve(__dirname, "../tsconfig.json");
@@ -118,7 +120,9 @@ const NOT_HERE = ["localhost", "*.localhost", "*.local", "127.0.0.1", "0.0.0.0",
 const toolName = (t: string) => `mcp__${SERVER}__${t}`;
 // What an older version doesn't have. It says so and ends before it does anything, and then goes without.
 const NEWER = ["--effort", "--include-partial-messages"];
+const UNSAVED = "--no-session-persistence"; // never gone without: what is in such a conversation is not to stay on the Mac
 const lacks = new Map<string, string[]>(); // by program and when it was put there
+const says = (err: string, o: string) => new RegExp(`(unknown|invalid|unrecognized).*${o}\\b`, "i").test(err); // that it doesn't know this one
 const madeAt = (program: string) => {
   try {
     return `${realpathSync(program)} ${statSync(program).mtimeMs}`;
@@ -131,7 +135,7 @@ export const options = (g: Given, files: { system: string; server: string; setti
   return ["-p", "--output-format", "stream-json", "--verbose", ...newer, "--max-turns", String(g.turns),
     "--tools", web.join(","), "--strict-mcp-config", "--mcp-config", files.server, "--setting-sources", "", ...(g.web ? ["--settings", files.settings] : []),
     "--allowedTools", [...ours, ...web].join(","), "--disallowedTools", [...NEVER, ...(g.web ? NOT_HERE : WEB)].join(","),
-    "--permission-mode", "dontAsk", "--disable-slash-commands", "--no-chrome", "--system-prompt-file", files.system, ...(g.session ? ["--resume", g.session] : [])];
+    "--permission-mode", "dontAsk", "--disable-slash-commands", "--no-chrome", "--system-prompt-file", files.system, ...(g.kept === false ? [UNSAVED] : g.session ? ["--resume", g.session] : [])];
 };
 const SWITCHES = {
   ENABLE_CLAUDEAI_MCP_SERVERS: "false", // the connections of the person's account
@@ -313,8 +317,9 @@ const begin = (g: Given, program: string, without: string[]): Going & { refused?
   const verdict = (code: number | null, signal: NodeJS.Signals | null): Ended => {
     if (sure) return { ...sure, words };
     if (result?.is_error === false && code === 0 && ready) return { how: "done", words };
+    if (g.kept === false && !ready && says(err, UNSAVED)) return { how: "failed", why: SAYS.old };
     const said = oneLine((typeof result?.result === "string" && result.result) || result?.errors?.join("; ") || "");
-    const as = (how: keyof typeof SAYS, until?: string): Ended => ({ how, why: SAYS[how], words, until });
+    const as = (how: Exclude<keyof typeof SAYS, "old">, until?: string): Ended => ({ how, why: SAYS[how], words, until });
     if (g.session && /No conversation found/i.test(`${said} ${err}`)) return as("gone");
     if (limit?.status === "rejected" || error === "rate_limit" || result?.api_error_status === 429) {
       const ends = limit?.status === "rejected" && typeof limit.resetsAt === "number" ? new Date(limit.resetsAt * 1000) : undefined;
@@ -345,7 +350,7 @@ const begin = (g: Given, program: string, without: string[]): Going & { refused?
   });
   return {
     ended,
-    refused: () => (ready || sure ? undefined : NEWER.find((o) => !without.includes(o) && new RegExp(`(unknown|invalid|unrecognized).*${o}\\b`, "i").test(err))),
+    refused: () => (ready || sure ? undefined : NEWER.find((o) => !without.includes(o) && says(err, o))),
     stop: async () => {
       await kill({ how: "stopped" });
       await ended;

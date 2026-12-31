@@ -5,16 +5,19 @@ import { FPS, WIDTH } from "../lib";
 import { drawPart, type Part, PARTS, photosIn, photosWaiting, textsIn } from "../measure";
 import { type Photo, photoProblems } from "../photos";
 import { videoProblem } from "./draft";
+import type { Borders } from "./borders";
 import { Photos } from "./kit";
 import type { Story } from "./schema";
+import { shortCaptions } from "./short";
 import { isFresh } from "./sound";
+import { Playing } from "./steady";
 import { cueTime, type LineTime, sceneLines, type Voice, voiceFor } from "./timing";
 
 // One narrated story: its own scenes, each holding one spoken line or several, cut to the voice.
 // `cue(words)` is the frame, counted from the scene's start, where the voice says them.
 export type SceneLine = { caption: string; from: number; frames: number }; // from: counted from the scene's start
 export type SceneProps = { scene: number; lines: SceneLine[]; cue: (words: string) => number };
-export type StoryTopic = { story: Story; voice?: Voice; mix?: unknown; photos?: Record<string, Photo>; Scene: React.FC<SceneProps> };
+export type StoryTopic = { story: Story; voice?: Voice; mix?: unknown; photos?: Record<string, Photo>; borders?: Borders; Scene: React.FC<SceneProps> };
 
 // Its recording, or estimated times until there is one. Worked out once: every frame asks.
 type Spoken = Pick<StoryTopic, "story" | "voice">; // a script has a story without its Scene
@@ -71,17 +74,19 @@ export const StoryReel: React.FC<{ topic: StoryTopic; part?: Part; report?: bool
   if (story.sound && !voice.estimated && !isFresh(mix, story.sound, voice.lines)) throw new Error(`the music and effects are not mixed for this story as it is now: npm run sound ${story.slug}`);
   const letters = useDevanagari(story.language);
   if (story.language && !letters) return null; // still loading: nothing is drawn, or judged, without them
-  const starts = [...lineStarts(voice.lines), storyFrames(voice.lines)];
+  const starts = [...lineStarts(voice.lines), storyFrames(voice.lines)], scenes = sceneLines(story.lines), sceneStarts = [...scenes.map((held) => starts[held[0]]), starts.at(-1)!];
   return (
     <AbsoluteFill data-story lang={story.language}>
       {part && <style>{PARTS}</style>}
       <Photos.Provider value={{ slug: story.slug, onFile: photos }}>
-        {sceneLines(story.lines).map((held, scene) => {
+        {scenes.map((held, scene) => {
           const from = starts[held[0]];
           const lines = held.map((i) => ({ caption: story.lines[i].caption, from: starts[i] - from, frames: starts[i + 1] - starts[i] }));
           return (
             <Sequence key={scene} from={from} durationInFrames={starts[held[held.length - 1] + 1] - from}>
-              <Scene scene={scene} lines={lines} cue={(words) => frame(cueTime(story.lines, voice.alignment, held, words)) - from} />
+              <Playing.Provider value={{ series: story.series, starts: sceneStarts, from, short: () => shortCaptions(story.lines, voice.alignment, held, starts, story.language) }}>
+                <Scene scene={scene} lines={lines} cue={(words) => frame(cueTime(story.lines, voice.alignment, held, words)) - from} />
+              </Playing.Provider>
             </Sequence>
           );
         })}

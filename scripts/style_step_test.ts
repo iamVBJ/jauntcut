@@ -1,0 +1,315 @@
+// A style in the wizard: choosing one before the directions, what the three then have to be, what a post takes from it,
+// and that words and look follow it without any check getting weaker. The assistant is stood in for.
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import type { Idea } from "./idea-rules";
+import type { Found } from "./photo-rules";
+import { checkScript } from "./script-rules";
+import type { AnyStyle, Deck, Style } from "./styles";
+import { FIRST } from "./styles-first";
+import { directionsStep } from "./wizard/directions";
+import { directionsJobs } from "./wizard/directions-jobs";
+import { type Directions, directionsFor, findsFile, type Plan, smallFile, wrongWith } from "./wizard/directions-plan";
+import { loadStory, saveStory } from "./wizard/files";
+import { approve, stateOf } from "./wizard/state";
+import { wordsStep } from "./wizard/words";
+import { keepStyle, styleOf } from "./wizard/style-keep";
+import { mannerOf, mannerText } from "./wizard/style-look";
+import { postOf } from "./wizard/look-keep";
+import { startPost } from "./wizard/start-post";
+import { setUp } from "./wizard/testing";
+import type { Body, JobRecord } from "./wizard/types";
+import { wordsJobs } from "./wizard/words-jobs";
+
+const TODAY = "2026-12-30", STYLES: Record<string, Style> = Object.fromEntries(FIRST.map((f) => [f.id, f.style]));
+const shrimp = {
+  kind: "story", title: "The punch that boils water", place: "Reef", hook: "This shrimp boils water with a punch.", turn: "The bubble hits too.",
+  questions: ["How?", "Why?", "How fast?", "Does it hurt?"], now: { why: "always" }, sources: [{ claim: "It strikes fast", url: "https://a.org/1" }, { claim: "Bubbles", url: "https://b.org/2" }], scores: { surprise: 2, map: 0, now: 1, fresh: 2 },
+} as unknown as Idea;
+const photo = (n: number) => ({ id: `commons-${n}`, title: `Photo ${n}`, by: `Person ${n}`, licence: "CC BY 4.0", page: `https://commons.wikimedia.org/${n}`, words: `reef ${n}` });
+const WAYS = ["learn", "guess", "dream"] as const, ASKS = ["save", "comment", "send"] as const, FIRSTS = ["A shrimp boils water.", "This animal punches glass.", "Meet the fastest arm."];
+// A video told in dark photos and diagrams: photo, photo, drawing, photo, drawing, drawing.
+const both = (i: number, more: Partial<Plan> = {}): Plan => ({
+  name: `Way ${i + 1}`, way: WAYS[i], opens: "answer", asks: ASKS[i], kind: "story", look: "both", seconds: 70, style: "dark-diagrams", rule: "One frame", feeling: "Awe", why: "It has to be seen", learned: [], promise: null,
+  parts: [1, 2, 0, 3, 0, 0].map((p, k) => ({ says: k ? `Part ${"abcdef"[k]}.` : FIRSTS[i], shows: `Scene ${k}`, made: p ? ("photo" as const) : ("drawing" as const), ...(p ? { photo: photo(i * 10 + p) } : {}), check: false })), ...more,
+});
+const drawn = (i: number, more: Partial<Plan> = {}): Plan => ({ ...both(i), look: "drawn", style: "paper-map", parts: both(i).parts.map(({ photo: _, made: __, ...p }) => p), ...more });
+const three = (f: (i: number) => Plan) => [f(0), f(1), f(2)];
+const wrong = (plans: Plan[], more: Partial<Parameters<typeof wrongWith>[1]> = {}) => wrongWith(plans, { idea: shrimp, care: "none", language: "en", notes: [], style: plans[0].style, styles: STYLES, ...more }).join("\n");
+const change = (p: Plan, at: number, more: Partial<Plan["parts"][number]>) => ({ ...p, parts: p.parts.map((x, i) => (i === at ? { ...x, ...more } : x)) });
+
+type Up = ReturnType<typeof setUp>;
+const add = (u: Up, i: Idea = shrimp) => u.memory.addIdeas([i], { list: TODAY, from: "list" })[0];
+const page = async (u: Up, idea: number, query = "") => (await directionsStep.page(u.ctx, { idea, query: new URLSearchParams(query) })).body;
+const act = (u: Up, name: string, body: Body) => directionsStep.actions[name](u.ctx, body);
+const made = (u: Up, idea: number, plans: Plan[], more: Partial<Directions> = {}) => {
+  const id = u.memory.addJob({ kind: "directions", what: "Three directions", input: { idea, language: "en" } }, u.ctx.now);
+  u.memory.changeJob(id, { state: "done", result: { idea, language: "en", care: "none", styles: STYLES, directions: plans, ...more } });
+  return id;
+};
+const prompt = (u: Up, job: number) => directionsJobs[0].prompt({ root: u.root, memory: u.memory, now: u.ctx.now, job: u.memory.job(job) as JobRecord });
+const use = (u: Up, job: number, name: string, given: unknown) => { const t = directionsJobs[0].tools.find((x) => x.name === name)!; return t.run(u.toolCtx(job), t.input.parse(given)); };
+const asGiven = (p: Plan) => ({ sort: null, seconds: null, ...p, parts: p.parts.map((x) => ({ ...x, photo: x.photo?.id ?? null })) });
+const putFinds = (u: Up, idea: number, all: number[]) => {
+  const found = all.map((n) => { const { words: _, ...p } = photo(n); return { ...p, from: "Wikimedia Commons", licenceUrl: "https://c.org", file: "https://c.org/f.jpg", thumb: "https://c.org/t.jpg", width: 3000, height: 3000, people: false } as unknown as Found; });
+  mkdirSync(dirname(findsFile(u.root, idea)), { recursive: true });
+  writeFileSync(findsFile(u.root, idea), JSON.stringify(Object.fromEntries(found.map((f) => [`Wikimedia Commons: "${f.id}"`, [f]]))));
+  for (const f of found) { mkdirSync(dirname(smallFile(u.root, idea, f.id)), { recursive: true }); writeFileSync(smallFile(u.root, idea, f.id), "jpg"); }
+};
+const slugOf = (go?: string) => go!.split("/")[2];
+
+// ---- what three directions in a style have to be ----
+test("three in the chosen style pass, though all open alike", () => {
+  assert.equal(wrong(three(both)), "");
+  assert.equal(wrong(three(drawn)), "");
+  assert.match(wrong([both(0), both(1, { asks: "save" }), both(2)]), /1 and 2 ask for the same thing/);
+  assert.match(wrong([both(0), both(1, { way: "learn" }), both(2)]), /1 and 2 want the same/);
+});
+test("with a style chosen, all three are videos told in it, with its pictures and length", () => {
+  assert.match(wrong([both(0), both(1), both(2, { style: undefined })]), /direction 3: the person chose the style "dark-diagrams"/);
+  assert.match(wrong([both(0), both(1), both(2, { kind: "carousel" })]), /for a video, not for a carousel/);
+  assert.match(wrong([drawn(0), drawn(1), drawn(2, { look: "photos" })]), /pictures of Paper map are "drawn"/);
+  assert.match(wrong([both(0), both(1), both(2, { seconds: 100 })]), /100 seconds, 60 to 90 are possible/);
+});
+test("without a chosen one each may take its own or none, and photos with drawings need one that asks", () => {
+  const none = drawn(0, { style: undefined, seconds: 80, opens: "question" });
+  assert.equal(wrong([none, drawn(1, { opens: "scene" }), both(2)], { style: undefined }), "");
+  assert.match(wrong([none, drawn(1), both(2)], { style: undefined }), /2 and 3 open the same way/);
+  assert.match(wrong([both(0, { style: undefined, seconds: 80 }), drawn(1, { opens: "scene" }), none], { style: undefined }), /together only in a style that asks/);
+  assert.match(wrong([drawn(0, { style: "nowhere", seconds: 80 }), both(1), both(2)], { style: undefined }), /there is no style "nowhere"/);
+  assert.match(wrong([none, drawn(1), drawn(2, { style: undefined, seconds: 65 })], { style: undefined }), /65 seconds, 75 to 120/);
+});
+test("photos and drawings: each scene says which, the first is a photo and at least three are", () => {
+  const with_ = (p: Plan) => wrong([p, both(1), both(2)]);
+  assert.match(with_(change(both(0), 2, { made: undefined })), /scene 3: say in made/);
+  assert.match(with_(change(both(0), 1, { photo: undefined })), /scene 2 is a photo and has none/);
+  assert.match(with_(change(both(0), 2, { photo: photo(9) })), /scene 3 is a drawing and has a photo/);
+  assert.match(with_(change(both(0), 0, { made: "drawing", photo: undefined })), /first scene is a photo[^]*at least 3/);
+  assert.match(with_(change(both(0), 3, { photo: photo(1) })), /commons-1 is on two scenes/);
+  assert.match(wrong([change(drawn(0), 1, { made: "drawing" }), drawn(1), drawn(2)]), /made is only for/);
+});
+test("a playful style is refused for grief, a serious one is not", () => {
+  const sad = (f: typeof both) => three((i) => f(i, { asks: "nothing" }));
+  assert.match(wrong(sad(drawn), { care: "grief" }), /Paper map is playful[^]*not_this_style/);
+  assert.equal(wrong(sad(both), { care: "grief" }), "");
+});
+
+// ---- choosing ----
+test("the page offers every style that is not hidden, and each series, with what it is never for", async () => {
+  const u = setUp(), idea = add(u);
+  u.memory.hideStyle("red-line", true);
+  const row = u.memory.addSeries({ name: "Deep <b>water", style: "dark-diagrams" }), html = await page(u, idea);
+  assert.match(html, /Let Jauntcut choose/);
+  assert.match(html, /Paper map[^]*?Never for deaths, war, disasters/);
+  assert.ok(html.includes(`value="series:${row}"`) && html.includes("Deep &lt;b&gt;water, number 1"));
+  assert.ok(!html.includes("Red line photos"));
+  await assert.rejects(act(u, "make", { idea, tongue: "en", told: "red-line" }), /isn’t there any more/);
+  await assert.rejects(act(u, "make", { idea, tongue: "en", told: "series:99" }), /isn’t there any more/);
+  await act(u, "make", { idea, tongue: "en", told: "sea-chart" });
+  assert.deepEqual(u.asked[0].about.input, { idea, studied: { notes: [], posts: 0 }, language: "en", style: "sea-chart", styles: { "sea-chart": STYLES["sea-chart"] } });
+});
+test("what was asked for on the Styles page is chosen already, for one post", async () => {
+  const u = setUp(), idea = add(u), chosen = (html: string) => /name="told" value="([^"]*)" checked/.exec(html)?.[1];
+  assert.equal(chosen(await page(u, idea)), "");
+  u.memory.choose({ style: "paper-map" });
+  assert.equal(chosen(await page(u, idea)), "paper-map");
+  await act(u, "pick", { idea, made: 0, job: made(u, idea, three(drawn), { style: "paper-map" }), n: 1 });
+  assert.equal(u.memory.choices().style, undefined);
+});
+test("the assistant is told the chosen style alone, and the rules on people and facts all the same", async () => {
+  const u = setUp(), idea = add(u), job = async (told: string) => (await act(u, "make", { idea, tongue: "en", told })).job!;
+  const free = await prompt(u, await job(""));
+  u.memory.changeJob(1, { state: "failed" });
+  const paper = await prompt(u, await job("paper-map"));
+  assert.ok(FIRST.every((f) => free.system.includes(f.style.holds)) && /or in none \(null\)/.test(free.system));
+  assert.ok(paper.system.includes(STYLES["paper-map"].told[2]) && !paper.system.includes(STYLES["sea-chart"].holds));
+  for (const s of [free.system, paper.system]) for (const w of ["Never frighten, anger or shame", "care is grief", "marked with check"]) assert.ok(s.includes(w), w);
+  assert.match(paper.system, /60 to 75 seconds/);
+  assert.match(paper.system, /sea-chart \(/, "the serious ones it may offer instead");
+  assert.equal(paper.system.match(/<material about/g)?.length, paper.system.match(/<\/material>/g)?.length);
+});
+test("three are taken in with a whole copy of the style they are told in", async () => {
+  const u = setUp(), idea = add(u), { job } = await act(u, "make", { idea, tongue: "en", told: "dark-diagrams" }), all = [1, 2, 3, 11, 12, 13, 21, 22, 23];
+  putFinds(u, idea, all);
+  await use(u, job!, "see_photos", { ids: all.map((n) => `commons-${n}`) });
+  assert.match(String(await use(u, job!, "save_directions", { care: "none", directions: three(both).map((p) => asGiven({ ...p, look: "drawn" })) })), /pictures of Dark photos and diagrams are "both"/);
+  assert.match(String(await use(u, job!, "save_directions", { care: "none", directions: three(both).map(asGiven) })), /^Taken/);
+  u.memory.changeJob(job!, { state: "done" });
+  const got = directionsFor(u.memory, idea, shrimp)!;
+  assert.deepEqual([got.style, got.styles, got.directions[0].parts.map((p) => p.made)], ["dark-diagrams", { "dark-diagrams": STYLES["dark-diagrams"] }, ["photo", "photo", "drawing", "photo", "drawing", "drawing"]]);
+  const html = await page(u, idea);
+  assert.match(html, /3 photos and 3 drawings<br>Told as Dark photos and diagrams/);
+  assert.equal(html.match(/<b>Drawing<\/b>/g)?.length, 9);
+});
+test("a playful style that doesn’t suit is turned down with a reason and a serious one instead", async () => {
+  const u = setUp(), idea = add(u), { job } = await act(u, "make", { idea, tongue: "en", told: "paper-map" });
+  assert.match(String(await use(u, job!, "not_this_style", { why: "Thousands died here", instead: "paper-map" })), /Not taken yet/);
+  assert.match(String(await use(u, job!, "not_this_style", { why: "Thousands <b>died</b> here", instead: "sea-chart" })), /^Noted/);
+  assert.equal(directionsJobs[0].done!(u.memory.job(job!)!.result), undefined);
+  u.memory.changeJob(job!, { state: "done" });
+  const html = await page(u, idea);
+  assert.match(html, /Paper map doesn’t suit this subject[^]*Thousands &lt;b&gt;died&lt;\/b&gt; here[^]*Tell it as Sea chart/);
+  assert.doesNotMatch(html, /can’t be read/);
+  await act(u, "make", { idea, tongue: "en", told: "sea-chart" });
+  const next = u.memory.jobs({ kind: "directions" })[0].id;
+  assert.match(String(await use(u, next, "not_this_style", { why: "Thousands died here", instead: null })), /is a serious style/);
+});
+
+// ---- what a post takes ----
+test("the post gets its own copy, which no change to the collection touches", async () => {
+  const u = setUp(), idea = add(u), mine = u.memory.addStyle({ ...structuredClone(STYLES["dark-diagrams"]), name: "Mine" }), styles = { [mine]: u.memory.style(mine)!.style };
+  const job = made(u, idea, three((i) => both(i, { style: mine })), { style: mine, styles });
+  u.memory.changeStyle(mine, { ...styles[mine], tone: "playful" });
+  u.memory.deleteStyle(mine);
+  assert.match(await page(u, idea), /Told as Mine/);
+  const slug = slugOf((await act(u, "pick", { idea, made: 0, job, n: 2 })).go), s = await loadStory(u.root, slug);
+  assert.deepEqual([styleOf(u.root, slug), s.seconds, u.memory.post(slug)!.look, s.series], [{ id: mine, style: styles[mine] }, [60, 90], "both", undefined]);
+  assert.deepEqual((await stateOf(u.memory, u.root, slug)).order, ["words", "photos", "look", "voice"]);
+  await assert.rejects(act(u, "look", { slug, look: "drawn" }), /told in a style/);
+  writeFileSync(join(u.root, "topics", slug, "style.json"), JSON.stringify({ id: mine, style: { ...styles[mine], seconds: [10, 20] } }));
+  assert.throws(() => styleOf(u.root, slug), /changed by hand[^]*60 to 120/);
+});
+test("a post in a series takes its number when it starts, and keeps it when it starts over", async () => {
+  const u = setUp(), idea = add(u), series = u.memory.addSeries({ name: "Deep water", style: "dark-diagrams" }), job = made(u, idea, three(both), { style: "dark-diagrams", series });
+  const slug = slugOf((await act(u, "pick", { idea, made: 0, job, n: 1 })).go);
+  assert.deepEqual([(await loadStory(u.root, slug)).series, u.memory.series()[0].next], [{ name: "Deep water", number: 1 }, 2]);
+  await act(u, "pick", { idea, slug, job, n: 2 });
+  assert.deepEqual([(await loadStory(u.root, slug)).series, u.memory.series()[0].next], [{ name: "Deep water", number: 1 }, 2]);
+  const second = slugOf((await act(u, "pick", { idea, made: 1, job, n: 3 })).go);
+  assert.equal((await loadStory(u.root, second)).series!.number, 2);
+  u.memory.deleteSeries(series);
+  const third = slugOf((await act(u, "pick", { idea, made: 2, job, n: 3 })).go);
+  assert.equal((await loadStory(u.root, third)).series, undefined, "the series is gone, and the post starts without one");
+});
+test("a start that fails takes no number and leaves nothing", async () => {
+  const u = setUp(), k = u.memory.idea(add(u))!, series = u.memory.addSeries({ name: "Deep water", style: "dark-diagrams" }), style = { id: "dark-diagrams", style: STYLES["dark-diagrams"] };
+  const at = { kind: "story", look: "both", language: "en", style, series } as const, keep = u.memory.keepPost;
+  u.memory.keepPost = () => { throw new Error("the disk is full"); };
+  await assert.rejects(startPost(u.ctx, k, at), /disk is full/);
+  u.memory.keepPost = keep;
+  assert.deepEqual([u.memory.series()[0].next, readdirSync(join(u.root, "topics"))], [1, []]);
+  await assert.rejects(startPost(u.ctx, k, { ...at, kind: "carousel" }), /made of videos/);
+  await assert.rejects(startPost(u.ctx, k, { ...at, style: undefined, series: undefined }), /only in a style that asks/);
+  assert.deepEqual(readdirSync(join(u.root, "topics")), []);
+});
+test("another number in the series opens the look again and leaves the words approved", async () => {
+  const u = setUp(), idea = add(u), series = u.memory.addSeries({ name: "Deep water", style: "sea-chart" });
+  const plan = (i: number) => drawn(i, { style: "sea-chart", seconds: 90 }), slug = slugOf((await act(u, "pick", { idea, made: 0, job: made(u, idea, three(plan), { style: "sea-chart", series }), n: 1 })).go);
+  for (const step of ["words", "look"] as const) await approve(u.memory, u.root, slug, step, (await stateOf(u.memory, u.root, slug)).prints[step], u.ctx.now);
+  assert.equal((await stateOf(u.memory, u.root, slug)).next, "voice");
+  saveStory(u.root, slug, { ...(await loadStory(u.root, slug)), series: { name: "Deep water", number: 7 } });
+  const st = await stateOf(u.memory, u.root, slug);
+  assert.deepEqual([st.approved, st.next], [["words"], "look"]);
+});
+test("directions from before there were styles are still read and picked", async () => {
+  const u = setUp(), idea = add(u), old = three((i) => drawn(i, { style: undefined, seconds: 80, opens: (["question", "scene", "answer"] as const)[i] })), job = made(u, idea, old, { styles: undefined });
+  assert.equal(directionsFor(u.memory, idea, shrimp)!.job, job);
+  const slug = slugOf((await act(u, "pick", { idea, made: 0, job, n: 1 })).go);
+  assert.ok(!existsSync(join(u.root, "topics", slug, "style.json")));
+  assert.doesNotMatch(readFileSync(join(u.root, "topics", slug, "story.ts"), "utf8"), /seconds|series/);
+});
+
+// ---- the length ----
+const long = (words: number, seconds?: [number, number]) => checkScript({ slug: "x", title: "x", voice: { id: "", name: "" }, sources: [], lines: [{ caption: Array(words).fill("word").join(" ") }], ...(seconds ? { seconds } : {}) }, TODAY).problems.filter((p) => /spoken words|asks for/.test(p));
+test("a script may be as short as its style asks, and never shorter than any may be", () => {
+  const { seconds } = checkScript({ slug: "x", title: "x", voice: { id: "", name: "" }, sources: [], lines: [{ caption: Array(155).fill("word").join(" ") }] }, TODAY);
+  assert.ok(seconds >= 60 && seconds < 75, String(seconds));
+  assert.match(long(155).join(), /needs 75 to 120/);
+  assert.deepEqual(long(155, [60, 75]), []);
+  assert.match(long(60, [20, 40]).join(), /its style asks for 20 to 40 s, and 60 to 120 are possible/);
+});
+
+// ---- what a review found ----
+const checkedIn = (html: string, name = "told") => new RegExp(`name="${name}" value="([^"]*)" checked`).exec(html)?.[1];
+test("directions made for a series that is gone start in no other one, and that is said", async () => {
+  const u = setUp(), idea = add(u), was = u.memory.addSeries({ name: "Odd borders", style: "paper-map" }), job = made(u, idea, three(drawn), { style: "paper-map", series: was });
+  u.memory.deleteSeries(was);
+  u.memory.addSeries({ name: "Deep sea animals", style: "dark-diagrams" });
+  const r = await act(u, "pick", { idea, made: 0, job, n: 1 });
+  assert.equal((await loadStory(u.root, slugOf(r.go))).series, undefined);
+  assert.match(r.say ?? "", /series these were made for is gone/);
+  assert.equal(u.memory.series()[0].next, 1);
+});
+test("Use it goes before the style of directions that are there, until a post is started or another one is chosen", async () => {
+  const u = setUp(), idea = add(u), waits = () => u.memory.choices().style;
+  made(u, idea, three(both), { style: "dark-diagrams" });
+  assert.equal(checkedIn(await page(u, idea)), "dark-diagrams");
+  u.memory.choose({ style: "paper-map" });
+  assert.equal(checkedIn(await page(u, idea)), "paper-map");
+  const j = (await act(u, "make", { idea, tongue: "en", told: "paper-map" })).job!;
+  assert.equal(waits(), "paper-map", "the same one waits for its post");
+  u.memory.changeJob(j, { state: "failed" });
+  await act(u, "make", { idea, tongue: "en", told: "" });
+  assert.equal(waits(), undefined);
+  u.memory.choose({ style: "paper-map" });
+  await act(u, "start", { idea, made: 0, kind: "story", look: "drawn", language: "en" });
+  assert.equal(waits(), undefined, "a post started by hand is the next one too");
+});
+test("the serious style that is offered instead comes in the language that was asked for", async () => {
+  const u = setUp(), idea = add(u), { job } = await act(u, "make", { idea, tongue: "hi", told: "paper-map" });
+  await use(u, job!, "not_this_style", { why: "People died in it.", instead: "sea-chart" });
+  u.memory.changeJob(job!, { state: "done" });
+  const html = await page(u, idea);
+  assert.match(html, /Tell it as Sea chart/);
+  assert.ok(html.replaceAll("&quot;", '"').includes('"tongue":"hi"'), "on the button");
+  assert.equal(checkedIn(html, "tongue"), "hi");
+});
+test("a changed direction of a playful style can be answered with a serious one", async () => {
+  const u = setUp(), idea = add(u), from = made(u, idea, three(drawn), { style: "paper-map" }), { job } = await act(u, "one", { idea, job: from, n: 1, wish: "About the people who died" });
+  assert.match((await prompt(u, job!)).system, /serious ones: [^:]*sea-chart \(/);
+  await use(u, job!, "not_this_style", { why: "People died in it.", instead: "sea-chart" });
+  u.memory.changeJob(job!, { state: "done" });
+  assert.match(await page(u, idea), /Tell it as Sea chart/);
+});
+test("a post that leaves its series and comes back has its number again, and the page names that one", async () => {
+  const u = setUp(), idea = add(u), row = u.memory.addSeries({ name: "Odd borders", style: "paper-map" }), job = made(u, idea, three(drawn), { style: "paper-map", series: row });
+  const slug = slugOf((await act(u, "pick", { idea, made: 0, job, n: 1 })).go), number = async () => (await loadStory(u.root, slug)).series?.number;
+  assert.equal(await number(), 1);
+  assert.match((await directionsStep.page(u.ctx, { slug, query: new URLSearchParams() })).body, /Odd borders, number 1/);
+  await act(u, "change", { slug, idea, kind: "story", look: "drawn", language: "en" });
+  assert.deepEqual([await number(), u.memory.series()[0].next], [undefined, 1]);
+  await act(u, "pick", { slug, idea, job, n: 1 });
+  assert.deepEqual([await number(), u.memory.series()[0].next], [1, 2]);
+});
+
+// ---- styles for carousels ----
+const deck: Deck = { for: "carousel", name: "One a slide", says: "A list with one thing on each slide", holds: "The same frame round each photo", told: ["A promise", "One thing a slide", "What to do now"], pictures: "photos", shown: "One wide photo to a slide", words: { place: "fixed", how: "Large, low on the photo" }, tone: "serious", slides: [5, 7], good: ["Lists"], never: ["News"], avoid: ["A map on the cover"] };
+const slide = (i: number, more: Partial<Plan> = {}): Plan => {
+  const { seconds: _, ...rest } = both(i);
+  return { ...rest, kind: "carousel", look: "photos", sort: "list", style: "deck", parts: both(i).parts.map(({ made: _m, ...p }, k) => ({ ...p, photo: photo(i * 10 + k + 1) })), ...more } as Plan;
+};
+test("in a carousel style all three are carousels with its pictures and as many slides as it has", () => {
+  const styles: Record<string, AnyStyle> = { ...STYLES, deck };
+  assert.equal(wrong(three(slide), { styles }), "");
+  assert.match(wrong([slide(0), slide(1), both(2, { style: "deck" })], { styles }), /One a slide is a style for a carousel, not for a video/);
+  assert.match(wrong([slide(0), slide(1), slide(2, { look: "drawn" })], { styles }), /pictures of One a slide are "photos"/);
+  assert.match(wrong([slide(0), slide(1), slide(2, { parts: slide(2).parts.slice(0, 4) })], { styles }), /4 slides, and One a slide has 5 to 7/);
+  assert.equal(wrong([slide(0), drawn(1), both(2)], { styles, style: undefined }).includes("a style for"), false, "each may take one of its own kind");
+});
+test("a saved carousel style goes all the way: into the directions, the words and the look", async () => {
+  const u = setUp(), idea = add(u), id = u.memory.addStyle(deck, { url: "https://instagram.com/p/abcdef", day: TODAY });
+  assert.match(await page(u, idea), /One a slide[^]*A carousel of 5 to 7 slides/);
+  const { job } = await act(u, "make", { idea, tongue: "en", told: id });
+  const { system, ask } = await prompt(u, job!), told = system + ask;
+  assert.match(told, /All three are carousels of 5 to 7 slides, with look "photos"/);
+  assert.match(told, /The same frame round each photo/);
+  assert.doesNotMatch(told, /instagram\.com/, "where it is from stays in the memory");
+  const from = made(u, idea, three((i) => slide(i, { style: id })), { style: id, styles: { ...STYLES, [id]: deck } }), slug = slugOf((await act(u, "pick", { idea, made: 0, job: from, n: 1 })).go);
+  assert.deepEqual(styleOf(u.root, slug), { id, style: deck });
+  const words = await wordsJobs[0].prompt(u.toolCtx(u.memory.addJob({ kind: "write-words", what: "Words", slug, input: { slug } }, u.ctx.now)));
+  assert.match(words.system + words.ask, /The style the person chose for this carousel[^]*One thing a slide[^]*5 to 7 slides/);
+  const look = mannerText(mannerOf(u.root, slug, await postOf(u.root, slug))).join("\n");
+  assert.match(look, /for this carousel[^]*Large, low on the photo/);
+  assert.doesNotMatch(look, /this video|they move/);
+  assert.match((await wordsStep.page(u.ctx, { slug, query: new URLSearchParams() })).body, /The carousel is told in the style “One a slide”/);
+});
+test("a style is started only for what it is for, and no series is made of carousels", async () => {
+  const u = setUp(), k = u.memory.idea(add(u))!, id = u.memory.addStyle(deck);
+  await assert.rejects(startPost(u.ctx, k, { kind: "story", look: "photos", language: "en", style: { id, style: deck } }), /style for carousels/);
+  await assert.rejects(startPost(u.ctx, k, { kind: "carousel", look: "drawn", language: "en", style: { id: "sea-chart", style: STYLES["sea-chart"] } }), /style for videos/);
+  assert.throws(() => u.memory.addSeries({ name: "Slides", style: id }), /made of videos/);
+  assert.throws(() => u.memory.changeStyle(id, STYLES["sea-chart"]), /stays what it is for/);
+  assert.ok(!existsSync(join(u.root, "topics")), "nothing was started");
+});

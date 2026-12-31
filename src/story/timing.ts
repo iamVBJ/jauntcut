@@ -4,6 +4,7 @@ import { type Language, SPEED } from "../language";
 export type StoryLine = {
   caption: string; // what the viewer reads
   say?: string; // what the voice reads, when a name needs respelling or a line a [tag]
+  photo?: true; // a real photo is seen while it is said, in a video that has photos and drawings
   stay?: true; // plays in the scene of the line before it, instead of opening a new one
 };
 export type Alignment = {

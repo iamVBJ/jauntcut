@@ -1,5 +1,6 @@
 import type { Language } from "../language";
 import type { Box } from "./geo";
+import type { Series } from "./series";
 import type { StorySound } from "./sound";
 import type { StoryLine } from "./timing";
 
@@ -20,6 +21,9 @@ export type Story = {
   language?: Language; // English if not given
   voice: { id: string; name: string };
   map?: Box; // the part of the world the story needs, with room to spare; none if no scene draws a map
+  borders?: { countries: string[]; about?: string[] }; // countries to draw, by their usual English names. about: disputed places it is about, though the script names none
+  series?: Series; // the row of posts it belongs to, and which one it is
+  seconds?: [number, number]; // how long its style asks it to be; without one it is as long as any other
   lines: StoryLine[];
   questions?: Question[]; // the script check needs them; stories recorded before it have none
   sources: Source[];

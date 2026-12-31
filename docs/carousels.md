@@ -1,6 +1,6 @@
 # Carousels
 
-A carousel is a post of up to 10 still slides: an itinerary, or a set of tips or facts about any subject.
+A carousel is a post of up to 20 still slides: an itinerary, or a set of tips or facts about any subject.
 Every one is designed for its subject. The tool brings the checks, the maps and the export.
 
 ## Making one
@@ -82,7 +82,7 @@ it left out and why.
 
 **Slides**
 - Words smaller than 30 px (11 points on a phone), closer than 60 px to an edge (the profile grid
-  cuts 34 px off each side), under the "1/10" counter, or on top of other words.
+  cuts 34 px off each side), under the "1/20" counter, or on top of other words.
 - Words in `carousel.ts` that are not on the slide, and numbers on a slide that are not in
   `carousel.ts`. So what was checked is what is shown.
 - Words that don't stand out from what is behind them: 3 to 1 for large words, 4.5 to 1 for words under
@@ -97,7 +97,7 @@ it left out and why.
 - A caption that goes over 2,200 letters once the photo credits are in it.
 
 **Files**
-- More than 10 slides, a slide without a picture description, a file over 8 MB.
+- More than 20 slides, a slide without a picture description, a file over 8 MB.
 
 With real photos nobody can say what a slide shows before it is drawn. So there the descriptions are written in the
 Look step, from the finished slides, and kept in `topics/<slug>/alts.json`, each with a print of the picture it was
@@ -117,8 +117,9 @@ what the slide says or shows people who can be recognised.
 - **A layout for each slide too.** With photos, the picture decides where the words go: along the
   surf, in an open sky, on the paving. The same box or band on every slide looks like a template,
   even when nothing is shared in the code.
-- **10 slides, 1080x1350, JPEG.** The app allows 20 slides, but its publishing service takes 10, no
-  taller than 4:5, JPEG only, up to 8 MB. Keeping to that leaves posting from here open for later.
+- **Up to 20 slides, 1080x1350, JPEG.** You post by hand, and the Instagram app takes 20. Its publishing
+  service takes 10, so if posting from here comes back, a longer carousel still goes up by hand. The rest
+  keeps to what that service takes: no taller than 4:5, JPEG only, up to 8 MB.
 - **Fares are a typical range with a date,** not live prices.
 
 ## Not covered

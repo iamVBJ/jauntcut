@@ -13,7 +13,7 @@ export const ALTS = "alts.json";
 const KEPT = z.record(z.string().regex(/^[1-9]\d*$/), z.object({ text: z.string(), of: z.string() }));
 export type Alts = z.infer<typeof KEPT>;
 // `look`: what the memory says of the post, which knows it before the first photo is there.
-export const hasPhotos = (root: string, slug: string, look?: "drawn" | "photos") => (look ? look === "photos" : existsSync(join(root, "topics", slug, "photos.json")));
+export const hasPhotos = (root: string, slug: string, look?: "drawn" | "photos" | "both") => (look ? look !== "drawn" : existsSync(join(root, "topics", slug, "photos.json")));
 export const altsOf = (root: string, slug: string): Alts | undefined => {
   const file = join(root, "topics", slug, ALTS);
   if (!existsSync(file)) return undefined;

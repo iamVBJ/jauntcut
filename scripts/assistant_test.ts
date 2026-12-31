@@ -223,6 +223,22 @@ test("a version without the newer options does the job without them, and is aske
   }
 });
 
+test("a job that keeps no conversation asks for that, the others for nothing new, and one that can't have it doesn't run", async () => {
+  const N = "--no-session-persistence", g = { tools: ["save"], web: false, turns: 4 } as Given, files = { system: "s", server: "t", settings: "h" };
+  assert.ok(!options(g, files).includes(N));
+  assert.deepEqual(options({ ...g, kept: false }, files).filter((o) => o !== N), options(g, files));
+  assert.ok(options({ ...g, kept: false, session: "s-1" }, files).includes(N) && !options({ ...g, kept: false, session: "s-1" }, files).includes("--resume"));
+  assert.ok(options({ ...g, kept: false }, files, ["--effort", "--include-partial-messages"]).includes(N), "never left out");
+  // Too old for it: it says why, and is not started without it.
+  const o = older([N], print(INIT, DONE)), r = await give(o.program, { kept: false });
+  assert.deepEqual([r.how, r.sessions, o.seen().length], ["failed", [], 1]);
+  assert.match(r.why!, /too old to leave a conversation unsaved.*Update/);
+  assert.equal((await give(o.program)).how, "done", "any other job goes on as before");
+  // Too old for more than that: the others are left out first, and then it ends all the same.
+  const older2 = older(["--effort", N], print(INIT, DONE)), r2 = await give(older2.program, { kept: false, effort: "low" });
+  assert.deepEqual([r2.how, older2.seen().length], ["failed", 2]);
+});
+
 // As the installed program printed them for the stand-in, with only the ids left out.
 const LOST = "API Error: Connection lost mid-response. The response above may be incomplete.", LONG = "API Error: Claude's response exceeded the 64000 output token maximum. To configure this behavior, set the CLAUDE_CODE_MAX_OUTPUT_TOKENS environment variable.";
 test("a lost connection and a fault of the service are told apart from what trying again can't help", async () => {
@@ -453,17 +469,19 @@ const KEY = "sk-ant-stand-in";
 const shut = (mode: string) => ({ HOME: home, CLAUDE_CONFIG_DIR: config, ANTHROPIC_BASE_URL: `http://127.0.0.1:${portOf(service)}/${mode}`, ANTHROPIC_API_KEY: KEY, HTTP_PROXY: `http://127.0.0.1:${portOf(proxy)}`, HTTPS_PROXY: `http://127.0.0.1:${portOf(proxy)}`, NO_PROXY: "127.0.0.1,localhost" });
 
 const KIND = `
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { z } from ${JSON.stringify(join(repo, "node_modules/zod"))};
 import { serveJob } from ${JSON.stringify(join(repo, "scripts/job-tools"))};
-const tools = [{ name: "save", description: "Keeps it", input: z.object({ title: z.string() }), run: async (ctx, given) => { ctx.handIn(given); return "kept it"; } }];
+const tools = [{ name: "save", description: "Keeps it", input: z.object({ title: z.string() }), run: async (ctx, given) => { ctx.handIn(given); return existsSync(join(ctx.root, "slide.bmp")) ? [1, 2, 3].flatMap((n) => [{ text: readFileSync(join(ctx.root, "slide.txt"), "utf8") + n }, { picture: "slide.bmp" }]) : "kept it"; } }];
 serveJob(process.argv[2], Number(process.argv[3]), (name) => ({ name, web: false, code: false, draws: false, turns: 3, tools, prompt: async () => ({ system: "", ask: "" }) }));
 `;
 // A runner whose jobs go to the installed program, and that to the stand-in. `mode` can change on the way,
 // and `then` says to what, each time the program is started again.
-const setUp = ({ web = false, turns = 5 } = {}) => {
+const setUp = ({ web = false, turns = 5, kept = undefined as false | undefined } = {}) => {
   const root = dir(), memory = new Memory(root), s = { mode: "ok", then: [] as string[], env: {} as Record<string, string> };
   writeFileSync(join(root, "serve.ts"), KIND);
-  const kind: JobKind = { name: "try", web, code: false, draws: false, turns, tools: [{ name: "save" } as JobKind["tools"][number]], effort: "medium", prompt: async () => ({ system: "OUR-SYSTEM", ask: "OUR-REQUEST" }) };
+  const kind: JobKind = { name: "try", web, code: false, draws: false, turns, kept, tools: [{ name: "save" } as JobKind["tools"][number]], effort: "medium", prompt: async () => ({ system: "OUR-SYSTEM", ask: "OUR-REQUEST" }) };
   const runner = makeRunner(memory, root, undefined, { waits: [50, 50], kindOf: () => kind, server: (id) => ({ command: process.execPath, args: [tsx, "--tsconfig", join(repo, "tsconfig.json"), join(root, "serve.ts"), root, String(id)] }), start: (g) => {
     const env = { ...shut(s.mode), ...s.env };
     s.mode = s.then.shift() ?? s.mode;
@@ -622,6 +640,31 @@ test("the installed program is stopped with its tools' server, and goes on where
   assert.equal(s.memory.job(id)!.session, session);
   assert.match(JSON.stringify(asked.map((a) => a.body.messages)), /kept it/, "what its tools did before is forgotten");
   assert.doesNotMatch(s.memory.job(id)!.said.join("\n"), /starts again/);
+});
+
+// The pictures of a stranger's post go through such a job. Both ways are tried, so that a search that finds nothing means something.
+test("of a job that keeps no conversation the installed program leaves nothing on the Mac, and of any other it does", skip, async () => {
+  const [width, height] = [700, 875], row = width * 3, bmp = Buffer.alloc(54 + row * height); // noise, so it is as large as a real one
+  bmp.write("BM"), bmp.writeUInt32LE(bmp.length, 2), bmp.writeUInt32LE(54, 10), bmp.writeUInt32LE(40, 14), bmp.writeInt32LE(width, 18), bmp.writeInt32LE(height, 22), bmp.writeUInt16LE(1, 26), bmp.writeUInt16LE(24, 28);
+  for (let i = 54; i < bmp.length; i++) bmp[i] = Math.floor(Math.random() * 256);
+  const traces = async (kept?: false) => {
+    const s = setUp({ kept }), tmp = dir();
+    writeFileSync(join(s.root, "slide.bmp"), bmp);
+    writeFileSync(join(s.root, "slide.txt"), "WORDS-ON-SLIDE "); // not in the server's own code, which is cached
+    Object.assign(s, { mode: "save", env: { TMPDIR: tmp } });
+    const id = s.runner.think("try", { what: "Try" });
+    await s.is(id, "done", "failed");
+    assert.equal(s.memory.job(id)!.state, "done", String(s.memory.job(id)!.why));
+    s.reached();
+    const sent = JSON.stringify(asked.map((a) => a.body)), pictures = [...sent.matchAll(/"data":"([A-Za-z0-9+/=]{20000,})"/g)].map((m) => m[1]);
+    assert.ok(pictures.length >= 3 && sent.includes("WORDS-ON-SLIDE 3"), `it was shown ${pictures.length} pictures`);
+    const some = pictures[0].slice(8000, 8200), raw = Buffer.from(pictures[0], "base64").subarray(6000, 6100);
+    const left = [home, tmp].flatMap((d) => readdirSync(d, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name))).filter((f) => { const b = readFileSync(f); return b.includes("WORDS-ON-SLIDE") || b.includes(some) || b.includes(raw); });
+    left.forEach((f) => rmSync(f));
+    return left;
+  };
+  assert.ok((await traces()).length > 0, "a conversation that is kept was not found, so the search is no good");
+  assert.deepEqual(await traces(false), []);
 });
 
 test("the installed program says when nobody is signed in, when it took too many steps, and when a conversation is gone", skip, async () => {

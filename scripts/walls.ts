@@ -78,7 +78,7 @@ export const wallRemotion = () => {
   // Its servers, the studio's too, answer this Mac only. By default they answer the whole network.
   const ports = RenderInternals.getPortConfig(false);
   ports.host = "127.0.0.1";
-  ports.hostsToTry = ["::1", "127.0.0.1"];
+  ports.hostsToTry = ["::1", "127.0.0.1", "::", "0.0.0.0"]; // where a port has to be free. The last two find a program that has it on all addresses
   if (RenderInternals.getPortConfig(false).host !== "127.0.0.1") throw new Error("Remotion's servers can't be kept to this Mac any more (scripts/walls.ts): nothing is drawn until that is looked at again");
 };
 

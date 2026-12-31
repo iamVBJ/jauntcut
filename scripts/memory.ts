@@ -2,6 +2,7 @@
 // jobs and results. One file, jauntcut.db, never in git. How far a post is comes from its own files and
 // is not in here. More than one program may have it open.
 import { execFileSync } from "node:child_process";
+import { randomBytes, randomInt } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { uptime } from "node:os";
 import { join } from "node:path";
@@ -9,11 +10,14 @@ import type { DatabaseSync } from "node:sqlite";
 import { USUAL } from "./country-rules";
 import type { Idea } from "./idea-rules";
 import type { Reading } from "./result-rules";
+import { type AnyStyle, isDeck, type Kept, type Origin, type Row as SeriesRow, styleProblems } from "./styles";
+import { FIRST } from "./styles-first";
+import { type Answer, type Counted, countPattern, FIRST_NINE, type Notes, type Pattern, type Said, type Shelf, type Studied } from "./study-rules";
 import { readJson } from "./topic-files";
-import type { Approvable, Choices, IdeaFrom, IdeaState, JobRecord, JobState, KeptIdea, NoSource, PageRead, Post, Posted } from "./wizard/types";
+import { type Approvable, type Choices, type IdeaFrom, type IdeaState, type JobRecord, type JobState, type KeptIdea, type NoSource, type PageRead, type Post, type Posted, Refused } from "./wizard/types";
 
 export const DB = "jauntcut.db";
-const VERSION = 2;
+const VERSION = 4;
 const TABLES = `
 create table ideas (id integer primary key, idea text not null, list text not null, origin text not null, state text not null);
 create table posts (slug text primary key, idea integer references ideas(id), look text, started text not null);
@@ -36,6 +40,18 @@ const SECOND = `
 alter table jobs add column held text;
 create table children (pid integer primary key, since text not null, owner integer not null, held text not null, job integer references jobs(id), what text not null, heavy integer not null, paid integer not null);
 create table users (pid integer primary key, since text not null, slug text not null, what text not null);
+`;
+// Since 3: your own styles, which of all are hidden, and the series. Of a built-in one only `hidden` is here.
+const THIRD = `
+create table styles (id text primary key, style text, origin text, hidden integer not null default 0);
+create table series (id integer primary key, name text not null, style text not null, next integer not null);
+`;
+// Since 4: the carousels a person studied, the patterns over them, and what was said of each for each. A pattern a post
+// has no answer for is one that can't be told of it.
+const FOURTH = `
+create table studied (id integer primary key autoincrement, link text not null unique, account text not null, shelf text not null, day text not null, slides integer not null, whole integer not null, times real, notes text not null);
+create table patterns (id text primary key, shelf text not null, says text not null, off integer not null default 0, whole integer not null default 0, first text);
+create table answers (post integer not null references studied(id) on delete cascade, pattern text not null references patterns(id) on delete cascade, said text not null, slide integer, primary key (post, pattern));
 `;
 export const FIRST_CHOICES: Choices = { ideas: USUAL, language: "en", look: "drawn", narrators: { en: { id: "EXAVITQu4vr4xnSDxMaL", name: "Sarah" } } };
 
@@ -70,6 +86,7 @@ const inTurn = (what: () => void) => {
   }
 };
 
+export const sameWords = (a: string, b: string) => { const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim(); return plain(a) === plain(b); };
 type Row = Record<string, string | number | null>;
 // In UTC, as the hour when summer time ends comes twice, and the time ps says doesn't tell which one it was.
 const PS = { ...process.env, LC_ALL: "C", TZ: "UTC" };
@@ -108,16 +125,19 @@ const asJob = (r: Row): JobRecord => ({
 
 export class Memory {
   readonly db: DatabaseSync;
+  private wipe = false; // something was deleted for good, and still stands in the file next to the database
   constructor(readonly root: string) {
     mkdirSync(root, { recursive: true });
     this.db = openFile(join(root, DB));
     try {
-      this.db.exec(`pragma busy_timeout = ${WAIT}; pragma foreign_keys = on;`);
+      this.db.exec(`pragma busy_timeout = ${WAIT}; pragma foreign_keys = on; pragma secure_delete = on;`); // what is deleted is overwritten, not only let go
       inTurn(() => this.db.exec("pragma journal_mode = wal"));
       this.together(() => {
         const { user_version: v } = this.db.prepare("pragma user_version").get() as { user_version: number };
         if (v > VERSION) throw new Error(`${DB} was made by a newer Jauntcut: update this one`);
-        if (v < VERSION) this.db.exec(`${v === 0 ? TABLES : ""}${SECOND}pragma user_version = ${VERSION};`);
+        if (v === VERSION) return;
+        this.db.exec(`${v < 1 ? TABLES : ""}${v < 2 ? SECOND : ""}${v < 3 ? THIRD : ""}${FOURTH}pragma user_version = ${VERSION};`);
+        for (const p of FIRST_NINE) this.addPattern(p);
       });
     } catch (e) {
       this.db.close();
@@ -134,6 +154,8 @@ export class Memory {
     try {
       const got = what();
       this.db.exec("commit");
+      // If another program reads just then it is tried again at the next change.
+      if (this.wipe) this.wipe = (this.db.prepare("pragma wal_checkpoint(truncate)").get() as { busy: number }).busy !== 0;
       return got;
     } catch (e) {
       if (this.db.isTransaction) this.db.exec("rollback"); // a full disk has undone it already
@@ -203,6 +225,124 @@ export class Memory {
   choices = (): Choices => ({ ...FIRST_CHOICES, ...Object.fromEntries(this.all("select * from choices").map((r) => [r.name, JSON.parse(r.value as string)])) });
   choose = (some: Partial<Choices>) => this.together(() => Object.entries(some).forEach(([name, v]) => (v === undefined ? this.do("delete from choices where name = ?", name) : this.do("insert into choices (name, value) values (?, ?) on conflict (name) do update set value = excluded.value", name, JSON.stringify(v)))));
 
+  // ---- styles ----
+  // Those that come with the tool first, then your own by name.
+  styles = (): Kept[] => {
+    const rows = this.all("select * from styles"), hidden = new Set(rows.filter((r) => r.hidden).map((r) => r.id));
+    const mine = rows.filter((r) => r.style !== null).map((r): Kept => ({ id: r.id as string, style: JSON.parse(r.style as string) as AnyStyle, own: true, hidden: !!r.hidden, ...(r.origin === null ? {} : { from: JSON.parse(r.origin as string) as Origin }) }));
+    return [...FIRST.map(({ id, style }): Kept => ({ id, style, own: false, hidden: hidden.has(id) })), ...mine.sort((a, b) => a.style.name.localeCompare(b.style.name))];
+  };
+  style = (id: string): Kept | undefined => this.styles().find((s) => s.id === id);
+  private theStyle = (id: string, toChange = false): Kept => {
+    const s = this.style(id);
+    if (!s) throw new Refused("This style isn’t there any more");
+    if (toChange && !s.own) throw new Refused(`${s.style.name} comes with the tool, so it stays as it is. Make a copy, and change that`);
+    return s;
+  };
+  private canBeKept = (style: AnyStyle, not?: string) => {
+    const wrong = styleProblems(style), like = this.styles().find((s) => s.id !== not && s.style.name.toLowerCase() === style.name?.trim().toLowerCase());
+    if (like) wrong.push(`There is already a style called ${like.style.name}`);
+    if (wrong.length) throw new Refused(wrong.join(". "));
+  };
+  addStyle = (style: AnyStyle, from?: Origin): string => this.together(() => {
+    this.canBeKept(style);
+    const id = `own-${randomBytes(5).toString("hex")}`; // never one that was used before: posts and series go by it
+    this.do("insert into styles (id, style, origin) values (?, ?, ?)", id, JSON.stringify(style), from ? JSON.stringify(from) : null);
+    return id;
+  });
+  changeStyle = (id: string, style: AnyStyle) => this.together(() => {
+    if (isDeck(this.theStyle(id, true).style) !== isDeck(style)) throw new Refused("A style stays what it is for, a video or a carousel");
+    this.canBeKept(style, id);
+    this.do("update styles set style = ? where id = ?", JSON.stringify(style), id);
+  });
+  hideStyle = (id: string, hidden: boolean) => this.together(() => {
+    this.theStyle(id);
+    this.do("insert into styles (id, hidden) values (?, ?) on conflict (id) do update set hidden = excluded.hidden", id, Number(hidden));
+  });
+  deleteStyle = (id: string) => this.together(() => {
+    this.theStyle(id, true);
+    this.do("delete from styles where id = ?", id);
+  });
+
+  // ---- series ----
+  series = (): SeriesRow[] => this.all("select * from series order by name").map((r) => ({ id: r.id as number, name: r.name as string, style: r.style as string, next: r.next as number }));
+  private theSeries = (id: number): SeriesRow => {
+    const s = this.series().find((x) => x.id === id);
+    if (!s) throw new Refused("This series isn’t there any more");
+    return s;
+  };
+  addSeries = ({ name, style }: { name: string; style: string }): number => this.together(() => {
+    if (!name.trim() || name.trim().length > 40) throw new Refused("Give the series a name of up to 40 letters");
+    if (isDeck(this.theStyle(style).style)) throw new Refused("A series is made of videos, and this style is for carousels");
+    if (this.series().some((s) => s.name.toLowerCase() === name.trim().toLowerCase())) throw new Refused(`There is already a series called ${name.trim()}`);
+    const id = randomInt(1, 2 ** 47); // never one that was used before: directions made for a series that is gone go by it
+    this.do("insert into series (id, name, style, next) values (?, ?, ?, 1)", id, name.trim(), style);
+    return id;
+  });
+  // The number of a post that is started now. Nobody else gets the same one.
+  takeNumber = (id: number): number => this.together(() => {
+    const { next } = this.theSeries(id);
+    this.do("update series set next = ? where id = ?", next + 1, id);
+    return next;
+  });
+  // Its last number, of a post that left the series before it had words. One in between stays out: others came after it.
+  giveBack = ({ name, number }: { name: string; number: number }) => void this.do("update series set next = ? where name = ? and next = ?", number, name, number + 1);
+  nextNumber = (id: number, next: number) => this.together(() => {
+    this.theSeries(id);
+    if (!Number.isInteger(next) || next < 1) throw new Refused("A number is 1, 2, 3 and so on");
+    this.do("update series set next = ? where id = ?", next, id);
+  });
+  deleteSeries = (id: number) => this.together(() => {
+    this.theSeries(id);
+    this.do("delete from series where id = ?", id);
+  });
+
+  // ---- studied carousels ----
+  private addPattern = (p: Pattern) => void this.do("insert into patterns (id, shelf, says, off, whole, first) values (?, ?, ?, ?, ?, ?)", p.id, p.shelf, p.says, Number(p.off), Number(!!p.whole), p.first ? JSON.stringify(p.first) : null);
+  private asStudied = (r: Row): Studied => ({ id: r.id as number, link: r.link as string, account: r.account as string, shelf: r.shelf as Shelf, day: r.day as string, slides: r.slides as number, whole: !!r.whole, ...(r.times === null ? {} : { times: r.times as number }), notes: JSON.parse(r.notes as string) as Notes });
+  studied = (shelf?: Shelf): Studied[] => this.all("select * from studied where ?1 is null or shelf = ?1 order by id desc", shelf ?? null).map(this.asStudied);
+  answersOf = (post: number): Record<string, Answer> => Object.fromEntries(this.all("select pattern, said, slide from answers where post = ?", post).map((r) => [r.pattern, { said: r.said as Said, ...(r.slide === null ? {} : { slide: r.slide as number }) }]));
+  // Counted anew each time, so nothing can stand there that the posts don't show. The rules first.
+  patterns = (shelf?: Shelf): (Pattern & Counted)[] => {
+    const posts = new Map(this.studied(shelf).map((p) => [p.id, p])), said = this.all("select post, pattern, said from answers");
+    return this.all("select * from patterns where ?1 is null or shelf = ?1 order by rowid", shelf ?? null).map((r) => {
+      const p: Pattern = { id: r.id as string, shelf: r.shelf as Shelf, says: r.says as string, off: !!r.off, ...(r.whole ? { whole: true } : {}), ...(r.first === null ? {} : { first: JSON.parse(r.first as string) as Pattern["first"] }) };
+      return { ...p, ...countPattern(p, said.flatMap((a) => { const post = a.pattern === p.id ? posts.get(a.post as number) : undefined; return post ? [{ post, said: a.said as Said }] : []; })) };
+    }).sort((a, b) => Number(b.rule) - Number(a.rule) || b.seen / (b.of || 1) - a.seen / (a.of || 1) || b.seen - a.seen);
+  };
+  // `before`: what the new pattern is for posts studied earlier.
+  keepStudy = (post: Omit<Studied, "id">, answers: Record<string, Answer>, fresh: { says: string; whole?: boolean; said: Said; slide?: number; before: Record<number, Said> }[]): number => this.together(() => {
+    const same = this.studied().find((p) => p.link === post.link), there = this.patterns(post.shelf);
+    if (same) throw new Refused(`Jauntcut learned from this post already, on ${new Date(same.day).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}`);
+    const id = Number(this.do("insert into studied (link, account, shelf, day, slides, whole, times, notes) values (?, ?, ?, ?, ?, ?, ?, ?)", post.link, post.account, post.shelf, post.day, post.slides, Number(post.whole), post.times ?? null, JSON.stringify(post.notes)).lastInsertRowid), earlier = this.studied(post.shelf);
+    const say = (of: number, pattern: string, a: Answer) => void this.do("insert into answers (post, pattern, said, slide) values (?, ?, ?, ?)", of, pattern, a.said, a.said === "yes" ? (a.slide ?? null) : null);
+    for (const [pattern, a] of Object.entries(answers)) {
+      if (!there.some((p) => p.id === pattern)) throw new Refused("One of these isn’t there any more. Load the page again");
+      say(id, pattern, a);
+    }
+    for (const f of fresh) {
+      if (this.patterns(post.shelf).some((p) => sameWords(p.says, f.says))) throw new Refused(`“${f.says}” is there already`);
+      const pattern = `own-${randomBytes(5).toString("hex")}`;
+      this.addPattern({ id: pattern, shelf: post.shelf, says: f.says, off: false, ...(f.whole ? { whole: true } : {}) });
+      say(id, pattern, f);
+      for (const [of, said] of Object.entries(f.before)) {
+        const was = earlier.find((p) => p.id === Number(of));
+        if (!was || was.id === id) throw new Refused("An earlier post isn’t there any more. Load the page again");
+        say(was.id, pattern, { said: f.whole && !was.whole ? "unsure" : said });
+      }
+    }
+    return id;
+  });
+  turnPattern = (id: string, off: boolean) => {
+    if (!this.do("update patterns set off = ? where id = ?", Number(off), id).changes) throw new Refused("This isn’t there any more");
+  };
+  // What it said goes with it, and so does a pattern no other post shows. The first nine stay.
+  forgetStudy = (id: number) => this.together(() => {
+    if (!this.do("delete from studied where id = ?", id).changes) throw new Refused("This post isn’t there any more");
+    this.do("delete from patterns where first is null and not exists (select 1 from answers where pattern = patterns.id and said = 'yes')");
+    this.wipe = true;
+  });
+
   // ---- approvals ----
   approval = (slug: string, step: Approvable): { print: string; at: string } | undefined => this.one("select print, at from approvals where slug = ? and step = ?", slug, step) as { print: string; at: string } | undefined;
   approve = (slug: string, step: Approvable, print: string, at: Date) => void this.do("insert into approvals (slug, step, print, at) values (?, ?, ?, ?) on conflict (slug, step) do update set print = excluded.print, at = excluded.at", slug, step, print, at.toISOString());
@@ -227,6 +367,13 @@ export class Memory {
   changeJob = (id: number, c: Partial<Pick<JobRecord, "state" | "why" | "until" | "result" | "settled" | "session" | "pid" | "began" | "ended">>) => this.together(() => {
     for (const [k, v] of Object.entries(c)) this.do(`update jobs set ${k} = ? where id = ?`, v === undefined ? null : k === "result" ? JSON.stringify(v) : typeof v === "boolean" ? Number(v) : (v as string | number), id);
     if (c.pid !== undefined) this.do("update jobs set held = ? where id = ?", new Date().toISOString(), id);
+  });
+  // Nothing of what it was about stays, only that there was one. It can't be gone on with.
+  emptyJob = (id: number) => this.together(() => {
+    if (this.job(id)?.state === "going" || this.job(id)?.state === "waiting") throw new Refused("This is still going. Stop it first");
+    this.do("update jobs set input = '{}', result = null, said = '[]', why = null, session = null, until = null, settled = 1, state = case state when 'paused' then 'stopped' else state end where id = ?", id);
+    this.do("delete from opened where job = ?", id);
+    this.wipe = true;
   });
   sayInJob = (id: number, line: string) => void this.do("update jobs set said = json_insert(said, '$[#]', ?) where id = ?", line, id);
   // The pages a job really read on the web, as the program that ran it saw them. The assistant can't add to it.
