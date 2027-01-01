@@ -2,6 +2,7 @@
 // that what is put away is not spoken of. What the files say about a post is tested in app_test.ts.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { CSS } from "./look/css";
 import { runInNewContext } from "node:vm";
 import { sureOf } from "./pages/cards";
 import type { Card, Detail, FiledPost, IdeaList } from "./app-data";
@@ -111,6 +112,15 @@ test("with no posts there is one invitation, and a choice with nothing in it say
   assert.match(html, /<div class="empty"><h2>No posts yet<\/h2>.*<a class="b" href="\/create">/s);
   assert.doesNotMatch(html, /data-only/);
   assert.match(posts([card("a")]), /<p[^>]* data-none hidden>/);
+});
+test("each group of posts has its heading on white and a ground of its own, and ideas have none", () => {
+  const html = posts([card("a"), ready("b"), out("c", "2026-12-20")], list(idea(1, "Soon.", { now: { why: "w", date: "2027-01-05" } })));
+  for (const tag of ["making", "ready", "out"]) assert.match(section(html, tag), /^<section[^>]*><h2>[^<]+<span class="n">1<\/span><\/h2><div class="tint">/, tag);
+  assert.equal(html.match(/class="tint"/g)?.length, 3);
+});
+test("what is to be fixed on the page of a post is yellow, and red is left for deleting and for what went wrong", () => {
+  const rules = (what: string) => [...CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].includes(what)).map((m) => m[2]).join(";");
+  for (const what of [".st.bad", ".todo button", ".parts .bad span", ".seen .film .has"]) { assert.match(rules(what), /background:var\(--yelt\)/, what); assert.doesNotMatch(rules(what), /--red/, what); }
 });
 test("every post has the same button, in progress or finished, and none of the words that were changed", () => {
   const html = posts([card("a"), card("b"), ready("c", { stage: "ready to pack for posting by hand" }), ready("d"), ready("e", { stage: "ready to pack for posting by hand", todo: "words" }), out("f", "2026-12-20")], list(idea(1, "Soon.", { now: { why: "w", date: "2027-01-05" } })));
