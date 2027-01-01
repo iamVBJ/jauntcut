@@ -11,6 +11,7 @@ import type { Found } from "./photo-rules";
 import { loadCarousel, loadStory } from "./wizard/files";
 import { lookJobs } from "./wizard/look-jobs";
 import { directionsStep } from "./wizard/directions";
+import { ideaStep } from "./wizard/idea";
 import { directionsJobs } from "./wizard/directions-jobs";
 import { firstNotes, notesFor, studiedFor } from "./wizard/directions-notes";
 import type { Said, Studied } from "./study-rules";
@@ -98,7 +99,7 @@ test("a carousel or a video that could not be made is sent back", () => {
   assert.match(wrong([game({ sort: undefined }), longing(), list()]), /1: a carousel needs its sort/);
   assert.match(wrong([game({ sort: "trip" }), longing(), list()]), /1: only a trip idea can be told day by day/);
   assert.match(wrong([game({ promise: null, parts: [...game().parts, ...inside(MOST_SLIDES, 50)] }), longing(), list()]), new RegExp(`1: ${11 + MOST_SLIDES} slides, 5 to ${MOST_SLIDES} are possible`));
-  assert.match(wrong([game(), longing(), list({ seconds: 300 })]), /3: 300 seconds, 75 to 120 are possible/);
+  assert.match(wrong([game(), longing(), list({ seconds: 300 })]), /3: 300 seconds, 60 to 120 are possible/);
   assert.match(wrong([game(), longing(), list({ seconds: undefined })]), /3: a video needs its length/);
   assert.match(wrong([game(), longing(), list({ parts: [{ ...list().parts[0], says: "word ".repeat(30) }, ...list().parts.slice(1)] })]), /3: its first line is 30 words/);
   assert.match(wrong([game({ parts: game().parts.map((p, i) => (i ? p : { ...p, says: "" })) }), longing(), list()]), /1: the first and the last need words/);
@@ -368,7 +369,7 @@ test("an outline has at most one rank of button beside it, and the green one is 
   const job = made(u, idea);
   assert.deepEqual(main(await page(u.ctx, idea)), [], "three of one weight to choose from");
   const slug = (await act(u, "pick", { idea, made: 0, job, n: 1 })).go!.split("/")[2];
-  assert.deepEqual(main(await page(u.ctx, idea, `post=${slug}`)), ["Continue with this outline"]);
+  assert.deepEqual(main(await page(u.ctx, idea, `post=${slug}`)), ["Next"]);
 });
 
 test("a day is said only of an idea that goes out of date, and never where it is on a map", async () => {
@@ -440,7 +441,7 @@ test("what can’t be picked makes nothing", async () => {
 
 test("a post without words can take another direction, or none, and keeps only the last", async () => {
   const u = setUp(), idea = add(u), job = made(u, idea), slug = (await act(u, "pick", { idea, made: 0, job, n: 1 })).go!.split("/")[2];
-  assert.match(await page(u.ctx, idea, `post=${slug}`), /<span class="tag green">.*?You chose this outline<\/span>[^]*Continue with this outline[^]*Use this outline instead/s);
+  assert.match(await page(u.ctx, idea, `post=${slug}`), /<span class="tag green">.*?You chose this outline<\/span>[^]*<span>Next<\/span>[^]*Use this outline instead/s);
   assert.equal((await act(u, "pick", { slug, idea, job, n: 3 })).go, `/create/${slug}/words`);
   assert.equal(pickedOf(u.root, slug)!.plan.name, "Told in a voice");
   await act(u, "change", { slug, idea, kind: "carousel", look: "drawn", language: "en" });
@@ -473,7 +474,7 @@ test("words that break the promise of the picked direction are sent back", async
   const job = u.memory.addJob({ kind: "write-words", what: "w", slug, input: {} }, u.ctx.now), save = write.tools.find((t) => t.name === "save_words")!;
   const words = (title: string, tips: number, type = "tips") => ({
     title: "x", type, slides: [{ kind: "cover", words: { title } }, ...Array.from({ length: tips }, () => ({ kind: "tip", words: { title: "Guess" } })), { kind: "summary", words: { title: "It is India" } }],
-    caption: "Which did you know?", sources: [], differ: [], own: [], noSource: [], searches: [],
+    caption: "Which did you know?", sources: [], differ: [], own: [], noSource: [], doubts: [], searches: [],
   });
   const said = async (w: object) => String(await save.run(u.toolCtx(job), save.input.parse(w) as never));
   assert.match(await said(words("Nine photos. One country.", 8)), /promises 9 .*8 slides of the kind tip/);
@@ -566,4 +567,23 @@ test("the page says what they are built on, with a way to it, and where nothing 
   assert.match(empty, /href="\/styles\/learn\/from-carousel\?shelf=history"/);
   made(u, a);
   assert.match(await page(u.ctx, a), /Based on 9 carousels on this kind of topic: 9 things/);
+});
+
+test("a post whose text is written shows its idea and its outline to read, each with Next, also where none is known", async () => {
+  const u = setUp(), idea = add(u), job = made(u, idea), slug = (await act(u, "pick", { idea, made: 0, job, n: 3 })).go!.split("/")[2], { title } = u.memory.idea(idea)!.idea;
+  const said = await loadStory(u.root, slug), write = (name: string, it: object) => { mkdirSync(join(u.root, "topics", name), { recursive: true }); writeFileSync(join(u.root, "topics", name, "story.ts"), `export const story = ${JSON.stringify({ ...it, slug: name, lines: [{ caption: "One." }, { caption: "Two." }] })};`); };
+  const both = async (name: string) => { const at = { slug: name, query: new URLSearchParams() }; return [(await ideaStep.page(u.ctx, at)).body, (await directionsStep.page(u.ctx, at)).body]; };
+  const leads = (html: string) => [...html.matchAll(/<div class="bar lone"><div class="acts"><a class="b" href="([^"]+)"><svg.*?<\/svg><span>Next<\/span>/gs)].map((m) => m[1]);
+  write(slug, said);
+  const [its, outline] = await both(slug);
+  assert.ok(its.includes(u.memory.idea(idea)!.idea.hook.slice(0, 20)) && !/data-do=/.test(its), "the idea, with nothing to change");
+  assert.deepEqual([leads(its), leads(outline)], [[`/create/${slug}/directions`], [`/create/${slug}/words`]]);
+  assert.match(outline, /Your outline/);
+  // From before the idea was noted: the one that was used and has its title. Otherwise it says that there is none.
+  write("older", { ...said, title });
+  assert.equal((await both("older"))[0].replaceAll("older", slug), its);
+  write("other", { ...said, title: "Something else" });
+  const [none, bare] = await both("other");
+  assert.match(none, /No saved idea/); assert.match(bare, /No saved outline/);
+  assert.deepEqual([leads(none), leads(bare)], [["/create/other/directions"], ["/create/other/words"]]);
 });

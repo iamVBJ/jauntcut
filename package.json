@@ -33,6 +33,7 @@
     "title-test": "tsx --test scripts/title_test.ts",
     "path-test": "tsx --test scripts/path_test.ts",
     "script": "tsx scripts/script.ts",
+    "line-voice": "node --env-file-if-exists=.env --import tsx scripts/line-voice.ts",
     "voice": "node --env-file-if-exists=.env --import tsx scripts/voice.ts",
     "sound": "tsx scripts/sound.ts",
     "map": "tsx scripts/map.ts",
@@ -57,7 +58,7 @@
     "memory-test": "tsx --test scripts/memory_test.ts scripts/similar_test.ts",
     "study-test": "tsx --test scripts/study_test.ts scripts/study_page_test.ts",
     "styles-test": "tsx --test scripts/styles_test.ts scripts/styles_page_test.ts scripts/style_thumb_test.ts scripts/style_picture_test.ts scripts/learn_test.ts scripts/learn_client_test.ts",
-    "wizard-test": "tsx --test scripts/runner_test.ts scripts/answer_test.ts scripts/assistant_test.ts scripts/voice_plan_test.ts scripts/settings_test.ts scripts/idea_timing_test.ts scripts/idea_step_test.ts scripts/directions_step_test.ts scripts/style_step_test.ts scripts/words_step_test.ts scripts/look_step_test.ts scripts/finish_step_test.ts scripts/live_test.ts scripts/preview_step_test.ts scripts/app_client_test.ts scripts/look_test.ts scripts/plain_words_test.ts",
+    "wizard-test": "tsx --test scripts/runner_test.ts scripts/answer_test.ts scripts/assistant_test.ts scripts/voice_plan_test.ts scripts/line_voice_test.ts scripts/settings_test.ts scripts/idea_timing_test.ts scripts/idea_step_test.ts scripts/directions_step_test.ts scripts/style_step_test.ts scripts/words_step_test.ts scripts/words_change_test.ts scripts/words_check_test.ts scripts/research_page_test.ts scripts/look_step_test.ts scripts/finish_step_test.ts scripts/live_test.ts scripts/preview_step_test.ts scripts/app_client_test.ts scripts/look_test.ts scripts/plain_words_test.ts",
     "postinstall": "tsx scripts/topics.ts"
   },
   "dependencies": {

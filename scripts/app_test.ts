@@ -545,7 +545,7 @@ test("the wizard opens at the first step that is not approved, and never past it
   const [id] = memory.addIdeas([{ title: "x" } as never], { list: "2026-12-29", from: "list" });
   assert.match((await page("/create")).html, /The idea page/);
   assert.match((await page(`/create/directions/${id}`)).html, /The directions page.*&quot;idea&quot;:1/s);
-  for (const path of ["/create/directions/99", "/create/directions/0", "/create/directions/x", "/create/none", "/create/none/words", "/create/tide/idea", "/create/tide/none", "/create/tide/words/more", "/create/tide./words", "/create/..%2ftide", "/create/coast/words", "/settings/none", "/job/1", "/job/x", "/job"]) assert.equal((await page(path)).status, 404, path);
+  for (const path of ["/create/directions/99", "/create/directions/0", "/create/directions/x", "/create/none", "/create/none/words", "/create/tide/idea/file/a.jpg", "/create/none/idea", "/create/coast/directions", "/create/tide/none", "/create/tide/words/more", "/create/tide./words", "/create/..%2ftide", "/create/coast/words", "/settings/none", "/job/1", "/job/x", "/job"]) assert.equal((await page(path)).status, 404, path);
   assert.deepEqual(await to("/create/tide"), [302, "/create/tide/words"]);
   for (const step of ["look", "voice", "finish"]) assert.deepEqual(await to(`/create/tide/${step}`), [302, "/create/tide/words"], step);
   assert.deepEqual(await to("/create/coast"), [302, "/post/coast"]); // a reel keeps today's page
@@ -568,21 +568,37 @@ test("the pictures of a direction come from that idea's own folder, and only as 
   for (const path of ["/create/directions/..%2f1/file/a.jpg", "/create/directions/file/a.jpg", "/create/directions/1/file"]) assert.equal((await w.page(path)).status, 404, path);
 });
 
+test("the idea and the outline of a post can always be opened from the steps on top", async () => {
+  const w = await wizard(), { page, memory } = w, to = async (path: string) => { const { status, headers } = await page(path); return [status, headers.location]; };
+  w.put({ "topics/bare/story.ts": `export const story = ${JSON.stringify({ slug: "bare", title: "Bare", lines: [{ caption: "" }], sources: [] })};` });
+  // No text yet: they can be chosen anew. Of a post nobody noted an idea for, the outline has to wait for one.
+  assert.deepEqual([await to("/create/bare/idea"), await to("/create/bare/directions")], [[302, "/create?post=bare"], [302, "/create?post=bare"]]);
+  const [id] = memory.addIdeas([{ title: "Bare" }] as never[], { list: "2026-12-29", from: "list" });
+  assert.equal((await to("/create/bare/directions"))[1], "/create?post=bare", "an idea that was never used is not its own");
+  memory.setIdea(id, "made");
+  assert.equal((await to("/create/bare/directions"))[1], `/create/directions/${id}?post=bare`, "from before it was noted: the used one with its title");
+  // With its text written they open as a page of the post.
+  for (const step of ["idea", "directions"]) {
+    const { status, html } = await page(`/create/tide/${step}`);
+    assert.deepEqual([status, html.includes(`The ${step} page`), html.includes("&quot;slug&quot;:&quot;tide&quot;")], [200, true, true], step);
+  }
+});
+
 test("the steps say which are done, which one this is and which are not open yet", async () => {
   const w = await wizard(), { page } = w;
   await approved(w, "tide", "words");
   // Its icon and the line at the step that is open are drawings, and stand beside its name.
   const way = async (path: string) => [...(await page(path)).html.replace(/<svg.*?<\/svg>/gs, "").matchAll(/<li class="(done)?"( aria-current="step")?>(?:<a href="([^"]+)">|<span class="at">)<span>([\w ]+)<\/span><\/(?:a|span)><span class="hid">([^<]*)/g)].map((m) => `${m[4]}${m[2] ? "*" : ""}${m[5]}${m[3] ? ` ${m[3]}` : ""}`);
+  const back = (slug: string) => [`Idea, done /create/${slug}/idea`, `Outline, done /create/${slug}/directions`]; // those two can always be opened again
   assert.deepEqual(await way("/create"), ["Idea*", "Outline, not open yet", "Research, not open yet", "Design, not open yet", "Voice, not open yet", "Preview, not open yet", "Final files, not open yet"]);
-  assert.deepEqual(await way("/create/tide/words"), ["Idea, done", "Outline, done", "Research*", "Design /create/tide/look", "Voice, not open yet", "Preview, not open yet", "Final files, not open yet"]);
-  assert.deepEqual(await way("/create/tide/look"), ["Idea, done", "Outline, done", "Research, done /create/tide/words", "Design*", "Voice, not open yet", "Preview, not open yet", "Final files, not open yet"]);
-  assert.deepEqual(await way("/create/visa/words"), ["Idea, done", "Outline, done", "Research*", "Design, not open yet", "Preview, not open yet", "Final files, not open yet"]); // a carousel has no voice
+  assert.deepEqual(await way("/create/tide/words"), [...back("tide"), "Research*", "Design /create/tide/look", "Voice, not open yet", "Preview, not open yet", "Final files, not open yet"]);
+  assert.deepEqual(await way("/create/tide/look"), [...back("tide"), "Research, done /create/tide/words", "Design*", "Voice, not open yet", "Preview, not open yet", "Final files, not open yet"]);
+  assert.deepEqual(await way("/create/visa/words"), [...back("visa"), "Research*", "Design, not open yet", "Preview, not open yet", "Final files, not open yet"]); // a carousel has no voice
   // Known which idea it came from: that one and its directions can be gone back to, with the post's own steps on top.
   const [id, other] = w.memory.addIdeas([{ title: "x" }, { title: "y" }] as never[], { list: "2026-12-29", from: "list" });
   w.memory.keepPost({ slug: "tide", idea: id, started: NOW.toISOString() });
-  const idea = "Idea, done /create?post=tide", direction = `Outline, done /create/directions/${id}?post=tide`, rest = ["Research, done /create/tide/words", "Design /create/tide/look", "Voice, not open yet", "Preview, not open yet", "Final files, not open yet"];
+  const [idea, direction] = back("tide"), rest = ["Research, done /create/tide/words", "Design /create/tide/look", "Voice, not open yet", "Preview, not open yet", "Final files, not open yet"];
   assert.deepEqual((await way("/create/tide/words")).slice(0, 2), [idea, direction]);
-  assert.deepEqual((await way("/create/visa/words")).slice(0, 2), ["Idea, done", "Outline, done"]);
   assert.deepEqual(await way("/create?post=tide"), ["Idea*", direction, ...rest]);
   assert.deepEqual(await way(`/create/directions/${id}?post=tide`), [idea, "Outline*", ...rest]);
   for (const path of ["/create?post=visa", "/create?post=none", "/create?post=../tide", "/create?post=coast"]) assert.equal((await way(path))[1], "Outline, not open yet", path); // as for a new one

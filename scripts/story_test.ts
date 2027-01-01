@@ -219,8 +219,8 @@ test("a source has to back words the script really says", () => {
 test("a script too short to explain, or too long to hold, is refused with its length", () => {
   const long = (n: number) => wrong({ lines: [...script().lines, { caption: filler(n) }] });
   const [a, b, c] = script().lines;
-  assert.match(wrong({ lines: [a, b, { caption: "Because of a, b, c and d." }] })[0], /about \d+ s, needs 75 to 120/);
-  assert.match(long(200)[0], /about \d+ s, needs 75 to 120/);
+  assert.match(wrong({ lines: [a, b, { caption: "Because of a, b, c and d." }] })[0], /about \d+ s, needs 60 to 120/);
+  assert.match(long(200)[0], /about \d+ s, needs 60 to 120/);
   assert.deepEqual(long(10), []);
   assert.ok(c);
 });

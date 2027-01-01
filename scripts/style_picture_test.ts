@@ -7,28 +7,26 @@ import { CSS } from "./look/css";
 import { type AnyStyle, type Deck, type Kept } from "./styles";
 import { FIRST } from "./styles-first";
 import { coverOf, creditsOf, EXAMPLES, pictureOf, shotOf, SIZES, wideOf } from "./wizard/style-picture";
-import { copyThumb, dropThumb, keepMine, thumbOf, THUMBS } from "./wizard/style-thumb";
+import { copyThumb, dropThumb, thumbOf, THUMBS } from "./wizard/style-thumb";
 import { jpegOf, setUp } from "./wizard/testing";
 
 const OWN = "own-0123456789", OTHER = "own-aaaaaaaaaa", [SEA] = FIRST, seaChart = SEA.style;
 const kept = (more: Partial<Kept> = {}): Kept => ({ id: OWN, style: { ...seaChart, name: "Mine" }, own: true, hidden: false, ...more });
 const builtIn = (id: string): Kept => ({ id, style: FIRST.find((f) => f.id === id)!.style, own: false, hidden: false });
-const { seconds: _s, frame: _f, movement: _m, words: _w, ...rest } = seaChart, DECK = { ...rest, name: "One a slide", for: "carousel", words: { place: "fixed", how: "Large" }, slides: [5, 7] } as unknown as Deck;
+const { frame: _f, movement: _m, words: _w, ...rest } = seaChart, DECK = { ...rest, name: "One a slide", for: "carousel", words: { place: "fixed", how: "Large" }, slides: [5, 7] } as unknown as Deck;
 const project = () => { const w = setUp(); mkdirSync(join(w.root, THUMBS), { recursive: true }); return { ...w, thumb: (name: string) => writeFileSync(join(w.root, THUMBS, name), jpegOf("red")) }; };
 
-test("a style shows its owner's own picture, then a post, then what it was learned from, then an example, and last a drawn cover", () => {
+test("a style shows a post, then what it was learned from, then an example, and last a drawn cover", () => {
   const w = project(), posts = [{ slug: "none", title: "No pictures" }, { slug: "tide", title: "The <tide>" }], is = (p = posts) => pictureOf(w.root, kept(), p);
   assert.deepEqual([is([]).from, is([]).src], ["cover", undefined]);
   w.thumb(`${OWN}-drawn.jpg`);
   assert.deepEqual([is([]).from, is([]).src?.split("?")[0], is([]).says], ["drawn", `/styles/thumb/${OWN}/drawn`, "An example Jauntcut drew in this style."]);
   w.thumb(`${OWN}.jpg`);
-  assert.deepEqual([is([]).from, is([]).src, is([]).says], ["collage", `/styles/thumb/${OWN}`, "Pictures from the post this style was learned from."]);
-  assert.equal(is().from, "collage", "a post without pictures shows nothing");
+  assert.deepEqual([is([]).from, is([]).src, is([]).says], ["learned", `/styles/thumb/${OWN}`, "Picture from the post this style was learned from."]);
+  assert.equal(is().from, "learned", "a post without pictures shows nothing");
   w.put({ "out/stories/tide/2.png": "x", "out/stories/tide/1.png": "x" });
   assert.match(is().src!, /^\/picture\/tide\/1\?/);
   assert.deepEqual([is().from, is().says], ["post", "Picture from your video “The <tide>”."]);
-  w.thumb(`${OWN}-mine.jpg`);
-  assert.deepEqual([is().from, is().src?.split("?")[0], is().says], ["mine", `/styles/thumb/${OWN}/mine`, "Your own picture."]);
   assert.doesNotMatch(shotOf(is(), kept().style), /<tide>/);
 });
 test("a picture that is damaged is as good as none", () => {
@@ -71,24 +69,13 @@ test("a copy of a built-in style shows the same example and says whose it is, wi
 });
 test("a copy takes every picture along, and deleting a style leaves none", () => {
   const w = project();
-  for (const f of [`${OWN}.jpg`, `${OWN}-mine.jpg`, `${OWN}-drawn.jpg`]) w.thumb(f);
+  for (const f of [`${OWN}.jpg`, `${OWN}-drawn.jpg`]) w.thumb(f);
   copyThumb(w.root, OWN, OTHER);
-  assert.deepEqual(readdirSync(join(w.root, THUMBS)).filter((f) => f.startsWith(OTHER)), [`${OTHER}-drawn.jpg`, `${OTHER}-mine.jpg`, `${OTHER}.jpg`]);
+  assert.deepEqual(readdirSync(join(w.root, THUMBS)).filter((f) => f.startsWith(OTHER)), [`${OTHER}-drawn.jpg`, `${OTHER}.jpg`]);
   dropThumb(w.root, OWN);
   assert.deepEqual(readdirSync(join(w.root, THUMBS)).filter((f) => f.startsWith(OWN)), []);
-  symlinkSync(join(w.root, "elsewhere"), join(w.root, THUMBS, `${OWN}-mine.jpg`));
-  assert.equal(thumbOf(w.root, OWN, "mine"), undefined, "a link is no picture");
-});
-test("a picture of your own is made small, in the shape of the card, and is refused when it is none", async () => {
-  const w = project();
-  await keepMine(w.root, OWN, jpegOf("testsrc=s=1200x900"), "video");
-  const jpeg = readFileSync(thumbOf(w.root, OWN, "mine")!);
-  assert.ok(jpeg.length < 60_000, String(jpeg.length));
-  await assert.rejects(keepMine(w.root, OTHER, Buffer.from("<svg>".repeat(50)), "video"), /not a usable picture/);
-  await assert.rejects(keepMine(w.root, OTHER, Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 1), Buffer.from([0xff, 0xd9])]), "video"), /not a usable picture/);
-  await assert.rejects(keepMine(w.root, "sea-chart", jpegOf("red"), "video"), /built-in/);
-  assert.deepEqual(readdirSync(join(w.root, THUMBS)), [`${OWN}-mine.jpg`], "nothing half done is left");
-  assert.ok(!existsSync(join(w.root, "brand")));
+  symlinkSync(join(w.root, "elsewhere"), join(w.root, THUMBS, `${OWN}-drawn.jpg`));
+  assert.equal(thumbOf(w.root, OWN, "drawn"), undefined, "a link is no picture");
 });
 
 // ---- the drawn cover ----

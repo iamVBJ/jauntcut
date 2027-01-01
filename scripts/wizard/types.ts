@@ -27,6 +27,8 @@ export type Choices = {
   language: Language | "en"; // the one a new post starts in
   look: Look;
   style?: string; // the one the next directions are to be told in, from "Use it" on the Styles page
+  styleNames?: Record<string, { name: string; says: string }>; // what the person calls built-in styles, by their id
+  postNames?: Record<string, { name: string; says: string }>; // what the person calls posts, by their folder. Their files keep the title they have
   narrators: Record<Language | "en", Narrator>; // each has one from the start: ../first-voices.ts
   paidVoiceSince?: string; // the first day the voice plan is known to be paid. Never guessed. This and the next two: ../voice-plan.ts
   voicePlan?: VoicePlan;
@@ -49,8 +51,19 @@ export type JobRecord = {
   input: Record<string, unknown>; result?: unknown; settled: boolean; // settled: its result was used or turned down
   session?: string; pid?: number; began: string; ended?: string;
 };
+// The recording of single lines: which lines of which post, by the print each has (../voice-print.ts). One that joins them is none.
+export const LINE_VOICE = "line-voice";
+export const linesRecorded = (steps: unknown): { at: number; slug: string; prints: string[]; again: boolean } | undefined => {
+  const all = Array.isArray(steps) ? (steps as string[][]) : [], at = all.findIndex((s) => s[0] === LINE_VOICE && s[2] !== "join");
+  return at < 0 ? undefined : { at, slug: all[at][1], prints: (all[at].find((w) => w.startsWith("as="))?.slice(3) ?? "").split(",").filter(Boolean), again: all[at].includes("again") };
+};
+// One that was asked for from the text of a post, or `slug`'s only. Its job has no post of its own: it touches nothing of it but takes/, so all else goes on beside it.
+export const isLineVoice = (j: JobRecord, slug?: string) => {
+  const l = j.kind === "run" && !j.slug ? linesRecorded(j.input.steps) : undefined;
+  return !!l && (slug === undefined || l.slug === slug);
+};
 export type Runner = {
-  // Gives the assistant a job. It may have to stand in line. Refused while another job works on the same post.
+  // Gives the assistant a job. It may have to stand in line. Refused while another job works on the same post, unless its kind says they can be there together.
   think(kind: string, about: { slug?: string; what: string; input?: Record<string, unknown> }): number;
   // Runs our own commands one after the other, each [npm script, ...words]. Heavy ones go one at a time on the whole Mac.
   run(steps: string[][], about: { slug?: string; what: string; heavy: boolean; then?: { kind: string; what: string; input?: Record<string, unknown> }; evenIfFailed?: boolean }): number;
@@ -74,6 +87,7 @@ export type JobKind = {
   draws: boolean; // it draws stills, so it needs the heavy place too
   turns: number;
   effort?: "low" | "medium" | "high"; // how long it may think before each step. None: as the program has it
+  beside?(input: Record<string, unknown>, other: JobRecord): boolean; // whether one with this input may stand in line while that other job of the same post waits or runs. None: never
   kept?: false; // its conversation is never saved on the Mac, so after a break it starts from the beginning
   tools: JobTool[];
   prompt(ctx: Omit<ToolCtx, "handIn" | "say" | "opened" | "command">): Promise<{ system: string; ask: string }>;
@@ -88,7 +102,9 @@ export type Connected = "missing" | "signedout" | "ready"; // whether the assist
 export type Live = { at(slug: string, version: string): Promise<string> };
 export type Ctx = { root: string; now: Date; memory: Memory; runner: Runner; assistant: Connected; live?: Live };
 export type Body = Record<string, unknown>;
-export type Reply = { go?: string; job?: number; say?: string }; // go: the page to open next. With none, the page loads again
+// What a person is asked before a line is recorded: the post still uses the voice `was`, and `about` is the one chosen in Settings.
+export type Ask = { sort: "voice"; was: string; about: string };
+export type Reply = { go?: string; job?: number; say?: string; ask?: Ask[] }; // go: the page to open next. With none, the page loads again. ask: nothing was recorded yet
 export type Action = (ctx: Ctx, body: Body) => Promise<Reply>;
 export type At = { slug?: string; idea?: number; query: URLSearchParams; name?: string }; // name: what the page is called where it stands outside the steps
 export type StepPage = { title: string; body: string };

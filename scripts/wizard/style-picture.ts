@@ -1,5 +1,5 @@
 // What a style looks like on a shelf. None is without a picture. The first there is of these:
-//   your own picture · the newest post made in it · the collage of the post it was learned from · an example Jauntcut drew in it ·
+//   the newest post made in it · the post it was learned from · an example Jauntcut drew in it ·
 //   the example that comes with the app (brand/styles) · a cover drawn from its own words.
 // Where a picture is from is always said with it: `says`, and `credits` for the photos in an example.
 import { readFileSync, statSync } from "node:fs";
@@ -21,19 +21,16 @@ export const exampleOf = (id: string): string | undefined => {
   return file && statSync(file, { throwIfNoEntry: false })?.isFile() ? file : undefined;
 };
 
-export type Shown = { from: "mine" | "post" | "collage" | "drawn" | "example" | "cover"; says: string; alt: string; src?: string; cover?: string; credits?: Credit[] };
+export type Shown = { from: "post" | "learned" | "drawn" | "example" | "cover"; says: string; alt: string; src?: string; cover?: string; credits?: Credit[] };
 export type Told = { slug: string; title: string }; // a post, and its title
 export const pictureOf = (root: string, { id, style }: Pick<Kept, "id" | "style">, posts: Told[]): Shown => {
-  const deck = isDeck(style), kind = deck ? "carousel" : "video", own = (which: "mine" | "drawn") => { const f = thumbOf(root, id, which); return f && `/styles/thumb/${id}/${which}?${Math.round(statSync(f).mtimeMs)}`; };
-  const mine = own("mine"), drew = "An example Jauntcut drew in this style.";
-  if (mine) return { from: "mine", src: mine, alt: "Your own picture", says: "Your own picture." };
+  const deck = isDeck(style), kind = deck ? "carousel" : "video", drawn = thumbOf(root, id, "drawn"), drew = "An example Jauntcut drew in this style.";
   for (const { slug, title } of posts) {
     const p = picturesOf(root, slug, deck ? "carousel" : "story")[0];
     if (p) return { from: "post", src: `/picture/${slug}/${p.n}?${Math.round(p.made)}`, alt: `Picture from your ${kind} “${title}”`, says: `Picture from your ${kind} “${title}”.` };
   }
-  if (thumbOf(root, id)) return { from: "collage", src: `/styles/thumb/${id}`, alt: "Pictures from the post this style was learned from", says: "Pictures from the post this style was learned from." };
-  const drawn = own("drawn");
-  if (drawn) return { from: "drawn", src: drawn, alt: "An example drawn in this style", says: drew };
+  if (thumbOf(root, id)) return { from: "learned", src: `/styles/thumb/${id}`, alt: "Picture from the post this style was learned from", says: "Picture from the post this style was learned from." };
+  if (drawn) return { from: "drawn", src: `/styles/thumb/${id}/drawn?${Math.round(statSync(drawn).mtimeMs)}`, alt: "An example drawn in this style", says: drew };
   const as = asOf(root, id), of = as ?? id;
   if (exampleOf(of)) return { from: "example", src: `/styles/example/${of}`, alt: "An example drawn in this style", says: as ? `An example Jauntcut drew in the style “${FIRST.find((f) => f.id === as)!.style.name}”.` : drew, credits: creditsOf(of) };
   return { from: "cover", alt: "", says: `A cover made from the name of the style. Your first ${kind} in it will show here.`, cover: coverOf({ id, style }) };

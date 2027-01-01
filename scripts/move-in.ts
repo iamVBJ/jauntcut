@@ -12,7 +12,7 @@ import { SLUG, versionOf } from "./mcp-files";
 import { DB, Memory, OLD_FILES, RESULTS, resultsIn } from "./memory";
 import { dayOf } from "./next-step";
 import { wrongWith } from "./result-rules";
-import { list, readJson } from "./topic-files";
+import { isThere, list, readJson } from "./topic-files";
 import type { IdeaState, KeptIdea } from "./wizard/types";
 import { recordingNow } from "./wizard/takes";
 
@@ -162,7 +162,7 @@ export const refuseWhileRecording = (post: string) => {
 };
 // What the pages keep of a post besides its files: the photo searches handed in with its words, and every
 // design it had. Where it is, where it would be under the name `as`, and where it is filed.
-export const keptFor = (slug: string, as = slug) => ["wizard", "designs"].map((d) => ({ from: join(".cache", d, slug), to: join(".cache", d, as), filed: join("cache", d) })).filter((m) => existsSync(m.from));
+export const keptFor = (slug: string, as = slug, root = ".") => ["wizard", "designs"].map((d) => ({ from: join(".cache", d, slug), to: join(".cache", d, as), filed: join("cache", d) })).filter((m) => isThere(join(root, m.from)));
 
 // ---- any time ----
 const sameTitle = (a: string, b: string) => a.normalize("NFC").trim().toLowerCase() === b.normalize("NFC").trim().toLowerCase();

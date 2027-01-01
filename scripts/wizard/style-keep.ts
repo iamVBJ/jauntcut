@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ASSISTANT } from "../assistant";
-import { type AnyStyle, styleProblems } from "../styles";
+import { type AnyStyle, styleProblems, withoutLength } from "../styles";
 import { topicDir } from "./files";
 import { Refused } from "./types";
 
@@ -26,7 +26,7 @@ export const styleOf = (root: string, slug: string): PostStyle | undefined => {
   try {
     const p = JSON.parse(readFileSync(file, "utf8")) as PostStyle;
     wrong = [...(typeof p?.id === "string" ? [] : ["It does not say which style it was"]), ...styleProblems(p?.style)];
-    if (!wrong.length) return p;
+    if (!wrong.length) return { ...p, style: withoutLength(p.style) };
   } catch { /* said below */ }
   throw new Refused(`The style of this post can’t be read, because its file was edited outside Jauntcut. Ask ${ASSISTANT.name} to remove it. The post then continues without it${wrong.length ? `. What is wrong: ${wrong.join(". ")}` : ""}`);
 };

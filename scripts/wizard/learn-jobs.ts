@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { ASSISTANT } from "../assistant";
 import { material } from "./idea-prompts";
-import { POSSIBLE, type Style, styleProblems } from "../styles";
+import { type Style, styleProblems } from "../styles";
 import { chosen, MOST_SECONDS, type Still, stillsOf } from "./learn-files";
 import { isDraft } from "./study-files";
 import type { Fields } from "./style-form";
@@ -45,19 +45,14 @@ const askedNow = ({ job, root }: { job: JobRecord; root: string }): AskedVideo &
   return { ...a, seen: chosen(all) };
 };
 
-// How long a video in this style is to be: about as long as the one it came from, within what Jauntcut makes.
-export const lengthFrom = (seconds: number): [number, number] => {
-  const fit = (n: number) => Math.min(POSSIBLE[1], Math.max(POSSIBLE[0], Math.round(n / 5) * 5)), least = Math.min(fit(seconds * 0.9), POSSIBLE[1] - 15);
-  return [least, Math.max(fit(seconds * 1.1), least + 15)];
-};
-export const fieldsOf = (t: Taught, seconds: number): Fields => {
+export const fieldsOf = (t: Taught): Fields => {
   const { size, place, how, ...rest } = t;
-  return { ...rest, words: { size, place, how }, seconds: lengthFrom(seconds) };
+  return { ...rest, words: { size, place, how } };
 };
 // What is wrong with it as a style. What it could not tell is the person's to fill in, so it is held against nothing here.
-const wrongWith = (t: Taught, seconds: number): string[] => {
+const wrongWith = (t: Taught): string[] => {
   const { size, place, how, ...rest } = t;
-  const whole: Style = { ...rest, holds: t.holds ?? "-", told: t.told ?? ["-", "-", "-"], words: { size: size ?? "whole", place: place ?? "fixed", how: how ?? "-" }, tone: t.tone ?? "serious", movement: t.movement ?? "-", seconds: lengthFrom(seconds) };
+  const whole: Style = { ...rest, holds: t.holds ?? "-", told: t.told ?? ["-", "-", "-"], words: { size: size ?? "whole", place: place ?? "fixed", how: how ?? "-" }, tone: t.tone ?? "serious", movement: t.movement ?? "-" };
   return styleProblems(whole);
 };
 
@@ -80,8 +75,8 @@ const saveStyle = tool({
   description: "Hands in the style. It is checked, and all that is wrong comes back at once.",
   input: GIVEN,
   async run(ctx, given) {
-    const { seen, seconds } = askedNow(ctx), had = looked.get(ctx.job.id) ?? new Set<number>(), blind = seen.map((_, i) => i + 1).filter((n) => !had.has(n));
-    const wrong = [...(blind.length ? [`You have not seen ${blind.length === 1 ? "still" : "stills"} ${blind.join(", ")}: look with see_stills first`] : []), ...wrongWith(given, seconds)];
+    const { seen } = askedNow(ctx), had = looked.get(ctx.job.id) ?? new Set<number>(), blind = seen.map((_, i) => i + 1).filter((n) => !had.has(n));
+    const wrong = [...(blind.length ? [`You have not seen ${blind.length === 1 ? "still" : "stills"} ${blind.join(", ")}: look with see_stills first`] : []), ...wrongWith(given)];
     if (wrong.length) {
       ctx.say(`The check found ${wrong.length === 1 ? "1 problem. Fixing it now" : `${wrong.length} problems. Fixing them now`}`);
       return `Not taken yet. Put this right and hand all of it in again:\n${wrong.map((w) => `- ${w}`).join("\n")}`;

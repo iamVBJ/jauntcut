@@ -13,9 +13,11 @@ import { NOT_FREE, paidOn, planWhy } from "../voice-plan";
 import { madeSince } from "./drawn-from";
 import { byHand } from "./files";
 import type { State } from "./state";
-import { isHalfWay, recordingNow, waiting } from "./takes";
-import { type Approvable, BUSY, type Ctx, ELSEWHERE, type JobRecord, Refused, STEP, type StepName } from "./types";
+import { daysOf, inPlace, isHalfWay, joinedOf, recordingNow, waiting } from "./takes";
+import { type Approvable, BUSY, type Ctx, ELSEWHERE, isLineVoice, type JobRecord, Refused, STEP, type StepName } from "./types";
 import { more, note, safe } from "./ui";
+import { isCheck } from "./words-check";
+import { lineOf } from "./words-shape";
 
 export type Why = { says: string; to?: string; label?: string }; // to: the page where it is put right
 export const inDays = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
@@ -31,14 +33,15 @@ export const refuseFor = (all: Why[]) => {
 export type Part = "sound" | "frames"; // what comes after the recording, by its command
 export const voiceStands = (root: string, slug: string, s: Story) => {
   const { voice, recorded: there } = voiceOn(root, slug, s), half = isHalfWay(root, slug), recorded = there && !half, topic = join("topics", slug), dir = join("out", "stories", slug);
-  const drawn = [...DRAWN_FROM, "voice.json"].map((f) => join(topic, f)), made = (f: string) => newest(root, join(dir, f), drawn) && madeSince(root, slug, join(dir, f));
+  const joined = joinedOf(root, slug), drawn = [...DRAWN_FROM, "voice.json"].map((f) => join(topic, f)), made = (f: string) => newest(root, join(dir, f), drawn) && madeSince(root, slug, join(dir, f));
   const mixed = !!s.sound && recorded && existsSync(join(root, topic, "sound.json")) && isFresh(readJson(join(root, topic, "sound.json")), s.sound, voice!.lines);
   const passed = recorded && made("checked.txt"), at = voice && statSync(join(root, "public", slug, "voice.mp3"));
   return {
     paid: waiting(root, slug, s), // recorded and paid for, but not in place yet
     recorded, other: !!voice && !there && !half, mixed, passed, seconds: voice?.lines?.at(-1)?.to ?? 0,
     placed: voice && statSync(join(root, topic, "voice.json")).mtimeMs, // when its times were last written
-    recordedOn: at && dayOf(at.mtime), take: at && `${at.mtimeMs}-${at.size}`, // another take is another one
+    recordedOn: at && dayOf(at.mtime), days: at ? daysOf(root, slug) : [], // of one that was joined from lines, the first day and all of them
+    joined, take: at && `${at.mtimeMs}-${at.size}${joined.length ? `-${inPlace(root, slug)}` : ""}`, // another take is another one
     failed: made("failed.txt") ? readFileSync(join(root, dir, "failed.txt"), "utf8").split("\n").filter(Boolean) : [],
     missing: (recorded ? [...(s.sound && !mixed ? ["sound"] : []), ...(passed ? [] : ["frames"])] : []) as Part[],
   };
@@ -50,15 +53,16 @@ const SETTINGS = { to: "/settings?part=elevenlabs", label: "Open Settings" };
 export const planClosed = (memory: Memory): Why[] => [planWhy(memory.choices())].filter((w) => !!w).map((says) => ({ says: says!, ...SETTINGS }));
 const before = (recorded: string) => `This was recorded on ${inDays(recorded)}, before Jauntcut saw a paid ElevenLabs plan. ${NOT_FREE}`;
 // Why the plan keeps a recording out of a post: on its own day none was seen that is paid, and nobody said there was one.
-export const unpaid = (memory: Memory, recordedOn: string): Why[] => {
+// One that was joined from lines has several days, and each has to be a paid one.
+export const unpaid = (memory: Memory, days: string[]): Why[] => {
   const c = memory.choices(), since = c.paidVoiceSince;
-  return paidOn(c, recordedOn) ? [] : [{ says: since && since < recordedOn ? `This was recorded on ${inDays(recordedOn)}. Jauntcut saw no paid ElevenLabs plan on that day. ${NOT_FREE}` : before(recordedOn) }];
+  return days.filter((d) => !paidOn(c, d)).map((recordedOn) => ({ says: since && since < recordedOn ? `This was recorded on ${inDays(recordedOn)}. Jauntcut saw no paid ElevenLabs plan on that day. ${NOT_FREE}` : before(recordedOn) }));
 };
 // Why the voice that is there can't be approved or made into a video.
 export const unfit = (memory: Memory, _now: Date, v: Stands): Why[] => {
   if (!v.recorded) return [{ says: v.other ? "The recording is of an older text or another voice. Make a new one" : "Make the recording first" }];
   return [
-    ...unpaid(memory, v.recordedOn!),
+    ...unpaid(memory, v.days),
     ...(v.missing.includes("sound") ? [{ says: "Add the background sounds first" }] : []),
     ...(v.missing.includes("frames") ? [{ says: "Check the pictures first" }] : []),
   ];
@@ -86,6 +90,17 @@ export const free = (ctx: Ctx, slug: string) => {
   if (working(ctx, slug)) throw new Refused(BUSY);
   if (ctx.memory.usedBy(slug)) throw new Refused(ELSEWHERE);
 };
+// The same for what touches only one line, or with no `n` only what was said about lines. A job that rewrites one line
+// writes nothing but its own result, reads the file anew when it hands that in, and is held to the print of its line:
+// so while it works another line can be changed, and its own can not.
+export const freeBeside = (ctx: Ctx, slug: string, about?: { n: number; name: string; again?: boolean }) => {
+  for (const j of ctx.memory.jobs({ slug, states: ["going", "waiting"] }).filter((x) => !isCheck(x))) { // the check of an older text changes nothing, and leaves out what changed meanwhile
+    const n = lineOf(j);
+    if (n === undefined) throw new Refused(BUSY);
+    if (about && n === about.n) throw new Refused(about.again ? `${about.name} is already being rewritten` : `${about.name} is being rewritten. Wait until it is done, or press Stop`);
+  }
+  if (ctx.memory.usedBy(slug)) throw new Refused(ELSEWHERE);
+};
 // The last run of these, if it did not end well and what it worked from is still the same.
 export const wentWrong = (ctx: Ctx, slug: string, whats: string[]) => {
   const last = ctx.memory.jobs({ slug, kind: "run" }).find((j) => whats.includes(j.what));
@@ -94,7 +109,7 @@ export const wentWrong = (ctx: Ctx, slug: string, whats: string[]) => {
   return files.some((f) => statSync(f).mtimeMs > Date.parse(last.ended ?? last.began)) ? undefined : last;
 };
 // A recording goes on by itself when Jauntcut is closed under it. While a job is known, that says it already.
-export const stillRecording = (ctx: Ctx, slug: string): Why[] => (!working(ctx, slug) && recordingNow(ctx.root, slug) ? [{ says: "The recording is still running. Reload the page in a minute" }] : []);
+export const stillRecording = (ctx: Ctx, slug: string): Why[] => (!working(ctx, slug) && recordingNow(ctx.root, slug) && !ctx.memory.jobs({ states: ["going"] }).some((j) => isLineVoice(j, slug)) ? [{ says: "The recording is still running. Reload the page in a minute" }] : []);
 export const said = (j: JobRecord) => {
   const [why, raw] = (j.why ?? "").split(DETAILS), lines = [...j.said.slice(-20), ...(raw ? [raw] : [])];
   return `${why.split("\n").filter(Boolean).map((l) => `<p>${safe(plain(l))}</p>`).join("")}${lines.length ? more("Show details", `<ul class="rows">${lines.map((l) => `<li>${safe(l)}</li>`).join("")}</ul>`) : ""}`;
@@ -119,6 +134,7 @@ const WORDS: [RegExp, string | ((...m: string[]) => string)][] = [
   [/^There is not enough room on the disk to keep it aside\..*$/, "Your Mac’s disk is full. Free some space and try again"],
   [/^a recording of this post is still running, .*$/, "This post is already being recorded. Wait until it is done. Nothing new was charged"],
   [/^the recording did not arrive in time, .*$/, "ElevenLabs did not answer in time. Nothing was saved, but you may have been charged"],
+  [/^the connection broke before the recording arrived, .*$/, "The connection to ElevenLabs broke. Nothing was saved, but you may have been charged"],
   [/^the recording did not arrive whole, .*$/, "The recording from ElevenLabs is not complete. Nothing was saved, but you may have been charged"],
   [/^ELEVENLABS_API_KEY is missing: .*$/, "Your ElevenLabs key is missing. Add it in Settings"],
   [/^voice service said \d+: .*\bvoice_not_found\b.*$/s, "ElevenLabs could not find this voice. Open it in the ElevenLabs Voice Library and add it to your voices, or choose another voice in Settings"],
@@ -126,6 +142,14 @@ const WORDS: [RegExp, string | ((...m: string[]) => string)][] = [
   [/^the recording arrived and is kept, but could not be put in place: .*$/s, "The recording is safe but could not be used yet. Try again. You are not charged twice"],
   [/^the recording that was paid for could not be put in place: .*$/s, "The recording you paid for could not be used yet. Nothing new was charged"],
   [/^the words or the (?:narrator|voice) changed after you said yes, .*$/, "The text or the voice changed after you asked for the recording. Nothing was recorded or charged"],
+  // Of single lines, and of joining them (line-voice.ts).
+  [/^the words or the voice changed in between, .*$/, "The text or the voice changed while the lines were being recorded. The lines that were left were not recorded or charged"],
+  [/^the words or the voice changed after you asked for this, .*$/, "The text or the voice changed after you asked for this. Nothing was joined"],
+  [/^the recording of line \d+ arrived and is kept, but can't be used: /, "The recording of this line was paid for and is kept, but can’t be used: "],
+  [/^the lines could not be joined: .*ENOSPC.*$/s, "Your Mac’s disk is full, so the lines could not be joined. Free some space and try again. Your lines are safe"],
+  [/^the lines could not be joined: .*?lines? ([\d, ]+) ha(?:s|ve) no recording to join yet$/s, "The lines could not be joined. Not recorded yet: $1"],
+  [/^the lines could not be joined: line (\d+): nothing is heard in it\..*$/s, "The lines could not be joined. Nothing is heard in the recording of line $1. Record that line again"],
+  [/^the lines could not be joined: .*$/s, "The lines could not be joined. Your lines are safe. Try again"],
   [/what the voice service sent can’t be read/, "the file from ElevenLabs can’t be read"],
   [/: npm run voice \S+ again$/, ". Make a new recording in Voice"],
   [/: npm run (render|carousel) \S+$/, ". Make it again"],

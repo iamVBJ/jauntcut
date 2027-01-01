@@ -28,3 +28,12 @@ export const writeSound = ([l, r]: Stereo, file: string) => {
   l.forEach((v, i) => { x[i * 2] = v; x[i * 2 + 1] = r[i]; });
   ffmpeg(["-v", "error", "-y", "-f", "f32le", "-ar", String(RATE), "-ac", "2", "-i", "-", "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", file], `write ${file}`, new Uint8Array(x.buffer));
 };
+
+// A voice alone, as it was recorded: one channel, at the rate and with the encoding ElevenLabs gives (mp3_44100_128).
+export const VOICE_RATE = 44_100;
+export const readVoiceSound = (file: string): Float32Array => {
+  const raw = ffmpeg(["-v", "error", "-i", file, "-map", "0:a:0", "-ac", "1", "-ar", String(VOICE_RATE), "-f", "f32le", "-"], `read the sound of ${file}`).stdout;
+  return new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+};
+export const writeVoiceSound = (x: Float32Array, file: string) =>
+  void ffmpeg(["-v", "error", "-y", "-f", "f32le", "-ar", String(VOICE_RATE), "-ac", "1", "-i", "-", "-map_metadata", "-1", "-c:a", "libmp3lame", "-b:a", "128k", "-fflags", "+bitexact", "-flags:a", "+bitexact", file], `write ${file}`, new Uint8Array(x.buffer, x.byteOffset, x.byteLength));

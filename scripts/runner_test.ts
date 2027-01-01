@@ -58,6 +58,15 @@ if (name === "voice" && word === "keeps") {
   });
   console.log("asked for");
 }
+// Lines of a text, each kept under its print. \`none\` keeps nothing.
+if (name === "line-voice" && more[0] !== "join") {
+  const speak = () => {
+    if (!existsSync("go-" + word)) return setTimeout(speak, 20);
+    mkdirSync("topics/" + word + "/takes", { recursive: true });
+    for (const print of word === "none" ? [] : more[0].slice(3).split(",")) writeFileSync("topics/" + word + "/takes/line-" + print + ".json", JSON.stringify({ print, line: true, slug: word, model: "m", recorded: new Date().toISOString(), answer: "" }));
+  };
+  speak();
+}
 if (name === "sound" && !existsSync("sound-works")) { console.log("mixing"); console.error("FAIL  line 3 can't be followed"); console.error("FAIL  line 4 can't be followed"); console.log("2 problems"); process.exit(1); }
 if (name === "status") { for (let i = 1; i <= 400; i++) console.log("line " + "abcdefghij"[i % 10] + i); }
 if (name === "frames") { const h = spawn("sleep", ["60"], { detached: true, stdio: "ignore" }); writeFileSync("helper.pid", String(h.pid)); console.log("drawing"); setTimeout(() => {}, 60000); }
@@ -72,7 +81,7 @@ type Act = (g: Given) => { print?: unknown[]; hold?: string; exit?: number };
 const setUp = ({ acts = [(g) => ({ print: [INIT(g), GOOD] })] as Act[], kinds = [kind("a"), kind("b"), kind("drawing", { code: true, draws: true })], ...o }: { acts?: Act[]; kinds?: JobKind[] } & Options = {}) => {
   const root = mkdtempSync(join(tmpdir(), "runner-")), memory = new Memory(root), given: Given[] = [];
   writeFileSync(join(root, "commands.js"), COMMANDS);
-  writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: Object.fromEntries(["render", "ideas", "voice", "sound", "status", "frames"].map((c) => [c, `node commands.js ${c}`])) }));
+  writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: Object.fromEntries(["render", "ideas", "voice", "line-voice", "sound", "status", "frames"].map((c) => [c, `node commands.js ${c}`])) }));
   const options: Options = {
     every: 50, kindOf: (n) => kinds.find((k) => k.name === n) ?? assert.fail(`no job called ${n}`),
     start: (g) => {
@@ -522,6 +531,7 @@ test("a key reaches the one command that needs it, and no command that runs a de
   const DRAWS = ["frames", "carousel", "typecheck", "render", "pack", "script", "map", "sound"], KEYS = { ELEVENLABS_API_KEY: "made-up-voice", PEXELS_API_KEY: "made-up-photos" };
   writeFileSync(join(root, ".env"), Object.entries(KEYS).map(([k, v]) => `${k}=${v}\n`).join(""));
   assert.equal((await run("voice")).ELEVENLABS_API_KEY, KEYS.ELEVENLABS_API_KEY, "voice doesn't find its key in .env");
+  assert.equal((await run("line-voice")).ELEVENLABS_API_KEY, KEYS.ELEVENLABS_API_KEY, "line-voice doesn't find it");
   assert.equal((await run("photos")).PEXELS_API_KEY, KEYS.PEXELS_API_KEY);
   rmSync(join(root, ".env"));
   const set: Record<string, string> = { ...KEYS, GITHUB_TOKEN: "made-up", SOME_SECRET: "made-up", NODE_OPTIONS: "--no-deprecation", HTTPS_PROXY: "http://127.0.0.1:9" }, was = { ...process.env };
@@ -529,6 +539,7 @@ test("a key reaches the one command that needs it, and no command that runs a de
   try {
     const given = (e: Record<string, string>) => Object.keys(set).filter((k) => k in e).sort();
     assert.deepEqual(given(await run("voice")), ["ELEVENLABS_API_KEY", "HTTPS_PROXY"]);
+    assert.deepEqual(given(await run("line-voice")), ["ELEVENLABS_API_KEY", "HTTPS_PROXY"]);
     assert.deepEqual(given(await run("photos")), ["HTTPS_PROXY", "PEXELS_API_KEY"]);
     for (const script of DRAWS) {
       const e = await run(script);
@@ -539,6 +550,21 @@ test("a key reaches the one command that needs it, and no command that runs a de
   } finally {
     for (const k of Object.keys(set)) was[k] === undefined ? delete process.env[k] : (process.env[k] = was[k]);
   }
+});
+
+test("lines are recorded one after the other, beside everything else that goes on, also of the same post", async () => {
+  const s = setUp({ acts: [holding] }), line = (slug: string, print: string) => s.runner.run([["line-voice", slug, `as=${print}`]], { what: `Recording ${print}`, heavy: false });
+  const video = s.runner.run([["render", "tide"]], { slug: "tide", what: "Make the video", heavy: true }), idea = s.runner.think("a", { what: "Explore" });
+  const [a, b] = [line("tide", "aa"), line("coast", "bb")];
+  await s.is(a, "going");
+  assert.deepEqual([s.state(video), s.state(idea), s.state(b), s.memory.job(b)!.why], ["going", "going", "waiting", "It starts after “Recording aa”."]);
+  assert.ok(s.runner.think("b", { slug: "coast", what: "Rewrite a line" }), "the post of a line that waits is free for all else");
+  s.letGo("go-tide");
+  await s.is(a, "done");
+  await s.is(b, "going");
+  s.letGo("go-coast");
+  await s.is(b, "done");
+  assert.deepEqual(s.calls().filter((c) => c.startsWith("line")), ["line-voice tide as=aa", "line-voice coast as=bb"]);
 });
 
 // ---- an app that is killed outright ----
@@ -718,6 +744,23 @@ test("a recording that is waited for can be stopped by the person", async () => 
   assert.deepEqual([s.state(id), alive(child.pid), s.memory.heavy()], ["stopped", false, undefined]);
 });
 
+test("an app killed while a line is recorded: the next one waits for it, and says whether it was kept", async () => {
+  for (const [slug, state, why] of [["slow", "done", undefined], ["none", "stopped", /ended without a result/]] as const) {
+    const s = setUp(), id = await killed(s, `runner.run([["line-voice", "${slug}", "as=aa,bb"]], { what: "Recording line 1", heavy: false });`, () => s.calls().length === 1), [child] = s.memory.children();
+    assert.deepEqual([child.job, child.paid, child.heavy, alive(child.pid)], [id, true, false, true]);
+    const next = makeRunner(s.memory, s.root, now, s.options);
+    after(() => next.close());
+    await s.is(id, "going");
+    const other = next.run([["line-voice", "tide", "as=cc"]], { what: "Recording line 2", heavy: false });
+    assert.equal(s.state(other), "waiting", "one at a time also then");
+    s.letGo(`go-${slug}`);
+    await s.is(id, state);
+    if (why) assert.match(s.memory.job(id)!.why!, why);
+    s.letGo("go-tide");
+    await s.is(other, "done");
+    assert.equal(s.calls().length, 2, "none was asked for twice");
+  }
+});
 test("an app killed while it draws: that ends with its helpers, and the place is free only then", async () => {
   const s = setUp(), pid = join(s.root, "helper.pid"), id = await killed(s, `runner.run([["frames"], ["voice", "x"]], { slug: "tide", what: "Draw", heavy: true });`, () => existsSync(pid) && !!readFileSync(pid, "utf8"));
   const helper = Number(readFileSync(pid, "utf8")), [child] = s.memory.children();

@@ -68,11 +68,12 @@ test("three in the chosen style pass, though all open alike", () => {
   assert.match(wrong([both(0), both(1, { asks: "save" }), both(2)]), /1 and 2 ask for the same thing/);
   assert.match(wrong([both(0), both(1, { way: "learn" }), both(2)]), /1 and 2 want the same/);
 });
-test("with a style chosen, all three are videos told in it, with its pictures and length", () => {
+test("with a style chosen, all three are videos told in it, with its pictures, and as long as any video may be", () => {
   assert.match(wrong([both(0), both(1), both(2, { style: undefined })]), /direction 3: the person chose the style "dark-diagrams"/);
   assert.match(wrong([both(0), both(1), both(2, { kind: "carousel" })]), /for a video, not for a carousel/);
   assert.match(wrong([drawn(0), drawn(1), drawn(2, { look: "photos" })]), /pictures of Paper map are "drawn"/);
-  assert.match(wrong([both(0), both(1), both(2, { seconds: 100 })]), /100 seconds, 60 to 90 are possible/);
+  assert.equal(wrong([both(0, { seconds: 60 }), both(1, { seconds: 100 }), both(2, { seconds: 120 })]), "", "the style sets no length");
+  for (const seconds of [59, 121]) assert.match(wrong([both(0), both(1), both(2, { seconds })]), new RegExp(`${seconds} seconds, 60 to 120 are possible`));
 });
 test("without a chosen one each may take its own or none, and photos with drawings need one that asks", () => {
   const none = drawn(0, { style: undefined, seconds: 80, opens: "question" });
@@ -80,7 +81,7 @@ test("without a chosen one each may take its own or none, and photos with drawin
   assert.match(wrong([none, drawn(1), both(2)], { style: undefined }), /2 and 3 open the same way/);
   assert.match(wrong([both(0, { style: undefined, seconds: 80 }), drawn(1, { opens: "scene" }), none], { style: undefined }), /together only in a style that asks/);
   assert.match(wrong([drawn(0, { style: "nowhere", seconds: 80 }), both(1), both(2)], { style: undefined }), /there is no style "nowhere"/);
-  assert.match(wrong([none, drawn(1), drawn(2, { style: undefined, seconds: 65 })], { style: undefined }), /65 seconds, 75 to 120/);
+  assert.match(wrong([none, drawn(1), drawn(2, { style: undefined, seconds: 55 })], { style: undefined }), /55 seconds, 60 to 120/);
 });
 test("photos and drawings: each scene says which, the first is a photo and at least three are", () => {
   const with_ = (p: Plan) => wrong([p, both(1), both(2)]);
@@ -98,14 +99,13 @@ test("a playful style is refused for grief, a serious one is not", () => {
 });
 
 // ---- choosing ----
-test("the page offers every style that is not hidden, and each series, with what it is never for", async () => {
+test("the page offers every style that is not hidden, and each series, and keeps what they are not good for to the Styles page", async () => {
   const u = setUp(), idea = add(u);
   u.memory.hideStyle("red-line", true);
   const row = u.memory.addSeries({ name: "Deep <b>water", style: "dark-diagrams" }), html = await page(u, idea);
   assert.match(html, /Let Jauntcut choose/);
-  assert.match(html, /<option value="paper-map">Paper map<\/option>[^]*data-is="paper-map" hidden>[^<]* <span class="never">Not good for: deaths, war, disasters\.<\/span>/);
-  u.memory.addStyle({ ...structuredClone(STYLES["dark-diagrams"]), name: "Mine", never: ["deaths", "war", "disasters", "recipes"] });
-  assert.match(await page(u, idea), />Mine<\/option>[^]*data-is="[^"]*" hidden>[^<]* <span class="never">Not good for: deaths, war, disasters\.<\/span><\/p><\/div>/, "three of them, as on the Styles page");
+  assert.match(html, /<option value="paper-map">Paper map<\/option>[^]*data-is="paper-map" hidden>[^<]+<\/p>/);
+  assert.doesNotMatch(html, /Not good for|class="never"/);
   assert.ok(html.includes(`value="series:${row}"`) && html.includes("Deep &lt;b&gt;water, number 1"));
   assert.ok(!html.includes("Red line photos"));
   await assert.rejects(act(u, "make", { idea, tongue: "en", told: "red-line" }), /This style was removed/);
@@ -146,7 +146,8 @@ test("the assistant is told the chosen style alone, and the rules on people and 
   assert.ok(FIRST.every((f) => free.system.includes(f.style.holds)) && /or in none \(null\)/.test(free.system));
   assert.ok(paper.system.includes(STYLES["paper-map"].told[2]) && !paper.system.includes(STYLES["sea-chart"].holds));
   for (const s of [free.system, paper.system]) for (const w of ["Never frighten, anger or shame", "care is grief", "marked with check"]) assert.ok(s.includes(w), w);
-  assert.match(paper.system, /60 to 75 seconds/);
+  for (const s of [free.system, paper.system]) assert.match(s, /60 to 120 seconds, as long as this story needs/);
+  assert.doesNotMatch(paper.system, /60 to 75|Length:/);
   assert.match(paper.system, /sea-chart \(/, "the serious ones it may offer instead");
   assert.equal(paper.system.match(/<material about/g)?.length, paper.system.match(/<\/material>/g)?.length);
 });
@@ -205,11 +206,13 @@ test("the post gets its own copy, which no change to the collection touches", as
   u.memory.deleteStyle(mine);
   assert.match(await page(u, idea), /<span>Style: Mine<\/span>/);
   const slug = slugOf((await act(u, "pick", { idea, made: 0, job, n: 2 })).go), s = await loadStory(u.root, slug);
-  assert.deepEqual([styleOf(u.root, slug), s.seconds, u.memory.post(slug)!.look, s.series], [{ id: mine, style: styles[mine] }, [60, 90], "both", undefined]);
+  assert.deepEqual([styleOf(u.root, slug), s.seconds, u.memory.post(slug)!.look, s.series], [{ id: mine, style: styles[mine] }, undefined, "both", undefined]);
   assert.deepEqual((await stateOf(u.memory, u.root, slug)).order, ["words", "photos", "look", "voice"]);
   await assert.rejects(act(u, "look", { slug, look: "drawn" }), /The style decides the pictures of this post/);
-  writeFileSync(join(u.root, "topics", slug, "style.json"), JSON.stringify({ id: mine, style: { ...styles[mine], seconds: [10, 20] } }));
-  assert.throws(() => styleOf(u.root, slug), /The style of this post can’t be read, because its file was edited outside Jauntcut[^]*What is wrong: The length is 10 to 20 seconds\. Use 60 to 120/);
+  writeFileSync(join(u.root, "topics", slug, "style.json"), JSON.stringify({ id: mine, style: { ...styles[mine], seconds: [60, 75] } }));
+  assert.deepEqual(styleOf(u.root, slug), { id: mine, style: styles[mine] }, "one from when a style set the length is read without it");
+  writeFileSync(join(u.root, "topics", slug, "style.json"), JSON.stringify({ id: mine, style: { ...styles[mine], tone: "angry" } }));
+  assert.throws(() => styleOf(u.root, slug), /The style of this post can’t be read, because its file was edited outside Jauntcut[^]*What is wrong: Tone is missing or can’t be read/);
 });
 test("a post in a series takes its number when it starts, and keeps it when it starts over", async () => {
   const u = setUp(), idea = add(u), series = u.memory.addSeries({ name: "Deep water", style: "dark-diagrams" }), job = made(u, idea, three(both), { style: "dark-diagrams", series });
@@ -252,13 +255,14 @@ test("directions from before there were styles are still read and picked", async
 });
 
 // ---- the length ----
-const long = (words: number, seconds?: [number, number]) => checkScript({ slug: "x", title: "x", voice: { id: "", name: "" }, sources: [], lines: [{ caption: Array(words).fill("word").join(" ") }], ...(seconds ? { seconds } : {}) }, TODAY).problems.filter((p) => /spoken words|asks for/.test(p));
-test("a script may be as short as its style asks, and never shorter than any may be", () => {
+const long = (words: number, seconds?: [number, number]) => checkScript({ slug: "x", title: "x", voice: { id: "", name: "" }, sources: [], lines: [{ caption: Array(words).fill("word").join(" ") }], ...(seconds ? { seconds } : {}) }, TODAY).problems.filter((p) => /spoken words/.test(p));
+test("any script may take 60 to 120 seconds, whatever length its style once asked for", () => {
   const { seconds } = checkScript({ slug: "x", title: "x", voice: { id: "", name: "" }, sources: [], lines: [{ caption: Array(155).fill("word").join(" ") }] }, TODAY);
   assert.ok(seconds >= 60 && seconds < 75, String(seconds));
-  assert.match(long(155).join(), /needs 75 to 120/);
-  assert.deepEqual(long(155, [60, 75]), []);
-  assert.match(long(60, [20, 40]).join(), /its style asks for 20 to 40 s, and 60 to 120 are possible/);
+  for (const was of [undefined, [60, 75], [90, 120]] as const) {
+    assert.deepEqual([long(155, was && [...was]), long(250, was && [...was])], [[], []], String(was));
+    for (const words of [60, 400]) assert.match(long(words, was && [...was]).join(), /needs 60 to 120/, `${words} words, ${was}`);
+  }
 });
 
 // ---- what a review found ----
@@ -368,7 +372,9 @@ test("in a carousel style all three are carousels with its pictures and as many 
 });
 test("a saved carousel style goes all the way: into the directions, the words and the look", async () => {
   const u = setUp(), idea = add(u), id = u.memory.addStyle(deck, { url: "https://instagram.com/p/abcdef", day: TODAY });
-  assert.match(await page(u, idea), /One a slide[^]*A carousel of 5 to 7 slides/);
+  const shown = await page(u, idea);
+  assert.match(shown, /One a slide[^]*A carousel\./);
+  assert.doesNotMatch(shown, /\d+ to \d+ (seconds|slides)/, "how long it gets is up to the story");
   const { job } = await act(u, "make", { idea, tongue: "en", told: id });
   const { system, ask } = await prompt(u, job!), told = system + ask;
   assert.match(told, /All three are carousels of 5 to 7 slides, with look "photos"/);

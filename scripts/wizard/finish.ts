@@ -118,7 +118,7 @@ const watch = (ctx: Ctx, slug: string) => `<div class="big"><video src="/video/$
 // `html`: the files and how they stand. `bar`: what is left to do, always in sight. `first`: whether the caption still asks for the main button.
 const filesPart = async (ctx: Ctx, s: Stand, first: boolean): Promise<{ html: string; bar: string }> => {
   const { slug } = s, film = !!s.story, what = film ? "video" : "slides", is = film ? "is" : "are", wrong = wentWrong(ctx, slug, MADE), head = `<h2>Final ${what}</h2>`;
-  const title = (s.story ?? s.carousel!).title || slug, ask = film ? `Make the video “${title}”? It takes ten minutes or more. ${HARD}` : `Make the slides for “${title}”? It takes a few minutes. ${HARD}`;
+  const title = ctx.memory.named(slug)?.name ?? ((s.story ?? s.carousel!).title || slug), ask = film ? `Make the video “${title}”? It takes ten minutes or more. ${HARD}` : `Make the slides for “${title}”? It takes a few minutes. ${HARD}`;
   const failed = wrong ? `${note(`${wrong.state === "stopped" ? "This was stopped before it was done" : s.made ? `The ${what} ${is} ready, but could not be put in one folder` : s.unpassed && film ? "The video was made, but it has not passed the automatic check" : `The ${what} could not be made`}.`, "wrong")}${said(wrong)}${s.story ? stillsWrong(slug, voiceStands(ctx.root, slug, s.story).failed) : ""}` : "";
   const seen = !s.there ? "" : film ? watch(ctx, slug) : swipe(slug, picturesOf(ctx.root, slug, "carousel"), (n) => s.carousel!.slides[n - 1]?.alt?.trim() || `Slide ${n}`);
   // Which of the two it is, where the files tell. For slides they don't.

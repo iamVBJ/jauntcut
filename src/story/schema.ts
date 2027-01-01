@@ -23,7 +23,7 @@ export type Story = {
   map?: Box; // the part of the world the story needs, with room to spare; none if no scene draws a map
   borders?: { countries: string[]; about?: string[] }; // countries to draw, by their usual English names. about: disputed places it is about, though the script names none
   series?: Series; // the row of posts it belongs to, and which one it is
-  seconds?: [number, number]; // how long its style asks it to be; without one it is as long as any other
+  seconds?: [number, number]; // only in stories begun before January 2027, when a style set the length. Nothing reads it any more
   lines: StoryLine[];
   questions?: Question[]; // the script check needs them; stories recorded before it have none
   sources: Source[];

@@ -19,6 +19,7 @@ export const postsMade = async ({ root, memory }: Pick<Ctx, "root" | "memory">):
         if (p.title?.trim()) one.title = p.title.trim();
         if ("series" in p && p.series) one.series = p.series;
       }
+      one.title = memory.named(slug)?.name ?? one.title;
     } catch { /* its own page says what is wrong with it */ }
     try {
       one.style = styleOf(root, slug)?.id;

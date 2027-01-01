@@ -60,7 +60,7 @@ ideas -> you pick -> script -> script check -> you approve -> map -> scenes -> s
 Worth knowing:
 
 - **A script has to explain, not only surprise.** List what a viewer will ask under `questions`
-  and point each one at the words that answer it. The check wants at least 5 answered, 75 to
+  and point each one at the words that answer it. The check wants at least 5 answered, 60 to
   120 seconds, and a source for every line with a number. A question may be left open with a
   reason. The check only proves the words are there; you judge whether they answer it.
 - **One scene can hold several lines.** Mark a line `stay: true` and it plays in the scene of
@@ -303,7 +303,7 @@ that was sorted in before a rename.
 | Styles and series | `scripts/styles.ts`, `scripts/wizard/styles-page.ts`, `series.ts`, `made.ts`, `style-picture.ts`, `style-thumb.ts` | the collection, the series, which posts were made in each, and the picture a style is shown with |
 | Put away for now | `scripts/later.ts` | what is built and not shown: how posts did. Set `views` to true and all of it is back |
 | Languages | `src/language.ts`, `src/devanagari.ts`, `src/numbers.ts` | speaking speed, dates, typefaces and numbers in words, for English, Hindi and Marathi |
-| Start, rename and file away | `scripts/new-topic.ts`, `start-topic.ts`, `rename-topic.ts`, `post-topic.ts`; `topic-files.ts` knows what belongs to a topic | makes a new topic, gives one another name, and moves a finished one out of the way and back |
+| Start, rename and file away | `scripts/new-topic.ts`, `start-topic.ts`, `rename-topic.ts`, `post-topic.ts`; `filing.ts` archives, restores and deletes, also for the app; `topic-files.ts` knows what belongs to a topic | makes a new topic, gives one another name, and moves a finished one out of the way and back |
 | Which reels | `scripts/reels.ts` | finds the reels a command is to work on, and says why one can't be used |
 | Topic lists | `scripts/topics.ts`, `topic-list.ts` | scans `topics/` and writes `src/topics.generated.ts` for the commands, without the designs, and `src/designs.generated.ts` for the studio, with them |
 | The wall around a design | `scripts/drawing.ts`, `walls.ts`, `bundle.ts`, `browser.sh`, `browser.sb`, `remotion.config.ts` | a design is code: it runs only in a browser that is locked in by macOS, with one post in its page |
@@ -418,7 +418,7 @@ Raw footage is never uploaded: all picture analysis runs on this Mac.
 | Photos: where from, which licences, credits | `scripts/photos.ts`, `scripts/photo-rules.ts`, `src/photos.ts` | `npm run story-test` and `npm run carousel-test` |
 | What a carousel may contain, or its checks | `src/carousel/`, `scripts/carousel-rules.ts`, `scripts/photo-rules.ts` | `npm run carousel-test` |
 | Packing a post, or its checks | `scripts/post-*.ts`, `scripts/pack*.ts` | `npm run posting-test` |
-| Starting, renaming and filing away | `scripts/new-topic.ts`, `rename-topic.ts`, `post-topic.ts`, `topic-files.ts`, `topics/_template/`, `scripts/reels.ts` | `npm run topic-test` and `npm run path-test` |
+| Starting, renaming and filing away | `scripts/new-topic.ts`, `rename-topic.ts`, `post-topic.ts`, `filing.ts`, `topic-files.ts`, `topics/_template/`, `scripts/reels.ts` | `npm run topic-test` and `npm run path-test` |
 | What an assistant app may do | `scripts/mcp*.ts` | `npm run mcp-test` |
 | A title, transition or colour look | `src/schema.ts`, then `src/Reel.tsx` or `src/Media.tsx` | `npm run title-test` and `npm run regress -- compare` |
 | Speed, ramps or slow motion | `src/lib.ts` | `npm run timing-test` |

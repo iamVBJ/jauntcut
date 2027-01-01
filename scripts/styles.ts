@@ -3,26 +3,31 @@
 import { z } from "zod";
 import { MOST_SLIDES } from "../src/carousel/schema";
 
-export const POSSIBLE = [60, 120]; // seconds. Without a style a video is as long as script-rules.ts says
 export const SLIDES = [5, MOST_SLIDES]; // slides, as directions have them
 const LONGEST = 300, MOST = 12;
+export const SHORT = { name: 40, says: 160 }; // characters
 const said = (most = LONGEST) => z.string().trim().min(1, "is empty").max(most, `is over ${most} characters`), list = (least: number) => z.array(said()).min(least, least === 1 ? "needs at least one" : `needs at least ${least}`).max(MOST, `has over ${MOST}`);
-export const STYLE = z.strictObject({
-  name: said(40), says: said(160), // one sentence on what it is
+// Styles of videos kept before January 2027 say how long one is to be. That is up to its story now (script-rules.ts), so it is left out as they are read.
+export const withoutLength = <T>(s: T): T => {
+  if (!s || typeof s !== "object" || "for" in s || !("seconds" in s)) return s;
+  const { seconds: _, ...rest } = s;
+  return rest as T;
+};
+export const STYLE = z.preprocess(withoutLength, z.strictObject({
+  name: said(SHORT.name), says: said(SHORT.says), // one sentence on what it is
   holds: said(), // what holds it together
   told: list(3), // the order it is told in, step by step
   pictures: z.enum(["drawn", "photos", "both"]), shown: said(), // what the pictures are of, and for both, what each is for
   words: z.strictObject({ size: z.enum(["whole", "short"]), place: z.enum(["free", "fixed"]), how: said() }), // short: two to four words at a time
   tone: z.enum(["serious", "playful"]), movement: said(),
   frame: z.enum(["none", "series"]), // series: its name, the number and a line that shows how far it is
-  seconds: z.tuple([z.number().int(), z.number().int()]),
   good: list(1), never: z.array(said()).max(MOST), // subjects
   avoid: z.array(said()).max(MOST), // what would make it look like somebody else's
-});
+}));
 export type Style = z.infer<typeof STYLE>;
 // The same for a carousel. Nothing moves in one, and it is drawn or real photos, never both.
 export const DECK = z.strictObject({
-  for: z.literal("carousel"), name: said(40), says: said(160), holds: said(), told: list(3),
+  for: z.literal("carousel"), name: said(SHORT.name), says: said(SHORT.says), holds: said(), told: list(3),
   pictures: z.enum(["drawn", "photos"]), shown: said(), words: z.strictObject({ place: z.enum(["free", "fixed"]), how: said() }), tone: z.enum(["serious", "playful"]),
   slides: z.tuple([z.number().int(), z.number().int()]), good: list(1), never: z.array(said()).max(MOST), avoid: z.array(said()).max(MOST),
 });
@@ -37,7 +42,7 @@ export type Row = { id: number; name: string; style: string; next: number }; // 
 // As the form in wizard/style-form.ts calls them.
 const NAMES: Record<string, string> = {
   name: "Name", says: "Short description", holds: "In every picture", told: "Order of the story", pictures: "Pictures", shown: "What the pictures show", words: "Text style", size: "Text on screen", place: "Text position",
-  tone: "Tone", movement: "Movement", frame: "Series label", seconds: "The length", slides: "The number of slides", for: "What it is for", good: "Good for", never: "Not good for", avoid: "Never use",
+  tone: "Tone", movement: "Movement", frame: "Series label", slides: "The number of slides", for: "What it is for", good: "Good for", never: "Not good for", avoid: "Never use",
 };
 const nameOf = (field: string, deck: boolean) => (deck && field === "holds" ? "On every slide" : NAMES[field]);
 // A style that speaks of these would be telling the assistant how to treat what is not its business. A list of words finds
@@ -54,10 +59,11 @@ export const styleProblems = (given: unknown): string[] => {
     const at = String((i.path[0] === "words" && i.path[1]) || (i.path[0] ?? "")), what = nameOf(at === "how" ? "words" : at, deck) ?? "The style", missing = i.code === "invalid_type" || i.code === "invalid_value";
     return `${what} ${missing ? "is missing or can’t be read" : i.message}`;
   }))];
-  const s: AnyStyle = p.data, wrong: string[] = [], [least, most] = isDeck(s) ? s.slides : s.seconds;
+  const s: AnyStyle = p.data, wrong: string[] = [];
   if (isDeck(s)) {
+    const [least, most] = s.slides;
     if (least < SLIDES[0] || most > SLIDES[1] || least > most) wrong.push(`It has ${least} to ${most} slides. Use ${SLIDES.join(" to ")}, smaller number first`);
-  } else if (least < POSSIBLE[0] || most > POSSIBLE[1] || least > most) wrong.push(`The length is ${least} to ${most} seconds. Use ${POSSIBLE.join(" to ")}, smaller number first`);
+  }
   if (!isDeck(s) && s.words.size === "short" && s.words.place === "free") wrong.push("If you show a few words at a time, choose “Always the same place”");
   const other = Object.entries(s).flatMap(([k, v]) => { const m = textsOf(v).map((t) => NOT_ITS_OWN.exec(t)?.[0]).find(Boolean); return m ? [`Remove “${m}” from ${nameOf(k, deck)}. A style can’t change how sources, credits and checks work`] : []; });
   return [...wrong, ...other];
@@ -70,5 +76,5 @@ export const sayStyle = (s: AnyStyle): string => [
   `Name: ${s.name}. ${s.says}`, `What holds it together: ${s.holds}`, `How it is told, in this order:\n${s.told.map((t, i) => `  ${i + 1}. ${t}`).join("\n")}`,
   `Pictures: ${PICTURES[s.pictures].toLowerCase()}. ${s.shown}`,
   `Words on the screen: ${isDeck(s) ? "" : s.words.size === "short" ? "two to four at a time, as they are spoken, " : "each line whole, "}${s.words.place === "fixed" ? "always in one place" : "where the picture leaves room"}. ${s.words.how}`,
-  `Tone: ${s.tone}`, ...(isDeck(s) ? [`Length: ${s.slides.join(" to ")} slides`] : [`Movement: ${s.movement}`, `Steady frame: ${s.frame === "series" ? "the name and number of the series, and a line that shows how far it is, in every scene" : "none"}`, `Length: ${s.seconds.join(" to ")} seconds`]), `Good for: ${s.good.join("; ")}`, ...(s.never.length ? [`Never for: ${s.never.join("; ")}`] : []), ...(s.avoid.length ? [`Never use: ${s.avoid.join("; ")}`] : []),
+  `Tone: ${s.tone}`, ...(isDeck(s) ? [`Length: ${s.slides.join(" to ")} slides`] : [`Movement: ${s.movement}`, `Steady frame: ${s.frame === "series" ? "the name and number of the series, and a line that shows how far it is, in every scene" : "none"}`]), `Good for: ${s.good.join("; ")}`, ...(s.never.length ? [`Never for: ${s.never.join("; ")}`] : []), ...(s.avoid.length ? [`Never use: ${s.avoid.join("; ")}`] : []),
 ].join("\n");

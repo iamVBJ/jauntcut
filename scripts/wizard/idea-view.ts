@@ -33,7 +33,7 @@ export const coveredBy = (ctx: Pick<Ctx, "root" | "memory">, k: KeptIdea, notes:
     if (there) there.said = n;
     else if (n.same) all.set(n.post, { post: n.post, title: n.title, why: n.why, said: n });
   }
-  return [...all.values()];
+  return [...all.values()].map((c) => ({ ...c, title: ctx.memory.named(c.post)?.name ?? c.title }));
 };
 // One warning, however many posts it is about. Two of them can have one title: then their short names tell them apart.
 export const coveredNote = (ctx: Pick<Ctx, "root">, [c, ...others]: ReturnType<typeof coveredBy>) => {

@@ -79,7 +79,7 @@ const wrongWithStyle = (p: Plan, { care, style: chosen, styles = {} }: About): s
   return wrong;
 };
 const wrongWithOne = (p: Plan, about: About): string[] => {
-  const { idea, care, language, notes } = about, told = p.style === undefined ? undefined : about.styles?.[p.style], length = told && !isDeck(told) ? told.seconds : SECONDS;
+  const { idea, care, language, notes } = about, told = p.style === undefined ? undefined : about.styles?.[p.style];
   const wrong: string[] = [], say = (s: string) => wrong.push(s), unit = unitOf(p), n = p.parts.length, most = p.kind === "carousel" ? MOST_SLIDES : MOST_SCENES, first = p.parts[0], firstWords = first?.says.trim().split(/\s+/).filter(Boolean).length ?? 0;
   if (n < LEAST || n > most) say(`${n} ${unit}s, ${LEAST} to ${most} are possible`);
   if (!first?.says.trim() || !p.parts.at(-1)?.says.trim()) say("the first and the last need words");
@@ -90,7 +90,7 @@ const wrongWithOne = (p: Plan, about: About): string[] => {
     if (p.sort === "trip" && idea.kind !== "trip") say("only a trip idea can be told day by day");
   } else {
     if (p.seconds === undefined) say("a video needs its length in seconds");
-    else if (p.seconds < length[0] || p.seconds > length[1]) say(`${p.seconds} seconds, ${length.join(" to ")} are possible`);
+    else if (p.seconds < SECONDS[0] || p.seconds > SECONDS[1]) say(`${p.seconds} seconds, ${SECONDS.join(" to ")} are possible`);
     if (p.sort) say("only a carousel has a sort");
   }
   const photos = p.parts.flatMap((x, i) => (x.photo ? [{ id: x.photo.id, at: i + 1 }] : []));

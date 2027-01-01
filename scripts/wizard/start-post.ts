@@ -42,7 +42,7 @@ const build = async ({ root, memory, now }: Ctx, k: KeptIdea, slug: string, { ki
     await startTopic(slug, kind, { idea: { ...idea, ...(language === "en" ? {} : { language }) } as KeptIdea["idea"], list: k.list }, root);
     if (kind === "story") {
       const { voice: __, language: ___, ...s } = await loadStory(root, slug);
-      const story = { ...s, ...(language === "en" ? {} : { language }), voice: memory.choices().narrators[language], ...(style && !isDeck(style.style) ? { seconds: style.style.seconds } : {}) };
+      const story = { ...s, ...(language === "en" ? {} : { language }), voice: memory.choices().narrators[language] };
       saveStory(root, slug, story);
       if (series !== undefined) last = () => {
         const it = memory.series().find((x) => x.id === series);

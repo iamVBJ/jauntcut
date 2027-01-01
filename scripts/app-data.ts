@@ -8,6 +8,7 @@ import type { Story } from "../src/story/schema";
 import { isFresh } from "../src/story/sound";
 import { ALTS, hasPhotos } from "./alts";
 import { checkCarousel } from "./carousel-rules";
+import { titleOfFiled } from "./filing";
 import { type Idea, rankIdeas } from "./idea-rules";
 import { type Kind, SLUG } from "./mcp-files";
 import { type Memory, postedIn, resultsIn } from "./memory";
@@ -26,8 +27,8 @@ import type { Approvable, Look } from "./wizard/types";
 
 export type Picture = { n: number; file: string; made: number }; // n: its line or slide. made: when, so that one drawn again is told apart
 // video: when it was made. older: what of the post changed since then, so none if it is of the post as it is.
-// outside: it was not started in Create post. unchecked: its pictures have not passed as they are. silent: no voice is recorded. failed: they were checked as they are, and something is wrong. changed: when one of its own files was last changed. out: where it was posted, and on which day. look: only where the files or the wizard tell. count: its lines or slides. todo: what the wizard needs approved next, or "files" once all is.
-export type Card = Omit<Step, "phase"> & { slug: string; phase: Step["phase"] | "unread"; title: string; words?: string; pictures: Picture[]; video?: number; older: string[]; look?: Look; count?: number; todo?: Approvable | "files"; outside?: boolean; unchecked?: boolean; silent?: boolean; failed?: boolean; changed?: number; out?: { where: string; day: string }[] };
+// outside: it was not started in Create post. unchecked: its pictures have not passed as they are. silent: no voice is recorded. paid: it has recordings. footage: clips of your own are in its folder. first: the title in its files, when the person gave it another name, and about: what they say about it. failed: they were checked as they are, and something is wrong. changed: when one of its own files was last changed. out: where it was posted, and on which day. look: only where the files or the wizard tell. count: its lines or slides. todo: what the wizard needs approved next, or "files" once all is.
+export type Card = Omit<Step, "phase"> & { slug: string; phase: Step["phase"] | "unread"; title: string; first?: string; about?: string; footage?: boolean; words?: string; pictures: Picture[]; video?: number; older: string[]; look?: Look; count?: number; todo?: Approvable | "files"; outside?: boolean; unchecked?: boolean; silent?: boolean; paid?: boolean; failed?: boolean; changed?: number; out?: { where: string; day: string }[] };
 export type Fix = { about: "Text" | "Pictures" | "Slides"; at?: number; text: string }; // at: which line or slide
 export type Stage = { name: string; state: "done" | "fix" | "open"; says: string };
 export type Hand = { caption: string; alts: string[]; packed: boolean; freshUntil?: string; undated?: number; title?: string };
@@ -73,6 +74,7 @@ const outAt = (root: string, slug: string, memory?: Memory) => {
 const cardOf = async (slug: string, root: string, now: Date, memory?: Memory): Promise<Card> => {
   const kind = kindIn(join(root, "topics", slug)), pictures = picturesOf(root, slug, kind), video = kind === "carousel" ? undefined : statSync(join(root, videoOf(slug)), { throwIfNoEntry: false })?.mtimeMs;
   const older = kind && video !== undefined ? changedSince(root, slug, kind, videoOf(slug)) : [], has = (f: string) => existsSync(join(root, "topics", slug, f)), made = kind === "story" || kind === "carousel";
+  const called = memory?.named(slug), held = heldIn(join(root, "topics", slug)), names = (title?: string) => ({ title: called?.name ?? (title?.trim() || slug), ...(called ? { first: title?.trim() || slug, about: called.says } : {}) });
   const look = made ? (memory?.post(slug)?.look ?? (has("photos.json") ? "photos" : has(kind === "story" ? "scenes.tsx" : "slides.tsx") ? "drawn" : undefined)) : undefined;
   let said: Story | Carousel | undefined;
   try {
@@ -81,14 +83,26 @@ const cardOf = async (slug: string, root: string, now: Date, memory?: Memory): P
     const words = saidIn(said)[0], count = said && saidIn(said).length;
     // A line that was cut leaves its still behind.
     const todo = made && memory ? await stateOf(memory, root, slug).then((s) => s.next ?? "files", () => undefined) : undefined;
-    return { slug, ...step, title: said?.title?.trim() || slug, words, pictures: pictures.filter((p) => count === undefined || p.n <= count), video, older, look, count, todo, outside: made && !!memory && !memory.post(slug), unchecked: kind === "story" && has("scenes.tsx") && !checkedIn(root, slug, "checked.txt"), silent: kind === "story" && !has("voice.json"), failed: kind === "story" && checkedIn(root, slug, "failed.txt"), changed: changedIn(root, slug), ...(step.phase === "out" ? { out: outAt(root, slug, memory) } : {}) };
+    return { slug, ...step, ...names(said?.title), ...held, words, pictures: pictures.filter((p) => count === undefined || p.n <= count), video, older, look, count, todo, outside: made && !!memory && !memory.post(slug), unchecked: kind === "story" && has("scenes.tsx") && !checkedIn(root, slug, "checked.txt"), silent: kind === "story" && !has("voice.json"), failed: kind === "story" && checkedIn(root, slug, "failed.txt"), changed: changedIn(root, slug), ...(step.phase === "out" ? { out: outAt(root, slug, memory) } : {}) };
   } catch (e) {
-    return { slug, kind, phase: "unread", title: said?.title?.trim() || slug, stage: `can't be read: ${(e as Error).message.split("\n").find((l) => l.trim()) ?? "no reason given"}`, next: "", notes: [], pictures, video, older, look, changed: changedIn(root, slug) };
+    return { slug, kind, ...held, phase: "unread", ...names(said?.title), stage: `can't be read: ${(e as Error).message.split("\n").find((l) => l.trim()) ?? "no reason given"}`, next: "", notes: [], pictures, video, older, look, changed: changedIn(root, slug) };
   }
 };
 
-export const slugsIn = (root: string) => (existsSync(join(root, "topics")) ? readdirSync(join(root, "topics"), { withFileTypes: true }) : []).filter((d) => d.isDirectory() && SLUG.test(d.name)).map((d) => d.name).sort();
+// `folder`: posted/ for those that are archived.
+export const slugsIn = (root: string, folder: "topics" | "posted" = "topics") => (existsSync(join(root, folder)) ? readdirSync(join(root, folder), { withFileTypes: true }) : []).filter((d) => d.isDirectory() && SLUG.test(d.name)).map((d) => d.name).sort();
 export const cards = (root: string, now: Date, memory?: Memory) => Promise.all(slugsIn(root).map((s) => cardOf(s, root, now, memory)));
+// An archived post, read and not run. `paid`: it has recordings.
+// `footage`: clips or photos of your own that were put there, which may be nowhere else. `isOut`: it was noted as posted.
+export type FiledPost = { slug: string; title: string; kind?: Kind; paid: boolean; footage?: boolean; video?: number; isOut?: boolean };
+const heldIn = (dir: string) => ({
+  paid: existsSync(join(dir, "voice.json")) || list(join(dir, "takes")).some((f) => /^(paid|line|unused)-/.test(f)),
+  footage: list(join(dir, "raw")).some((f) => !f.startsWith(".")),
+});
+export const filedPosts = (root: string, memory?: Memory): FiledPost[] => slugsIn(root, "posted").map((slug) => {
+  const dir = join(root, "posted", slug, "topic"), video = [`out/${slug}.mp4`, `out/instagram/${slug}.mp4`].map((f) => statSync(join(root, "posted", slug, f), { throwIfNoEntry: false })?.mtimeMs).find((t) => t !== undefined);
+  return { slug, title: memory?.named(slug)?.name ?? titleOfFiled(root, slug) ?? slug, kind: kindIn(dir), ...heldIn(dir), video, isOut: outAt(root, slug, memory).length > 0 };
+});
 export const filedIn = (root: string) => list(join(root, "posted")).filter((s) => SLUG.test(s)).sort();
 
 const seconds = (to: number) => `${Math.round(to)} seconds`;

@@ -572,7 +572,7 @@ test("the page of photos shows licence and credit, and nothing a stranger wrote 
   assert.ok(!html.includes("<script>") && !html.includes("Bo <i>") && !html.includes("<b>this high"));
   w.memory.addJob({ kind: "pick-photos", what: "x", slug: "tide" }, w.ctx.now);
   w.memory.changeJob(1, { state: "done", result: { picked: "no" } });
-  assert.match(await w.page(), /Approve the photos/, "a result that makes no sense doesn't break the page");
+  assert.match(await w.page(), /data-do="look\/approve-photos"/, "a result that makes no sense doesn't break the page");
   const without = await world({ look: "photos", assistant: "signedout" }).page();
   assert.match(without, /is not signed in[^]*href="\/settings\?part=assistant"/);
 });
@@ -1633,7 +1633,7 @@ test("an approved design is never written over by a job that goes on, and approv
   assert.equal(w.memory.job(other)!.state, "paused", "only jobs of this step are closed");
   w.memory.changeJob(other, { state: "done" });
   assert.ok(!(await w.page()).includes(`data-job="${w.j.id}"`), "no Continue on it");
-  assert.match(await w.page(), /Design 1<\/b> <span class="tag green">Current<\/span>[^]*You asked: Calm\. You approved it/);
+  assert.match(await w.page(), /Design 1<\/b> <span class="tag grey">Current<\/span>[^]*You asked: Calm\. You approved it/);
   // Even if it is continued all the same, from a page that was still open.
   w.goOn();
   const liked = w.read(".cache/designs/tide/1/scenes.tsx"), about = w.read(".cache/designs/tide/1/about.json");
@@ -1749,7 +1749,7 @@ test("credits that leave the caption no room are told on the photos page, with t
   const over = await withPhotos("a".repeat(room + 7)), page = await over.page(), approve = async (w: typeof over) => w.does("approve-photos", { print: (await stateOf(w.memory, w.root, "tide")).prints.photos });
   assert.match(page, /The caption and the photo credits have 2,207 characters together\. The limit is 2,200\. Shorten the caption by 7 characters, or remove a photo/);
   assert.match(page, /href="\/create\/tide\/words"/);
-  assert.deepEqual(barOf(page), { says: "The caption is too long for the photo credits", buttons: ["main, off: Approve the photos"] });
+  assert.deepEqual(barOf(page), { says: "The caption is too long for the photo credits", buttons: ["main, off: Next"] });
   await assert.rejects(approve(over), /Shorten the caption by 7 characters/);
   // To the letter: this is just what the export refuses, and one that fits is let through.
   const fits = await withPhotos("a".repeat(room));
@@ -1796,10 +1796,10 @@ test("a photo story is told when its credits leave a short caption, and stopped 
   while (letters() >= 500) many(++n);
   assert.ok(letters() > 0);
   assert.match(await w.page(), new RegExp(`Only ${letters()} are left for the caption`));
-  assert.doesNotMatch(await w.page(), /disabled[^>]*>(?:<svg.*?<\/svg><span>)?Approve the photos/);
+  assert.doesNotMatch(await w.page(), /data-do="look\/approve-photos"[^>]* disabled/);
   while (letters() > 0) many(++n);
   assert.match(await w.page(), /No room is left for a caption/);
-  assert.deepEqual(barOf(await w.page()).buttons, ["main, off: Approve the photos"]);
+  assert.deepEqual(barOf(await w.page()).buttons, ["main, off: Next"]);
   await assert.rejects(approve(), /No room is left for a caption/);
 });
 
@@ -2095,7 +2095,7 @@ test("a post with photos has two parts, and the second opens once the photos are
   const done = '<span>1. Choose photos</span><span class="hid">, approved</span></a>';
   assert.equal(await nav(), `<a href="/create/tide/look?show=photos">${done}<a href="/create/tide/look" aria-current="page">2. Look at the pictures</a>`);
   assert.equal(await nav("show=photos"), `<a href="/create/tide/look?show=photos" aria-current="page">${done}<a href="/create/tide/look">2. Look at the pictures</a>`);
-  assert.deepEqual(barOf(await w.page("show=photos")), { says: "You approved the photos", buttons: ["main: Continue to the pictures"] });
+  assert.deepEqual(barOf(await w.page("show=photos")), { says: "You approved the photos", buttons: ["main: Next"] });
   const drawn = world({ design: DRAWN });
   await drawn.approve("words");
   assert.doesNotMatch(await drawn.page(), /class="seg"/);
@@ -2116,13 +2116,13 @@ test("pictures that are out of date are said once, at the top, with the one butt
   assert.deepEqual(barOf(await w.page()), { says: "1 problem to fix", buttons: ["quiet: Make the pictures again", "main: Fix the problem"] });
   assert.match(await w.page(), /<div class="big" data-beside="picture-2"><img/, "the page opens at what is to be fixed");
   w.drawn();
-  assert.deepEqual(barOf(await w.page()), { says: "Ready to approve", buttons: ["main: Approve the design"] });
+  assert.deepEqual(barOf(await w.page()), { says: "Ready to approve", buttons: ["main: Next"] });
   const id = w.memory.addJob({ kind: "design", what: "Making the design", slug: "tide" }, w.ctx.now);
   w.memory.changeJob(id, { state: "going" });
-  assert.deepEqual(barOf(await w.page()).buttons, ["main, off: Approve the design"], "while it works");
+  assert.deepEqual(barOf(await w.page()).buttons, ["main, off: Next"], "while it works");
   w.memory.changeJob(id, { state: "done" });
   await w.approve("look");
-  assert.deepEqual(barOf(await w.page()), { says: "You approved the design", buttons: ["main: Continue to Voice"] });
+  assert.deepEqual(barOf(await w.page()), { says: "You approved the design", buttons: ["main: Next"] });
 });
 
 test("that the post's file was edited outside is asked before a design is made or changed, and stands nowhere on the page", async () => {
@@ -2167,7 +2167,7 @@ test("photos named by hand stand in one grid with a short credit, and the list s
   assert.equal(grid.match(/<li>Photo by [^<]+<\/li><li><a href="[^"]+"[^>]*>Licence: CC BY 4\.0<\/a><\/li><li><a href="[^"]+"[^>]*>See the original photo<\/a><\/li><li>Edges cut off<\/li>/g)!.length, 2);
   for (const n of [1, 2]) assert.match(paneOf(html, "photo", n), /Jauntcut does not know which photo belongs here/);
   assert.doesNotMatch(html, /No photo chosen/);
-  assert.deepEqual(barOf(html), { says: "2 photos in this post", buttons: ["main: Approve the photos"] });
+  assert.deepEqual(barOf(html), { says: "2 photos in this post", buttons: ["main: Next"] });
   const above = (page: string) => page.split('<div class="lines')[0];
   assert.match(above(html), /This post already has 2 photos\. They are below the list, because Jauntcut does not know which line they are for\./);
   assert.doesNotMatch(html, /No other photos yet/, "there is no first one");
@@ -2214,14 +2214,14 @@ test("what is left to do with the photos stands in the bar, with the one next st
   assert.deepEqual(await bar(), { says: "Choose at least one photo first", buttons: [`main: Let ${ASSISTANT.name} choose the photos`] });
   assert.match(bare(await w.page()), />Search again for all lines</, "it can still be searched for again");
   w.onList({ "line-1": photo("commons-1") });
-  assert.deepEqual(await bar(), { says: "1 of 2 lines has a photo", buttons: ["main: Approve the photos"] });
+  assert.deepEqual(await bar(), { says: "1 of 2 lines has a photo", buttons: ["main: Next"] });
   assert.match(await w.page(), /data-ask="Line 2 has no photo\. Approve anyway\?"/);
   w.onList({ "line-1": photo("commons-1"), "line-2": photo("commons-2") });
-  assert.deepEqual(await bar(), { says: "2 of 2 lines have a photo", buttons: ["main: Approve the photos"] });
+  assert.deepEqual(await bar(), { says: "2 of 2 lines have a photo", buttons: ["main: Next"] });
   assert.doesNotMatch((await w.page()).split('<div class="bar">')[1], /data-ask/);
   const id = w.memory.addJob({ kind: "run", what: "Finding photos", slug: "tide" }, w.ctx.now);
   w.memory.changeJob(id, { state: "going" });
-  assert.deepEqual((await bar()).buttons, ["main, off: Approve the photos"]);
+  assert.deepEqual((await bar()).buttons, ["main, off: Next"]);
 });
 
 test("a photo that was chosen in the browser is kept whole, and put where it belongs", async () => {

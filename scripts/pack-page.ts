@@ -47,14 +47,14 @@ export const stepsPage = ({ ready: r, files, song, freshUntil, undated, title }:
 
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>How to post ${safe(name)}</title>
 <style>
-:root{color-scheme:light;--ink:#16232C;--slate:#51636F;--pane:#E3F0F4;--green:#0F6B4C;--greent:#DCEEE6;--line:#D5E2E7}
+:root{color-scheme:light;--ink:#16232C;--slate:#51636F;--pane:#E3F0F4;--link:#1D5870;--soft:#DCE9EF;--line:#D5E2E7}
 *{box-sizing:border-box}body{font:400 17px/1.5 "Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif;color:var(--ink);background:#fff;margin:0}
 main+.pictures+main>h2:first-child{margin-top:0;padding-top:0;border:0}main{max-width:800px;margin:0 auto;padding:32px 24px 64px}h1,h2,h3{font-weight:600;overflow-wrap:anywhere}h1{font-size:31px;line-height:1.2;margin:0 0 6px}h2{font-size:25px;line-height:1.25;margin:44px 0 16px;padding-top:32px;border-top:1px solid var(--line)}h3{font-size:16px;margin:18px 0 4px}p{margin:4px 0}.soft{color:var(--slate)}
 .pictures{background:var(--pane)}.pictures>div{display:flex;gap:14px;overflow-x:auto;max-width:800px;margin:0 auto;padding:20px 24px}figure{margin:0;flex:0 0 135px}img{width:135px;display:block;border-radius:6px}figcaption{font-size:13px;color:var(--slate);margin-top:6px;overflow-wrap:anywhere}
 .warn{background:#FFF0C2;border-radius:8px;padding:10px 14px;margin:14px 0 0}
-ol{list-style:none;counter-reset:n;padding:0;margin:0}li{counter-increment:n;position:relative;padding:3px 0 22px 48px}li::before{content:counter(n);position:absolute;left:0;top:0;width:32px;height:32px;border-radius:50%;background:var(--greent);color:var(--green);font:600 16px/32px "Avenir Next",Avenir,system-ui,sans-serif;text-align:center}
+ol{list-style:none;counter-reset:n;padding:0;margin:0}li{counter-increment:n;position:relative;padding:3px 0 22px 48px}li::before{content:counter(n);position:absolute;left:0;top:0;width:32px;height:32px;border-radius:50%;background:var(--soft);color:var(--link);font:600 16px/32px "Avenir Next",Avenir,system-ui,sans-serif;text-align:center}
 .words{white-space:pre-wrap;overflow-wrap:anywhere}.copy{background:var(--pane);border-radius:8px;padding:14px 16px;margin:8px 0}
-button{font:500 16px/24px "Avenir Next",Avenir,system-ui,sans-serif;color:var(--green);background:#fff;border:0;border-radius:8px;min-height:44px;padding:8px 16px;margin-top:10px;cursor:pointer}button:hover{background:var(--greent)}button:focus-visible{outline:3px solid #FFCF4A;outline-offset:2px;box-shadow:0 0 0 2px var(--ink)}
+button{font:500 16px/24px "Avenir Next",Avenir,system-ui,sans-serif;color:var(--link);background:#fff;border:0;border-radius:8px;min-height:44px;padding:8px 16px;margin-top:10px;cursor:pointer}button:hover{background:var(--soft)}button:focus-visible{outline:3px solid #FFCF4A;outline-offset:2px;box-shadow:0 0 0 2px var(--ink)}
 </style>
 <main style="padding-bottom:24px"><h1>How to post ${safe(name)}</h1>
 <p class="soft">Everything you need is in this folder. Nothing is posted yet.</p>

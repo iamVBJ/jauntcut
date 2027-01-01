@@ -11,7 +11,7 @@ import { appServer } from "./app";
 import { LEARN } from "./learn-client";
 import type { Style } from "./styles";
 import { chosen, frameOf, keepPost, MOST_SEEN, postIn, putStill, type Still, STILL_BYTES, stillsOf } from "./wizard/learn-files";
-import { learnJobs, lengthFrom, type Taught } from "./wizard/learn-jobs";
+import { learnJobs, type Taught } from "./wizard/learn-jobs";
 import { dropDraft, DRAFTS, putSlide } from "./wizard/study-files";
 import { keepStyle } from "./wizard/style-keep";
 import { THUMBS } from "./wizard/style-thumb";
@@ -94,9 +94,6 @@ test("a still is a real picture, within three minutes, in a draft of its own, an
   assert.throws(() => put(6), /isn’t there/, "one still on its way doesn't bring it back");
   assert.ok(!existsSync(join(root, DRAFTS, DRAFT)));
 });
-test("how long a video in the style is to be follows the one it came from, within what is possible", () => {
-  for (const [s, r] of [[20, [60, 75]], [70, [65, 80]], [90, [80, 100]], [180, [105, 120]]] as const) assert.deepEqual(lengthFrom(s), r, String(s));
-});
 test("two pictures are told apart by how much of them is another", () => {
   const { far, grey } = runInContext(`${LEARN.slice(0, LEARN.indexOf("const CUT"))};({ far, grey })`, createContext({ Uint8Array, Math })) as { far: (a: Uint8Array, b: Uint8Array, by: number) => number; grey: (d: number[]) => Uint8Array };
   const a = new Uint8Array(100).fill(50), b = a.slice().fill(90, 0, 30);
@@ -145,7 +142,7 @@ test("a link opens the post in a sealed frame, and only that page may show its s
     assert.deepEqual([...body.matchAll(/data-watch-do="(video|carousel)"[^>]*>([^<]*)/g)].map((m) => [m[1], m[2]]), [[as, `Take pictures of the ${as}`]], "one button to begin, for what the person said it is");
     assert.doesNotMatch(/<main[^]*<\/main>/.exec(body)![0], /Is it a video or a carousel|It’s a (video|carousel)/);
     assert.ok(body.includes(`<h1>Learn from a ${as}</h1>`));
-    assert.match(body, /When you save, up to four of them stay as the thumbnail of the style\. All others are deleted when you save the style or not, and at the latest after one day\./);
+    assert.match(body, /When you save, one of them stays as the picture of the style\. All others are deleted when you save the style or not, and at the latest after one day\./);
     if (site.includes("instagram")) assert.ok(body.includes(`href="/styles/learn/${as}?draft=${draftOf(go)}">Add ${as === "video" ? "a screen recording" : "screenshots"}</a>`));
   }
   assert.doesNotMatch((await w.get("/styles")).csp, /youtube|instagram|blob/);
@@ -223,7 +220,7 @@ test("the assistant has to see every still, and what it can't tell is no fault",
   assert.match(bad, /Always the same place/); assert.match(bad, /A style can’t change how/);
   assert.match(String(await use("save_style", { ...TAUGHT, size: null, place: null, how: null, tone: null, movement: null, holds: null, told: null })), /^Taken/);
 });
-const form = (job: number, more: object = {}) => ({ job, ...TAUGHT, told: TAUGHT.told!.join("\n"), good: "Journeys", never: "Recipes", avoid: "A red line", least: "60", most: "75", ...more });
+const form = (job: number, more: object = {}) => ({ job, ...TAUGHT, told: TAUGHT.told!.join("\n"), good: "Journeys", never: "Recipes", avoid: "A red line", ...more });
 const nothingLeft = (w: World, draft: string, job: number) => {
   assert.ok(!existsSync(join(w.root, DRAFTS, draft)), "its pictures are still there");
   assert.doesNotMatch(JSON.stringify([w.memory.job(job), w.memory.jobs()]), /71Iau3a2L6w|Some Maker|One line/);
@@ -231,13 +228,13 @@ const nothingLeft = (w: World, draft: string, job: number) => {
 };
 test("saved, it stands with the video styles under the name you gave it, and nothing else is left", async () => {
   const w = await world(), { draft, job } = await learned(w), { body } = await w.get(`/styles/learn/video?job=${job}`);
-  for (const t of ["Check the new style", 'value="One line through it all"', "Save the style", "Don’t save", "it may not work every time", `/styles/still/${draft}/0`, "2"]) assert.ok(body.includes(t), t);
+  for (const t of ["Check the new style", 'data-words="[{&quot;name&quot;:&quot;name&quot;,&quot;label&quot;:&quot;Name&quot;,&quot;value&quot;:&quot;One line through it all&quot;', "Save the style", "Don’t save", "it may not work every time", `/styles/still/${draft}/0`, "2"]) assert.ok(body.includes(t), t);
   assert.match((await w.get("/styles")).body, /A new style is ready\. Check it, then save it or not\. <a class="next" href="[^"]+">Check the style</);
-  for (const [more, why] of [[{ name: "" }, /Name is empty/], [{ least: "10" }, /Use 60 to 120/], [{ told: "one" }, /at least/]] as const) refused(await w.press("save", form(job, more)), why);
+  for (const [more, why] of [[{ name: "" }, /Name is empty/], [{ told: "one" }, /at least/]] as const) refused(await w.press("save", form(job, more)), why);
   assert.deepEqual([w.memory.styles().filter((s) => s.own), stillsOf(w.root, draft).length], [[], 20], "what is refused changes nothing");
   const { go } = await w.press("save", form(job, { name: "My line" })), own = w.memory.styles().filter((s) => s.own);
-  assert.equal(go, `/styles?style=${own[0].id}`, "to the style itself, chosen on the shelf");
-  assert.deepEqual([own.length, own[0].style.name, (own[0].style as Style).seconds, own[0].from], [1, "My line", [60, 75], { url: "https://www.youtube.com/watch?v=71Iau3a2L6w", by: "Some Maker", day: "2026-12-30" }]);
+  assert.equal(go, `/styles?style=${own[0].id}#style-${own[0].id}`, "to the style itself, chosen on the shelf");
+  assert.deepEqual([own.length, own[0].style.name, "seconds" in own[0].style, own[0].from], [1, "My line", false, { url: "https://www.youtube.com/watch?v=71Iau3a2L6w", by: "Some Maker", day: "2026-12-30" }]);
   nothingLeft(w, draft, job);
   assert.match((await w.get("/styles")).body, /<h2 class="s" id="name-[^"]+">My line<\/h2>[^]*Learned from <a href="https:\/\/www\.youtube\.com\/watch\?v=71Iau3a2L6w"[^>]*>a post by Some Maker</);
   refused(await w.press("save", form(job)), /already saved or deleted/);
@@ -249,7 +246,7 @@ test("what the pictures did not tell has to be filled in before it can be saved"
   assert.equal(body.match(/\(please fill in\)/g)?.length, 3);
   assert.match(body, /<details class="more"[^>]* open/, "the folded part stands open");
   refused(await w.press("save", form(job, { movement: "", tone: undefined })), /movement|move/i);
-  assert.equal((await w.press("save", form(job))).go, `/styles?style=${w.memory.styles().find((s) => s.own)!.id}`);
+  assert.equal((await w.press("save", form(job))).go, `/styles?style=${w.memory.styles().find((s) => s.own)!.id}#style-${w.memory.styles().find((s) => s.own)!.id}`);
 });
 test("thrown away, nothing is left, wherever it was", async () => {
   for (const state of ["done", "stopped", "failed", "going"] as const) {
@@ -324,13 +321,13 @@ test("the file with the link is the person's alone, and one changed by hand open
   assert.equal((await w.get(`/styles/learn/watch?draft=${DRAFT}`)).to, "/styles/learn");
 });
 
-// ---- the thumbnail ----
+// ---- its picture ----
 const COLOURS = ["red", "green", "blue", "yellow"], colour = (i: number) => jpegOf(COLOURS[Math.floor(i / 5)]);
-const cardOf = (html: string, name: string) => html.split("<button").find((a) => a.includes(`<b>${name}</b><small>`))!; // its tile on the shelf
-test("a saved style keeps one small collage of its video, and nothing else of the pictures", async () => {
+const cardOf = (html: string, name: string) => html.split("<article ").find((a) => a.includes(`>${name}</h2>`))!.split('class="st-tell"')[0]; // its picture on the Styles page
+test("a saved style keeps one small picture of its video, and nothing else of the pictures", async () => {
   const w = await world(), { draft, job } = await learned(w, {}, colour), r = await w.press("save", form(job, { name: "My line" }));
   const { id } = w.memory.styles().find((s) => s.own)!;
-  assert.deepEqual([r.go, r.say], [`/styles?style=${id}`, "“My line” is saved. Press “Create video” to use it"]);
+  assert.deepEqual([r.go, r.say], [`/styles?style=${id}#style-${id}`, "“My line” is saved. To use it, choose “Create video” in its menu"]);
   nothingLeft(w, draft, job);
   assert.deepEqual(readdirSync(join(w.root, THUMBS)), [`${id}.jpg`]);
   assert.deepEqual([statSync(join(w.root, THUMBS)).mode & 0o777, statSync(join(w.root, THUMBS, `${id}.jpg`)).mode & 0o777], [0o700, 0o600], "for this person alone");
@@ -341,7 +338,7 @@ test("a saved style keeps one small collage of its video, and nothing else of th
   symlinkSync(join(w.root, "mine.jpg"), join(w.root, THUMBS, "own-0123456789.jpg"));
   for (const p of ["own-0123456789", "sea-chart", `${id}.jpg`, `${id}/1`, `${id}/mine`, `${id}/drawn`, `${id}/mine/mine`, "..%2f..%2fmine", ""]) assert.equal((await w.get(`/styles/thumb/${p}`)).status, 404, p);
 });
-test("a post made in the style stands on its tile first, then the collage, then a cover", async () => {
+test("a post made in the style stands on its card first, then the picture it was learned with, then a cover", async () => {
   const w = await world(), { job } = await learned(w, {}, colour);
   await w.press("save", form(job, { name: "My line" }));
   const { id, style } = w.memory.styles().find((s) => s.own)!, card = async () => cardOf((await w.get("/styles")).body, "My line");
@@ -356,21 +353,21 @@ test("a post made in the style stands on its tile first, then the collage, then 
   rmSync(join(w.root, THUMBS), { recursive: true });
   assert.match(await card(), /<span class="face cover [^"]*"[^]*My line/, "as a style from before today");
 });
-test("a copy has a collage of its own, and each goes with its style", async () => {
+test("a copy has a picture of its own, and each goes with its style", async () => {
   const w = await world(), { job } = await learned(w, {}, colour), files = () => readdirSync(join(w.root, THUMBS)).sort();
   await w.press("save", form(job));
-  const first = w.memory.styles().find((s) => s.own)!.id, { go } = await w.press("copy", { id: first }, {}, "styles"), copy = go!.split("=")[1];
+  const first = w.memory.styles().find((s) => s.own)!.id, { go } = await w.press("copy", { id: first, name: "Its copy", says: "The same" }, {}, "styles"), copy = go!.split("#style-")[1] ?? go!.split("=")[1];
   assert.deepEqual(files(), [first, copy].map((i) => `${i}.jpg`).sort());
   assert.deepEqual(readFileSync(join(w.root, THUMBS, `${copy}.jpg`)), readFileSync(join(w.root, THUMBS, `${first}.jpg`)));
   assert.equal((await w.press("delete", { id: first }, {}, "styles")).status, 200);
   assert.deepEqual([files(), (await w.get(`/styles/thumb/${first}`)).status, (await w.get(`/styles/thumb/${copy}`)).status], [[`${copy}.jpg`], 404, 200]);
-  const { go: to } = await w.press("copy", { id: "sea-chart" }, {}, "styles"), chart = to!.split("=")[1];
-  assert.deepEqual(files(), [`${chart}-as.txt`, `${copy}.jpg`].sort(), "of one without a collage none is made up: it only knows whose example it shows");
+  const { go: to } = await w.press("copy", { id: "sea-chart", name: "A chart", says: "The same" }, {}, "styles"), chart = to!.split("#style-")[1] ?? to!.split("=")[1];
+  assert.deepEqual(files(), [`${chart}-as.txt`, `${copy}.jpg`].sort(), "of one without a picture none is made up: it only knows whose example it shows");
   assert.ok((await w.get("/styles")).body.includes('<img src="/styles/example/sea-chart"'));
   assert.equal((await w.press("delete", { id: chart }, {}, "styles")).status, 200);
   assert.deepEqual(files(), [`${copy}.jpg`]);
 });
-test("a style whose collage can't be deleted stays, so no picture is left behind without its style", async (t) => {
+test("a style whose picture can't be deleted stays, so no picture is left behind without its style", async (t) => {
   t.mock.method(console, "error", () => undefined);
   const w = await world(), { job } = await learned(w, {}, colour);
   await w.press("save", form(job));
@@ -384,7 +381,7 @@ test("a style whose collage can't be deleted stays, so no picture is left behind
   assert.equal((await w.press("delete", { id }, {}, "styles")).status, 200);
   assert.deepEqual([w.memory.style(id), w.memory.choices().style], [undefined, undefined]);
 });
-test("without a collage the style is saved all the same, and the page says so", async (t) => {
+test("without a picture the style is saved all the same, and the page says so", async (t) => {
   const log = t.mock.method(console, "error", () => undefined);
   for (const how of ["no pictures that open", "swept", "no room"] as const) {
     const w = await world(), { draft, job } = await learned(w, {}, how === "no room" ? colour : undefined);
@@ -392,18 +389,18 @@ test("without a collage the style is saved all the same, and the page says so", 
     if (how === "no room") writeFileSync(join(w.root, THUMBS), "a file where the folder should be");
     if (how === "swept") assert.match((await w.get(`/styles/learn/video?job=${job}`)).body, /The pictures were deleted after one day\. You can still save the style\. Its thumbnail is then a cover made from its name\./);
     const r = await w.press("save", form(job, { name: "My line" }));
-    assert.deepEqual([r.status, r.say], [200, "“My line” is saved. Its picture is a cover made from its name. Press “Create video” to use it"], how);
+    assert.deepEqual([r.status, r.say], [200, "“My line” is saved. Its picture is a cover made from its name. To use it, choose “Create video” in its menu"], how);
     nothingLeft(w, draft, job);
     assert.match(cardOf((await w.get("/styles")).body, "My line"), /<span class="face cover /);
   }
   assert.equal(log.mock.callCount(), 2, "why is said in the Terminal, but not of pictures that were deleted in time");
 });
-test("what is refused makes no collage", async () => {
+test("what is refused keeps no picture", async () => {
   const w = await world(), { job } = await learned(w, {}, colour);
   for (const more of [{ name: "" }, { name: "Sea chart" }]) assert.equal((await w.press("save", form(job, more))).status, 400);
   assert.ok(!existsSync(join(w.root, THUMBS)));
 });
-test("of two buttons pressed at once the first decides: saved once, with one collage, or not at all", async () => {
+test("of two buttons pressed at once the first decides: saved once, with one picture, or not at all", async () => {
   for (const other of ["save", "throw"] as const) {
     const w = await world(), { draft, job } = await learned(w, {}, colour), both = await Promise.all([w.press("save", form(job, { name: "My line" })), w.press(other, form(job, { name: "My other line" }))]);
     const own = w.memory.styles().filter((s) => s.own).map((s) => `${s.id}.jpg`), kept = existsSync(join(w.root, THUMBS)) ? readdirSync(join(w.root, THUMBS)) : [];

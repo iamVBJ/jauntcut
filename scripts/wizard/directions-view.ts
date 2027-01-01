@@ -9,7 +9,7 @@ import { icon, type IconName } from "../look/icons";
 import { big } from "./idea-view";
 import { toAdd, toShelf } from "./study-add";
 import { STEP } from "./types";
-import { act, facts, field, group, link, more, safe, tag, toLink } from "./ui";
+import { act, facts, field, group, link, more, NEXT, safe, tag, toLink } from "./ui";
 
 export const KIND = { story: "Video", carousel: "Carousel" } as const;
 // Why somebody stays, how it begins and what it asks for, in short rows. The job has words of its own for these, in directions-plan.ts.
@@ -73,7 +73,7 @@ const creditsOf = (p: Plan) => {
 export type Showing = { id: number; root: string; idea: Idea; got: Directions & { job: number }; pick: Record<string, unknown>; says: string; picked?: number; go?: string; off?: string; busy?: string };
 const one = (s: Showing, p: Plan, i: number) => {
   const n = i + 1, { id, idea, got } = s, about = { idea: id, job: got.job, n }, picked = s.picked === n, its = p.style ? got.styles?.[p.style]?.name : undefined;
-  return `<section class="direction${picked ? " chosen" : ""}" aria-labelledby="direction-${n}"><div class="oh"><div><h2 class="s" id="direction-${n}">${safe(p.name)}</h2>${picked ? tag("You chose this outline", "green", "tick") : ""}${factsOf(p, its)}</div>${picked && s.go ? toLink(s.go, "Continue with this outline", { icon: "next" }) : act(s.says, "directions/pick", { ...s.pick, ...about }, { look: "tint", icon: "next", about: p.name })}</div>
+  return `<section class="direction${picked ? " chosen" : ""}" aria-labelledby="direction-${n}"><div class="oh"><div><h2 class="s" id="direction-${n}">${safe(p.name)}</h2>${picked ? tag("You chose this outline", "green", "tick") : ""}${factsOf(p, its)}</div>${picked && s.go ? toLink(s.go, NEXT, { icon: "next" }) : act(s.says, "directions/pick", { ...s.pick, ...about }, { look: "tint", icon: "next", about: p.name })}</div>
 ${track(p, { id, root: s.root, language: got.language })}
 <div class="folds">${more("More about this outline", `${besides(p)}${learnedOf(p, notedOf(got, idea))}${creditsOf(p)}`)}${more("Change this outline", group(`${field("wish", "What should change?", { rows: 2 })}<div class="acts">${act("Ask for this change", "directions/one", about, { look: "tint", about: p.name, off: s.off ?? s.busy })}</div>`, `one-${got.job}-${n}`))}</div></section>`;
 };

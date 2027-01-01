@@ -61,7 +61,7 @@ test("what gets the focus is never under the bars at the foot of the window", ()
 });
 const state = (more: Partial<State> = {}) => ({ slug: "tide", kind: "story", steps: ["words", "look", "voice", "preview", "finish"], open: ["words", "look"], approved: ["words"], at: "look", ...more }) as State;
 test("the steps are a band with a name, an icon and how each stands", () => {
-  const html = bodyOf(wizardPage("look", { title: "Design", body: "<p>x</p>" }, { title: "The tide", state: state(), idea: 3 })), band = /<div class="band">.*?<\/div>/s.exec(html)![0];
+  const html = bodyOf(wizardPage("look", { title: "Design", body: "<p>x</p>" }, { title: "The tide", state: state() })), band = /<div class="band">.*?<\/div>/s.exec(html)![0];
   assert.deepEqual(STEPS.map((s) => STEP[s]), ["Idea", "Outline", "Research", "Design", "Voice", "Preview", "Final files"]);
   assert.equal(words(/<ol class="way">.*?<\/ol>/s.exec(band)![0]), "Idea|, done|Outline|, done|Research|, done|Design|Voice|, not open yet|Preview|, not open yet|Final files|, not open yet");
   assert.deepEqual(icons(/<ol class="way">.*?<\/ol>/s.exec(band)![0]), ["tick", "tick", "tick", "design", "voice", "preview", "files"], "a tick on what is done, else what the step is");

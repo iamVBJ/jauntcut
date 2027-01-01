@@ -1,6 +1,7 @@
 // Runs the screen's long work. One job for the assistant and one heavy job at a time, side by side; what
 // has to wait stands in line, in order. The heavy place is in the database, so an assistant app that is
 // connected (scripts/mcp.ts) and the screen share it. What a job is doing is always in the database too.
+// Lines of a text that are recorded one by one have a line of their own, as they wait for a service and not for this Mac.
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ASSISTANT, DETAILS, type Ended, type Pulse, start as startAssistant } from "./assistant";
@@ -8,8 +9,8 @@ import { dayOf } from "./next-step";
 import type { Child, Memory } from "./memory";
 import { endFamily, endLeft, GOES_ON, graceOf, hold, isHeavy, isPaid, letGo, npmRun, outputOf } from "./mcp-jobs";
 import { jobKind } from "./wizard/jobs";
-import { inPlace, saidIn } from "./wizard/takes";
-import { ELSEWHERE, type JobKind, type JobRecord, Refused, type Runner } from "./wizard/types";
+import { inPlace, lineKept, saidIn } from "./wizard/takes";
+import { ELSEWHERE, isLineVoice, type JobKind, type JobRecord, linesRecorded, Refused, type Runner } from "./wizard/types";
 
 export type Options = { // for the tests
   start?: typeof startAssistant; kindOf?: (name: string) => JobKind;
@@ -22,7 +23,7 @@ type Follow = { kind: string; what: string; input?: Record<string, unknown> };
 type Steps = { steps: string[][]; heavy: boolean; then?: Follow; evenIfFailed?: boolean };
 type Outcome = Partial<Pick<JobRecord, "why" | "until">> & { state: "done" | "failed" | "paused" | "stopped" | "left" }; // left: it goes on without this app
 type Live = { needs: Needs; stopped?: string; kill?: () => Promise<unknown>; leave?: () => void; ended: Promise<void> };
-type Needs = { mind: boolean; heavy: boolean };
+type Needs = { mind: boolean; heavy: boolean; voice?: boolean }; // voice: it records lines
 
 const RUN = "run";
 const LINES = 300; // of a command's output kept with a job. What comes after is counted, and the last ones kept
@@ -87,7 +88,7 @@ export const makeRunner = (memory: Memory, folder: string, clock = () => new Dat
 
   const inputOf = (j: JobRecord) => j.input as Steps;
   const needsOf = (j: JobRecord): Needs => {
-    if (j.kind === RUN) return { mind: false, heavy: inputOf(j).heavy };
+    if (j.kind === RUN) return { mind: false, heavy: inputOf(j).heavy, voice: isLineVoice(j) };
     return { mind: true, heavy: kindOf(j.kind).draws };
   };
   // Those going or in line anywhere, this window's and another's.
@@ -95,16 +96,18 @@ export const makeRunner = (memory: Memory, folder: string, clock = () => new Dat
     memory.closeLeft(clock());
     return memory.jobs({ states: ["waiting", "going"] });
   };
-  const open = (slug?: string) => {
+  // `beside`: which other jobs of the post may be there too.
+  const open = (slug?: string, beside: (other: JobRecord) => boolean = () => false) => {
     if (closed) throw new Refused("Jauntcut is closing");
-    const other = slug && busy().find((j) => j.slug === slug);
+    const other = slug && busy().find((j) => j.slug === slug && !beside(j));
     if (other) throw new Refused(`“${other.what}” ${other.state === "going" ? "is still running" : "is waiting to start"} for this post. Wait until it is done, or press Stop`);
     if (slug && memory.usedBy(slug)) throw new Refused(ELSEWHERE);
   };
+  const besides = (kind: string, input: Record<string, unknown> = {}) => (other: JobRecord) => kind !== RUN && !!kindOf(kind).beside?.(input, other);
   const add = (kind: string, about: { slug?: string; what: string; input?: Record<string, unknown> }) => {
     look();
     const id = memory.together(() => {
-      open(about.slug);
+      open(about.slug, besides(kind, about.input));
       return memory.addJob({ kind, ...about }, clock());
     });
     line.push(id);
@@ -122,7 +125,7 @@ export const makeRunner = (memory: Memory, folder: string, clock = () => new Dat
     timer = undefined;
     if (line.length) look();
     const holds = (what: keyof Needs) => [...live].find(([, l]) => l.needs[what])?.[0];
-    let mind = holds("mind"), heavy = holds("heavy"), again = false;
+    let mind = holds("mind"), heavy = holds("heavy"), voice = holds("voice"), again = false;
     for (const id of [...line]) {
       const j = memory.job(id);
       if (!j || j.state !== "waiting") { // taken out by another window
@@ -137,13 +140,15 @@ export const makeRunner = (memory: Memory, folder: string, clock = () => new Dat
         memory.changeJob(id, { state: "failed", why: (e as Error).message, ended: clock().toISOString() });
         continue;
       }
-      const ahead = (needs.mind && mind) || (needs.heavy && heavy);
+      const ahead = (needs.mind && mind) || (needs.heavy && heavy) || (needs.voice && voice);
       if (ahead) waitsFor(j, `It starts after “${memory.job(ahead)?.what ?? "another job"}”.`);
       else {
         // Looked at and taken in one go, so two windows can't both think it is free.
         const other = memory.together(() => {
           const thinking = needs.mind && busy().find((b) => b.state === "going" && b.kind !== RUN && b.pid !== process.pid);
           if (thinking) return `“${thinking.what}” in another window`;
+          const speaking = needs.voice && busy().find((b) => b.state === "going" && isLineVoice(b) && b.pid !== process.pid);
+          if (speaking) return `“${speaking.what}” in another window`;
           if (needs.heavy && !memory.takeHeavy(j.what, clock())) return `“${memory.heavy()?.what ?? "another job"}” from another window or app`;
           memory.changeJob(id, { state: "going", why: undefined });
           return undefined;
@@ -158,6 +163,7 @@ export const makeRunner = (memory: Memory, folder: string, clock = () => new Dat
       }
       if (needs.mind) mind ??= id;
       if (needs.heavy) heavy ??= id;
+      if (needs.voice) voice ??= id;
     }
     if (again) timer = setTimeout(turn, every);
   };
@@ -262,11 +268,11 @@ export const makeRunner = (memory: Memory, folder: string, clock = () => new Dat
     const last = tell.end();
     rmSync(file, { force: true });
     const { steps } = inputOf(j), did = (j.result as { did?: number } | undefined)?.did ?? 0, slug = steps[did]?.[1] ?? "";
-    const times = join(root, "topics", slug, "voice.json"), sound = inPlace(root, slug);
-    const made = !!sound && existsSync(times) && statSync(times).mtimeMs >= Date.parse(paid.since) && [undefined, sound].includes(saidIn(readFileSync(times, "utf8")));
+    const times = join(root, "topics", slug, "voice.json"), sound = inPlace(root, slug), lines = linesRecorded(steps);
+    const made = lines?.at === did ? lines.prints.every((p) => { const k = lineKept(root, slug, p); return k && (!lines.again || k.recorded >= j.began); }) : !!sound && existsSync(times) && statSync(times).mtimeMs >= Date.parse(paid.since) && [undefined, sound].includes(saidIn(readFileSync(times, "utf8")));
     if (!made) return { state: "stopped", why: `${CLOSED}. The recording ended without a result${last ? `: ${last}` : ""}` };
     memory.changeJob(j.id, { result: { did: did + 1 } });
-    return did + 1 === steps.length ? { state: "done" } : { state: "stopped", why: `${CLOSED}. The voice was recorded and kept` };
+    return did + 1 === steps.length ? { state: "done" } : { state: "stopped", why: `${CLOSED}. ${lines?.at === did ? "What was recorded is kept" : "The voice was recorded and kept"}` };
   };
 
   // Our own commands, one after the other. `did`: how many went well, so that going on doesn't do them,
@@ -432,7 +438,7 @@ export const makeRunner = (memory: Memory, folder: string, clock = () => new Dat
       needsOf(j); // a kind that is gone by now
       look();
       memory.together(() => {
-        open(j.slug);
+        open(j.slug, besides(j.kind, j.input));
         memory.changeJob(id, { state: "waiting", why: undefined, until: undefined, ended: undefined, settled: false, pid: process.pid, began: clock().toISOString() });
       });
       line.push(id);

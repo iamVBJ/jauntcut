@@ -15,7 +15,7 @@ import { notApproved, notConnected, refuseFor, unfit, voiceStands, working } fro
 import { stateOf } from "./state";
 import { BUSY_SHORT, type Ctx, Refused, STEP, type StepModule, text, withPhotos } from "./types";
 import { inspector, panelHead } from "./step-parts";
-import { act, bottomBar, head, jobBox, more, note, panels, picks, safe, split, toLink } from "./ui";
+import { act, bottomBar, head, jobBox, more, NEXT, note, panels, picks, safe, split, toLink } from "./ui";
 import { voiceStep } from "./voice";
 import { typeHtml } from "./words-type";
 import { loadWords } from "./words-keep";
@@ -56,11 +56,11 @@ ${early ? "" : more(film ? "Change the picture" : "Change the slide", comment(s,
     const bar = busy ? bottomBar(BUSY_SHORT, "", "clock")
       : st.next === "words" ? bottomBar("Approve the text first", toLink(`${at}/words`, `Open ${STEP.words}`, { icon: "next" }), "flag")
       : inNew ? bottomBar(swapped.length ? `Your ${swapped.length === 1 ? "new photo is" : `${swapped.length} new photos are`} saved but not in the preview yet` : "The photos changed", act("Update the preview", "preview/put", { slug, print: st.prints.photos }, { off: photos.wrong[0] }), "flag")
-      : done ? bottomBar(film ? "You approved this video" : "You approved these slides", toLink(`${at}/finish`, `Continue to ${STEP.finish}`, { icon: "next" }), "tick")
+      : done ? bottomBar(film ? "You approved this video" : "You approved these slides", toLink(`${at}/finish`, NEXT, { icon: "next" }), "tick")
       : stale ? bottomBar("Something changed, so the pictures need a new check", act("Make the pictures again", "look/draw", { slug }, { icon: "same" }), "flag")
       : faults.length ? bottomBar(`${faults.length} ${faults.length === 1 ? "thing" : "things"} to fix first`, `${toLink(`${at}/look`, `Open ${STEP.look}`, { look: told.length || wrong ? "tint" : "main" })}${told.length ? tell : ""}${wrong ? fix(false) : ""}`, "warn")
-      : voiced ? bottomBar("Ready to approve", act(film ? "Approve the design and voice" : "Approve the design", "preview/right", yes, { icon: "tick" }), "tick")
-      : st.approved.includes("look") ? bottomBar("The voice comes next", toLink(`${at}/voice`, `Continue to ${STEP.voice}`, { icon: "next" }), "voice") : bottomBar("Ready to approve", act(`Approve the design and go to ${STEP.voice}`, "preview/right", yes, { icon: "tick" }), "tick");
+      : voiced ? bottomBar("Ready to approve", act(NEXT, "preview/right", yes, { icon: "next" }), "tick")
+      : st.approved.includes("look") ? bottomBar("The voice comes next", toLink(`${at}/voice`, NEXT, { icon: "next" }), "voice") : bottomBar("Ready to approve", act(NEXT, "preview/right", yes, { icon: "next" }), "tick");
     const about = st.next === "words" && !busy ? note(`You can watch it and edit the text. Approve the text in ${STEP.words} before you change anything else.`) : done && film && existsSync(join(ctx.root, videoOf(slug))) ? note(`There is already a finished video. ${STEP.finish} shows whether it is up to date.`) : "";
     const silent = !v ? "" : !v.recorded ? note(`There is no sound yet, and the timing is estimated. Make the recording in the ${STEP.voice} step.`) : v.missing.includes("sound") ? note(`The background sounds are not added yet. <a href="${at}/voice">Add them in ${STEP.voice}</a>.`, "warn") : "";
 

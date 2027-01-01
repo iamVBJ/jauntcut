@@ -7,10 +7,14 @@ import { test } from "node:test";
 import type { Carousel } from "../src/carousel/schema";
 import type { Story } from "../src/story/schema";
 import { spokenText } from "../src/story/timing";
-import { toRecord } from "./voice-print";
+import { VOICE_RATE, writeVoiceSound } from "./audio";
+import { lineToRecord, MODEL, toRecord } from "./voice-print";
 import { loadCarousel, loadStory } from "./wizard/files";
+import { changing, credits } from "./wizard/line-costs";
+import type { LineVoice, LineVoices } from "./wizard/line-voices";
 import { previewStep } from "./wizard/preview";
 import { approve, stateOf } from "./wizard/state";
+import { lineFile, putWhole } from "./wizard/takes";
 import { setUp } from "./wizard/testing";
 import { type Approvable, type Connected, Refused } from "./wizard/types";
 import { wordsStep } from "./wizard/words";
@@ -128,7 +132,7 @@ test("nothing in a post becomes part of the page", async () => {
 // ---- typing the words ----
 test("a line that is typed is saved as it stands, and the voice says it with the same feeling", () => {
   const { next, left, lost } = typed(STORY_W, 1, { caption: "  In January 1700 the sea ran into villages\nall along Japan. " }, [], TODAY), line = (next.it as Story).lines[0];
-  assert.deepEqual(line, { caption: "In January 1700 the sea ran into villages all along Japan.", say: "[softly] In January 1700 the sea ran into villages all along Japan." });
+  assert.deepEqual(line, { caption: "In January 1700 the sea ran into villages all along Japan.", say: "[softly] In January seventeen hundred the sea ran into villages all along Japan." }); // 1700 is still there, and still spoken as a year
   assert.deepEqual([left, lost], [[], []]);
   assert.deepEqual((next.it as Story).lines.slice(1), STORY.lines.slice(1));
 });
@@ -187,6 +191,30 @@ test("the words of a slide and the caption are typed one by one, and nothing els
   assert.equal((typed(CAROUSEL_W, 0, { caption: "Two tips.\r\n\r\n#coast" }, [], TODAY).next.it as Carousel).caption, "Two tips.\n\n#coast");
 });
 
+// A take of a line as the voice service gives it: a tone, with a time for every letter. ffmpeg makes it, and nobody is asked for one.
+const recordLine = (root: string, it: Story, n: number) => {
+  const said = spokenText([it.lines[n - 1]]), c = [...said], x = new Float32Array(Math.round((0.5 + c.length * 0.05) * VOICE_RATE)).map((_, i) => (i > 0.2 * VOICE_RATE && i < (0.2 + c.length * 0.05) * VOICE_RATE ? 0.2 * Math.sin(i / 20) : 0)), file = join(root, `line-${n}.mp3`), print = lineToRecord(it.lines[n - 1], it);
+  writeVoiceSound(x, file);
+  const answer = JSON.stringify({ audio_base64: readFileSync(file).toString("base64"), alignment: { characters: c, character_start_times_seconds: c.map((_, i) => 0.2 + i * 0.05), character_end_times_seconds: c.map((_, i) => 0.25 + i * 0.05) } });
+  putWhole(lineFile(root, "tide", print), JSON.stringify({ print, slug: "tide", model: MODEL, recorded: "2026-12-30T10:00:00.000Z", line: true, answer }));
+};
+test("what a new text costs is said before it is saved: only its line, as joining the lines is free", async () => {
+  const w = world(), notes = async () => [...(await w.page()).matchAll(/<b>The new text<\/b>[^]*?<small[^>]*>([^<]*)<\/small>|The new text(?:<[^>]*>)+([^<]*)</g)].map((m) => m[1] ?? m[2]);
+  assert.deepEqual(await notes(), Array(3).fill("Nothing is recorded yet, so this is free"));
+  recordLine(w.root, STORY, 1);
+  const cost = spokenText([STORY.lines[0]]).length, free = "This line is not recorded yet, so this is free";
+  assert.deepEqual([await notes(), cost < 100], [[`Only this line has to be recorded again in the Voice step, for about ${cost} ElevenLabs credits`, free, free], true]);
+  // A recording of the whole text from before its times were kept: no line can be cut from it.
+  const old = world();
+  old.put("topics/tide/voice.json", JSON.stringify({ text: spokenText(STORY.lines), voice: "abc", lines: [] }));
+  old.put("public/tide/voice.mp3", "x");
+  assert.match(await old.page(), new RegExp(`All lines have to be recorded again in the Voice step, for about ${credits(spokenText(STORY.lines).length)} ElevenLabs credits`));
+  // With what the Research page knows of the lines: another one can only be cut beside this one.
+  const line = (n: number, more = {}) => ({ n, print: `p${n}`, state: "ready", src: "x", cost: 40, days: [], ...more }) as LineVoice, all = (needs: object) => ({ lines: [line(1), line(2, needs), line(3), line(4)] }) as LineVoices;
+  assert.equal(changing(all({ needs: { lines: [1, 3], cost: 80 } }), 2, true, "Voice"), "This line has to be recorded again in the Voice step, for about 40 ElevenLabs credits. So have lines 1 and 3, for about 80 more");
+  assert.equal(changing(all({}), 2, true, "Voice"), "Only this line has to be recorded again in the Voice step, for about 40 ElevenLabs credits");
+});
+
 // ---- saving it from the page ----
 test("typed in Preview, approved words stay approved, and the pictures are checked again at once", async () => {
   const w = world({ story: WHOLE });
@@ -233,6 +261,35 @@ test("typed in Words, it is saved and nothing is approved or drawn", async () =>
   assert.deepEqual([r, (await w.state()).approved, w.runs], [{ say: "Line 3 is saved." }, [], []]);
 });
 
+test("a source left unticked in Preview is a No: its new words are open, and the text is not approved by itself", async () => {
+  const two: Story = { ...WHOLE, lines: WHOLE.lines.map((l, i) => (i === 3 ? { caption: "Trees there had drowned that winter. Then the shore sank." } : l)), sources: [WHOLE.sources[0], { claim: "The shore sank", url: B, backs: ["the shore sank"], checked: TODAY }] };
+  const cards: Carousel = { ...SLIDES, slides: SLIDES.slides.map((s, i) => (i === 1 ? { ...s, words: { title: "Take the train", how: "Trains leave each hour, and you pay in cash." } } : s)), facts: [{ url: A, backs: ["Trains leave each hour"], checked: TODAY }, { url: B, backs: ["you pay in cash"], checked: TODAY }] };
+  const ready = async (kind: "story" | "carousel") => { const w = world(kind === "story" ? { story: two } : { kind, carousel: cards }); assert.deepEqual(judge(await w.words(), TODAY).problems, []); await w.agreeAll(); await w.ok("words", "look"); return w; };
+  const open = async (w: Awaited<ReturnType<typeof ready>>) => toldOf(w.memory, "tide", judge(await w.words(), TODAY).alone).filter((t) => !t.agreed).map((t) => t.text);
+  for (const [kind, n, given, words] of [
+    ["story", 4, { caption: "Trees there had drowned that winter. Then the king was murdered." }, "the king was murdered"],
+    ["story", 4, { caption: "The king was murdered that day. Trees there had drowned that winter." }, "The king was murdered that day"],
+    ["carousel", 2, { "w-title": "Take the train", "w-how": "Trains leave each hour, and clerks check a card." }, "clerks check a card"],
+  ] as ["story" | "carousel", number, object, string][]) {
+    const w = await ready(kind), r = await w.type(n, given);
+    assert.deepEqual([r.go, (await w.state()).approved.includes("words"), await open(w)], ["/create/tide/words", false, [words]]);
+    // Ticked, nothing is asked and the text stays approved.
+    const yes = await ready(kind), at = leansOn(await yes.words(), n).findIndex((l) => l.url === B);
+    assert.equal((await yes.type(n, { ...given, still: [String(at)] })).go, undefined);
+    assert.deepEqual([(await yes.state()).approved.includes("words"), await open(yes)], [true, []]);
+    // "No facts in it" answers for them, and a number needs its source here too.
+    const none = await ready(kind);
+    assert.equal((await none.type(n, { ...given, still: ["nofact"] })).go, undefined);
+    assert.deepEqual([(await none.state()).approved.includes("words"), await open(none)], [true, []]);
+  }
+  const w = await ready("story");
+  await assert.rejects(w.type(4, { caption: "Trees there had drowned that winter. Then the land fell two metres.", still: ["nofact"] }), /“two metres” has no source/);
+  // One ticked and one not: the ticked page does not take the words of the other.
+  const both = await ready("story");
+  assert.equal((await both.type(4, { caption: "The king was murdered, but trees drowned that winter.", still: [String(leansOn(await both.words(), 4).findIndex((l) => l.url === A)), String(leansOn(await both.words(), 4).findIndex((l) => l.sort === "answer"))] })).go, "/create/tide/words");
+  assert.deepEqual(await open(both), ["The king was murdered"]);
+});
+
 test("words changed meanwhile, or a job at work on the post, are never written over", async () => {
   const w = world();
   await w.ok("words");
@@ -252,11 +309,11 @@ test("one yes is for the look and the voice, never past what is not right yet", 
   await assert.rejects(yes(), Refused); // never drawn
   assert.deepEqual((await w.state()).approved, ["words"]);
   for (const n of [1, 2, 3, 4, 5]) w.put(`out/carousels/tide/${n}.jpg`, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, n]));
-  assert.match(await w.page(), /Approve the design/);
+  assert.match(await w.page(), /data-do="preview\/right"/);
   await assert.rejects(async () => previewStep.actions.right(w.ctx, { slug: "tide", look: "older" }), Refused); // of a page from before a change
   assert.deepEqual([await yes(), (await w.state()).next], [{ go: "/create/tide/finish" }, undefined]);
   assert.match(await w.page(), /<a class="b" href="[^"]+\/finish">/);
-  assert.equal(barOf(await w.page()), "You approved these slides | main: Continue to Final files");
+  assert.equal(barOf(await w.page()), "You approved these slides | main: Next");
 });
 
 test("a voice that is not recorded is where it goes on to, and nothing is recorded by the yes", async () => {
@@ -299,7 +356,7 @@ test("what each slide of photos shows is asked for beside it, once it is drawn",
   const html = await w.page();
   assert.equal(html.match(/data-do="look\/describe"/g)?.length, 5);
   assert.match(html, /data-do="look\/tell"/);
-  assert.doesNotMatch(html, /Approve the design/);
+  assert.doesNotMatch(html, /data-do="preview\/right"/);
 });
 
 test("photos named by hand can't be tied to a slide, so swapping them is not offered", async () => {

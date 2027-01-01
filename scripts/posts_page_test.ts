@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import type { Card, Detail, IdeaList } from "./app-data";
+import { sureOf } from "./pages/cards";
+import type { Card, Detail, FiledPost, IdeaList } from "./app-data";
 import { detailPage, postsPage } from "./app-pages";
 import { POST } from "./look/client-post";
 
@@ -14,7 +15,7 @@ const out = (slug: string, day: string, more: Partial<Card> = {}) => card(slug, 
 const idea = (id: number, hook: string, more: object = {}) => ({ number: id, id, idea: { title: hook, kind: "story", hook, turn: "t", questions: [], sources: [], now: { why: "w" }, ...more } }) as unknown as IdeaList["ideas"][number];
 const list = (...ideas: IdeaList["ideas"]) => ({ date: TODAY, dates: [TODAY], newest: true, ideas }) as IdeaList;
 const main = (html: string) => /<main>.*<\/main>/s.exec(html)![0];
-const posts = (all: Card[], ideas?: IdeaList, more: { show?: string; views?: boolean; filed?: string[] } = {}) => main(postsPage(all, ideas, more.filed ?? [], TODAY, more.show, more.views));
+const posts = (all: Card[], ideas?: IdeaList, more: { show?: string; views?: boolean; filed?: string[] } = {}) => main(postsPage(all, ideas, (more.filed ?? []).map((slug): FiledPost => ({ slug, title: slug, kind: "story", paid: false })), TODAY, more.show, more.views));
 const one = (c: Card, more: Partial<Detail> = {}, posted = "", views?: boolean) => main(detailPage({ card: c, steps: [], fixes: [], video: false, says: [], packed: false, posted: false, ...more }, posted, views));
 const words = (html: string) => html.replace(/<(svg|script|style)\b.*?<\/\1>/gs, "").replace(/<[^>]+>/g, "|").replace(/\|[|\s]*/g, "|");
 const mains = (html: string) => [...html.matchAll(/<(?:button|a)[^>]* class="b"|<(?:button|a) class="b"/g)].length;
@@ -46,7 +47,7 @@ test("a post in progress has its facts apart, the track of its steps, how it sta
   assert.match(html, /<ul class="facts"><li>.*<span>Video<\/span><\/li><li>.*<span>Real photos<\/span><\/li><\/ul>/s);
   assert.deepEqual([...html.matchAll(/<i( class="\w+")?><\/i>/g)].map((m) => m[1]?.slice(8, -1) ?? "-"), ["done", "done", "here", "-", "-", "-", "-"]);
   assert.match(words(html), /\|7 things to fix in the text\|Step 3 of 7, Research\|Fix text\|/);
-  assert.equal([...html.matchAll(/class="b[ "]/g)].length, 1);
+  assert.equal([...html.replace(/<details class="menu".*?<\/details>/s, "").matchAll(/class="b[ "]/g)].length, 1, "one button, beside its menu");
   assert.doesNotMatch(html, / →|class="next"/);
 });
 test("the track has six steps where there is no voice, stands where the next step is done, and a reel has none", () => {
@@ -65,6 +66,7 @@ test("two posts with one title are told apart by what differs, and by their fold
   const said = (...two: Partial<Card>[]) => { const html = posts(two.map((m, i) => card(`tide-${"ab"[i]}`, { title: "Tide", ...m }))); return ["tide-a", "tide-b"].map((s) => words(/<ul class="facts">.*?<\/ul>/s.exec(html.slice(html.indexOf(`href="/post/${s}"`)))![0]).split("|").filter(Boolean)); };
   assert.deepEqual(said({ look: "photos" }, {}), [["Video", "Real photos"], ["Video", "Drawings"]]);
   assert.deepEqual(said({ count: 8 }, { count: 17 }), [["Video", "Drawings", "8 lines"], ["Video", "Drawings", "17 lines"]]);
+  assert.deepEqual(said({ count: 1 }, { count: 17 })[0], ["Video", "Drawings", "1 line"]);
   assert.deepEqual(said({ changed: at("2026-12-28T10:00:00") }, {}), [["Video", "Drawings", "Changed on 28 December"], ["Video", "Drawings", "Changed on 30 December"]]);
   assert.deepEqual(said({ changed: at("2026-12-30T09:05:00") }, {}), [["Video", "Drawings", "Changed on 30 December at 09:05"], ["Video", "Drawings", "Changed on 30 December at 10:00"]]);
   assert.deepEqual(said({}, {}), [["Video", "Drawings", "Folder: tide-a"], ["Video", "Drawings", "Folder: tide-b"]]);
@@ -81,13 +83,28 @@ test("ideas to post soon are a plain list of five at most, the nearest day first
   assert.doesNotMatch(posts([card("x")], list(idea(1, "Any day."))), /Ideas to post soon/);
 });
 test("posted ones are small rows, the newest first, and more than five are folded", () => {
-  const days = ["2026-12-01", "2026-12-07", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06", "2025-12-02"], html = section(posts(days.map((d) => out(`on-${d}`, d))), "out"), [first, rest] = html.split("<details");
+  const days = ["2026-12-01", "2026-12-07", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06", "2025-12-02"], html = section(posts(days.map((d) => out(`on-${d}`, d))), "out"), [first, rest] = html.split('<details class="more"');
   assert.deepEqual([...first.matchAll(/href="\/post\/on-([\d-]+)"/g)].map((m) => m[1]), ["2026-12-07", "2026-12-06", "2026-12-05", "2026-12-04", "2026-12-03"]);
   assert.match(rest, /<summary>Show all 7<\/summary>/);
   assert.deepEqual([...rest.matchAll(/href="\/post\/on-([\d-]+)"/g)].map((m) => m[1]), ["2026-12-01", "2025-12-02"]);
   assert.match(words(first), /\|Instagram\|7 December\|/);
   assert.match(words(rest), /\|Instagram\|2 December 2025\|/); // another year is said
-  assert.doesNotMatch(section(posts(days.slice(0, 5).map((d) => out(`on-${d}`, d))), "out"), /<details/);
+  assert.doesNotMatch(section(posts(days.slice(0, 5).map((d) => out(`on-${d}`, d))), "out"), /<details class="more"/);
+});
+test("every post has a menu to put it away, and the question says what is lost with it", () => {
+  const does = (html: string) => [...html.matchAll(/data-do="post\/(\w+)" data-with="([^"]+)"([^>]*)>(?:<svg.*?<\/svg>)?<span>([^<]+)/gs)].map((m) => [m[4], m[1], m[2].replaceAll("&quot;", ""), / data-ask="([^"]+)"/.exec(m[3])?.[1]].filter(Boolean).join(" | "));
+  assert.deepEqual(does(posts([card("a", { paid: true }), ready("b"), out("c", "2026-12-20"), card("d", { phase: "unread", stage: "can't be read: x" }), card("e", { kind: "reel" })], undefined, { filed: ["f"] })), [
+    "Rename | rename | {slug:a} | Rename this post", "Archive | archive | {slug:a}", "Discard | delete | {slug:a} | Discard “a”? This deletes its text, pictures, paid recordings and video. You can’t undo this.",
+    "Rename | rename | {slug:e} | Rename this post", "Archive | archive | {slug:e}", "Discard | delete | {slug:e} | Discard “e”? This deletes its clips, settings and video. You can’t undo this.",
+    "Rename | rename | {slug:b} | Rename this post", "Archive | archive | {slug:b}", "Delete | delete | {slug:b} | Delete “b”? This deletes its text, pictures and files. You can’t undo this.",
+    "Rename | rename | {slug:c} | Rename this post", "Archive | archive | {slug:c}", "Delete | delete | {slug:c} | Delete “c”? This deletes its text, pictures and video, and what was noted about posting it. You can’t undo this. What you posted stays online.",
+    "Rename | rename | {slug:d} | Rename this post", "Archive | archive | {slug:d}", "Delete | delete | {slug:d} | Delete “d”? This deletes its text, pictures and video. You can’t undo this.",
+    "Restore | restore | {slug:f}", "Delete | delete | {slug:f,filed:true} | Delete “f”? This deletes its text, pictures and video. You can’t undo this.",
+  ]);
+  assert.deepEqual(does(one(card("a"))).map((d) => d.split(" | ")[0]), ["Rename", "Archive", "Discard"], "on its own page too");
+  const sure = (p: Partial<FiledPost>) => /its (.*?)\. You/.exec(sureOf({ title: "x", paid: false, ...p }, "Delete"))![1];
+  assert.deepEqual([{ footage: true }, { kind: "reel" as const, footage: true }, { kind: "carousel" as const, paid: true, video: 1 }, { kind: "story" as const, paid: true, isOut: true }].map(sure), ["text, pictures, original footage and files", "original footage, settings and video", "text, pictures, paid recordings and video", "text, pictures, paid recordings and video, and what was noted about posting it"]);
+  assert.doesNotMatch(posts([card("a", { kind: undefined, footage: true })]), /post\/archive/, "a folder with footage alone can't be restored, so it is not archived");
 });
 test("with no posts there is one invitation, and a choice with nothing in it says so", () => {
   const html = posts([]);
@@ -95,10 +112,10 @@ test("with no posts there is one invitation, and a choice with nothing in it say
   assert.doesNotMatch(html, /data-only/);
   assert.match(posts([card("a")]), /<p[^>]* data-none hidden>/);
 });
-test("every post in progress has the same strong button, a finished one the same quiet button, and none of the words that were changed", () => {
+test("every post has the same button, in progress or finished, and none of the words that were changed", () => {
   const html = posts([card("a"), card("b"), ready("c", { stage: "ready to pack for posting by hand" }), ready("d"), ready("e", { stage: "ready to pack for posting by hand", todo: "words" }), out("f", "2026-12-20")], list(idea(1, "Soon.", { now: { why: "w", date: "2027-01-05" } })));
-  assert.deepEqual([mains(section(html, "making")), mains(section(html, "ready")), mains(html)], [2, 0, 2]);
-  assert.equal([...section(html, "ready").matchAll(/<p class="does"><a class="b q" /g)].length, 3);
+  assert.deepEqual([mains(section(html, "making")), mains(section(html, "ready")), mains(html)], [2, 3, 5]);
+  assert.equal([...section(html, "ready").matchAll(/<p class="does"><a class="b" /g)].length, 3, "the same button as on a post in progress");
   assert.equal([...html.matchAll(/<article class="m">/g)].length, 5); // each in a box of its own, and what is posted stays a small row
   assert.match(words(html), /\|Save files\|/);
   assert.match(words(html), /\|Post on Instagram\|/);

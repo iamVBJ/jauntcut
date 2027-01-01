@@ -17,7 +17,7 @@ memory. A post gets its own copy in `topics/<slug>/style.json`, and every step r
 - Test first, then the code. Stand-ins for the assistant; no network, no cost, no rendered video.
 - A post without a style behaves as today, letter for letter: same prints, same prompts, same checks.
 - Checks on sources, licences, readable words and safe edges are not a style's to change.
-- Length: 60 to 120 seconds if a style asks for it, else 75 to 120. Five answered questions in every case.
+- Length: 60 to 120 seconds if a style asks for it, else 75 to 120 (changed on 1 January 2027: 60 to 120 for every video, and no style sets it). Five answered questions in every case.
 - Carousels stay drawn or photos, never both, and have no style.
 - No other channel's name in the code or on the page.
 - Nothing is committed unless asked.

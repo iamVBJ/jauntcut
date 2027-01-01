@@ -241,7 +241,7 @@ test("the page to add one has a draft of its own, and says where the slides go b
   assert.match(html, /Cut off comments and names/);
   assert.match(html, /name="whole" value="yes" checked><span><b>These are all the slides<\/b><small>Take the tick away if some are missing</);
   assert.match(html, /through your own account/);
-  assert.match(html, /When you save, up to four of them stay as the thumbnail of the style\. All others are deleted when you save the style or not, and at the latest after one day\./);
+  assert.match(html, /When you save, one of them stays as the picture of the style\. All others are deleted when you save the style or not, and at the latest after one day\./);
   assert.match(html, /data-do="study\/start"[^>]* disabled aria-describedby="([^"]+)">Create the style<\/button><small id="\1">[^<]*at least 3 slides/);
   await slides(w);
   const ready = await w.page(`/add?draft=${DRAFT}`);
@@ -372,7 +372,7 @@ test("what it saw stands beside the slides and can be changed, and what you chan
   assert.equal(html.match(new RegExp(`/styles/slide/${DRAFT}/`, "g"))?.length, 6);
   for (const t of ["Four places", "To save it", "The third slide is a surprise", 'name="say-first" value="yes" checked', 'name="say-people" value="unsure" checked', `name="was-0-${earlier}" value="unsure" checked`]) assert.ok(html.includes(t), t);
   const r = await w.press("keep", form(job, { promise: "A game", "say-first": "no", "say-people": "yes", "at-people": "2", "says-0": "The third slide turns it round", [`was-0-${earlier}`]: "yes" }));
-  assert.deepEqual([r.status, r.go], [200, `/styles?for=carousels&style=${w.memory.styles().at(-1)!.id}`]);
+  assert.deepEqual([r.status, r.go], [200, `/styles?for=carousels&style=${w.memory.styles().at(-1)!.id}#style-${w.memory.styles().at(-1)!.id}`]);
   const [mine] = w.memory.studied(), said = w.memory.answersOf(mine.id), own = w.memory.patterns("go").find((p) => p.says === "The third slide turns it round")!;
   assert.deepEqual([mine.link, mine.account, mine.slides, mine.whole, mine.times, mine.notes.promise], ["https://instagram.com/p/Xyz9", "lost.places", 3, true, undefined, "A game"]);
   assert.deepEqual([said.first, said.people, own.seen, own.of], [{ said: "no" }, { said: "yes", slide: 2 }, 2, 2]);
@@ -474,24 +474,24 @@ test("what the assistant or a stranger wrote is text on the page to read it", as
   assert.doesNotMatch(await w.page(`/add?job=${job}`), /<script>alert/);
 });
 
-// ---- the thumbnail ----
+// ---- its picture ----
 const colour = (i: number) => jpegOf(["red", "green", "blue"][i - 1]);
-test("a saved carousel style keeps one small collage of its slides, with a link and without one", async () => {
+test("a saved carousel style keeps one small picture of its slides, with a link and without one", async () => {
   for (const link of [LINK, ""]) {
     const w = await world(), job = await studied(w, { link }, {}, colour), r = await w.press("keep", form(job));
-    assert.equal(r.say, "“One place a slide” is saved. Press “Create carousel” to use it");
+    assert.equal(r.say, "“One place a slide” is saved. To use it, choose “Create carousel” in its menu");
     const { id } = w.memory.styles().find((s) => s.own)!, shown = await w.get(`/styles/thumb/${id}`);
     assert.deepEqual([readdirSync(join(w.root, THUMBS)), existsSync(join(w.root, DRAFTS, DRAFT)), shown.status, shown.type], [[`${id}.jpg`], false, 200, "image/jpeg"]);
     const page = await w.shelf();
     assert.ok(page.includes(`<img src="/styles/thumb/${id}"`));
-    assert.match(page, /Pictures from the post this style was learned from\./);
+    assert.match(page, /Picture from the post this style was learned from\./);
     assert.doesNotMatch(page, /never copies text or pictures/, "a small copy stands on this very page");
   }
 });
-test("a carousel whose pictures don’t open is saved without a thumbnail, and says so", async (t) => {
+test("a carousel whose pictures don’t open is saved without a picture of it, and says so", async (t) => {
   t.mock.method(console, "error", () => undefined);
   const w = await world(), job = await studied(w), r = await w.press("keep", form(job));
-  assert.deepEqual([r.status, r.say], [200, "“One place a slide” is saved. Its picture is a cover made from its name. Press “Create carousel” to use it"]);
+  assert.deepEqual([r.status, r.say], [200, "“One place a slide” is saved. Its picture is a cover made from its name. To use it, choose “Create carousel” in its menu"]);
   assert.equal(w.memory.studied().length, 1);
   assert.match(await w.shelf(), /<span class="face cover deck [^"]*"[^]*One place a slide/);
 });

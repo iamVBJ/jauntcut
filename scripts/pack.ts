@@ -2,7 +2,7 @@
 // steps in the app. Needs no account, and sends nothing. The guide is docs/posting.md.
 //   npm run pack <slug>     makes out/packs/<slug>/, afresh each time; open steps.html there
 // Where something is wrong there is no folder, so one that is there can be posted.
-import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gather } from "./post-files";
@@ -10,10 +10,10 @@ import { checkPost } from "./post-rules";
 import { type Filed, stepsPage } from "./pack-page";
 import { LATER } from "./later";
 import { withMemory } from "./move-in";
-import { dayOf } from "./next-step";
 import { undatedSays } from "./script-rules";
 import { NOT_FREE, paidOn } from "./voice-plan";
 import { isAs, stillApproved } from "./wizard/approved";
+import { daysOf } from "./wizard/takes";
 
 // The post as it would be packed, and all that is wrong with it. Makes nothing.
 export const readyToPack = async (slug: string, root: string, now: Date) => {
@@ -23,7 +23,7 @@ export const readyToPack = async (slug: string, root: string, now: Date) => {
   const voice = join(root, "public", slug, "voice.mp3");
   if (r.kind === "story" && existsSync(voice)) {
     const plan = withMemory(root, now, undefined, (m) => m?.choices());
-    if (plan?.voicePaid !== undefined && !paidOn(plan, dayOf(statSync(voice).mtime))) problems.push(`Jauntcut saw no paid ElevenLabs plan on the day the voice was recorded, ${dayOf(statSync(voice).mtime)}. ${NOT_FREE}. Open Voice in Jauntcut`);
+    if (plan?.voicePaid !== undefined) for (const day of daysOf(root, slug).filter((d) => !paidOn(plan, d))) problems.push(`Jauntcut saw no paid ElevenLabs plan on the day the voice was recorded, ${day}. ${NOT_FREE}. Open Voice in Jauntcut`);
   }
   return { r, problems, song, freshUntil, undated, title };
 };

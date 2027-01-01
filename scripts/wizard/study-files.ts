@@ -1,6 +1,6 @@
 // The screenshots of a post while it is studied, in .cache/study/<draft>/1.jpg and on. They are somebody else's
 // pictures: they go as soon as the study is kept or thrown away, and at the latest a day after the last one came. Of one that is kept a
-// small collage of up to four stays as the thumbnail of its style: style-thumb.ts.
+// small copy of one stays as the picture of its style: style-thumb.ts.
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

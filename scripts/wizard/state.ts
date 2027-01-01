@@ -24,6 +24,15 @@ const NAMED: Record<Approvable, string> = { words: "text", photos: "photos", loo
 const STEP_OF: Record<Approvable, StepName> = { words: "words", photos: "look", look: "look", voice: "voice" };
 export const lookOf = (memory: Memory, root: string, slug: string): Look => memory.post(slug)?.look ?? (existsSync(join(root, "topics", slug, "photos.json")) ? (styleOf(root, slug)?.style.pictures === "both" ? "both" : "photos") : "drawn");
 
+// The idea a post was started from. Of a post from before that was noted, it is the one that was used and has the same title.
+export const ideaOf = async (memory: Memory, root: string, slug: string): Promise<number | undefined> => {
+  const noted = memory.post(slug)?.idea;
+  if (noted !== undefined) return noted;
+  const { title } = wizardKind(root, slug) === "story" ? await loadStory(root, slug) : await loadCarousel(root, slug), name = title?.trim();
+  const same = name ? memory.ideas().filter((k) => k.state === "made" && typeof k.idea?.title === "string" && k.idea.title.trim() === name) : [];
+  return same.length === 1 ? same[0].id : undefined;
+};
+
 const prints = async (root: string, slug: string, kind: "story" | "carousel"): Promise<Record<Approvable, string>> => {
   const dir = topicDir(root, slug), read = (...f: string[]) => (isFile(join(...f)) ? readFileSync(join(...f), "utf8") : "");
   const print = (...parts: unknown[]) => versionOf(JSON.stringify(parts, (_, v) => (typeof v === "string" ? nameless(slug, `"${v}"`).slice(1, -1) : v)));

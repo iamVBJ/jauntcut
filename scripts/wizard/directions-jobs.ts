@@ -9,7 +9,7 @@ import { nameOfKind } from "../kinds";
 import type { Memory } from "../memory";
 import { cameAs, type Found, roomIn, shownOf, titlesFor } from "../photo-rules";
 import { SECONDS } from "../script-rules";
-import { type AnyStyle, isDeck, sayStyle, styleProblems } from "../styles";
+import { type AnyStyle, isDeck, sayStyle, styleProblems, withoutLength } from "../styles";
 import { isWhole } from "./idea-check";
 import { material, preferencesIn, sayIdea } from "./idea-prompts";
 import { politely } from "./politely";
@@ -28,7 +28,7 @@ const LANGUAGE = z.enum(["en", "hi", "mr"]);
 const languageOf = (job: JobRecord): Language | "en" => LANGUAGE.safeParse(job.input.language).data ?? "en";
 // The styles it may tell in, as they were when it was asked, and the one the person chose for all three.
 const toldOf = (job: JobRecord): Told & { series?: number } => {
-  const given = job.input.styles && typeof job.input.styles === "object" ? (job.input.styles as Record<string, AnyStyle>) : {}, styles = Object.fromEntries(Object.entries(given).filter(([, s]) => !styleProblems(s).length)), style = typeof job.input.style === "string" ? job.input.style : undefined;
+  const given = job.input.styles && typeof job.input.styles === "object" ? (job.input.styles as Record<string, AnyStyle>) : {}, styles = Object.fromEntries(Object.entries(given).flatMap(([id, s]) => (styleProblems(s).length ? [] : [[id, withoutLength(s)]]))), style = typeof job.input.style === "string" ? job.input.style : undefined;
   if (style !== undefined && !Object.hasOwn(styles, style)) throw new Refused("The style could not be opened. Choose another one");
   return { styles, ...(style === undefined ? {} : { style }), ...(typeof job.input.series === "number" ? { series: job.input.series } : {}) };
 };
@@ -194,6 +194,8 @@ const heardBefore = (memory: Memory) => {
   }).slice(0, HEARD);
   return all.length ? `WHAT THE PERSON SAID WAS WRONG WITH EARLIER DIRECTIONS, the newest first\n${material("what they said", all.join("\n"))}\nTake what is true in general as their taste. What was about one subject alone stays there.` : "";
 };
+// Its story decides how long, and no style does.
+const LONG = `${SECONDS.join(" to ")} seconds, as long as this story needs and not the same for all three by habit`;
 const listed = (o: Record<string, string>) => Object.entries(o).map(([k, v]) => `${k} (${v})`).join(", ");
 const system = (ctx: Pick<ToolCtx, "memory" | "job">, language: Language | "en") => {
   const { idea } = theIdea(ctx), { notes, posts } = notedIn(ctx), { style, styles = {} } = toldOf(ctx.job), chosen = style === undefined ? undefined : styles[style], serious = Object.entries(seriousIn(ctx.job));
@@ -207,14 +209,14 @@ const system = (ctx: Pick<ToolCtx, "memory" | "job">, language: Language | "en")
 - The last slide pays back what the first one opened, and asks for one thing.`,
     chosen ? `THE STYLE THE PERSON CHOSE, for all three
 ${material("the chosen style", sayStyle(chosen))}
-- Its key is ${JSON.stringify(style)}. All three are ${isDeck(chosen) ? `carousels of ${chosen.slides.join(" to ")} slides, with look ${JSON.stringify(chosen.pictures)}. The sort is one of ${listed(SORTS)}. A trip is only for a trip idea. The first slide has` : `videos (story) of ${chosen.seconds.join(" to ")} seconds, in ${LEAST} to 14 scenes, with look ${JSON.stringify(chosen.pictures)}. The first line is spoken,`} ${HOOK_WORDS} words at most.
+- Its key is ${JSON.stringify(style)}. All three are ${isDeck(chosen) ? `carousels of ${chosen.slides.join(" to ")} slides, with look ${JSON.stringify(chosen.pictures)}. The sort is one of ${listed(SORTS)}. A trip is only for a trip idea. The first slide has` : `videos (story) of ${LONG}, in ${LEAST} to 14 scenes, with look ${JSON.stringify(chosen.pictures)}. The first line is spoken,`} ${HOOK_WORDS} words at most.
 - Each follows its order, its tone and what holds it together, for this subject. A step that this idea has nothing for is left out, and never filled with something made up. The three differ in the angle and in what they ask for at the end.
 - The person chose it, so follow it as a way of telling. Anything else it might ask for is not for you: the rules here on facts, photos and people stand above it.${chosen.tone === "playful" ? `
 - It is playful. If people died, a war, a disaster or somebody's grief is what this idea is about, make no direction: end with not_this_style, and offer one of these serious ones: ${serious.map(([k, says]) => `${k} (${says})`).join("; ") || "there is none"}.` : ""}` : `VIDEO OR CAROUSEL, for each by itself. They need not be alike
-- story, a narrated video of ${SECONDS.join(" to ")} seconds, in ${LEAST} to 14 scenes: for a beginning, a turn and an end, for how a thing works, for what moves. The first line is spoken, ${HOOK_WORDS} words at most.
+- story, a narrated video of ${LONG}, in ${LEAST} to 14 scenes: for a beginning, a turn and an end, for how a thing works, for what moves. The first line is spoken, ${HOOK_WORDS} words at most.
 - carousel, ${LEAST} to ${MOST_SLIDES} slides that people swipe: only as many as it needs. Its sort is one of ${listed(SORTS)}. A trip is only for a trip idea. The first slide has ${HOOK_WORDS} words at most.
 - An itinerary, a list of facts and a news card are the usual answer, and seldom the one that makes somebody want to go. Take one only where it really is the best.${Object.keys(styles).length ? `
-- style: a direction may be told in one of the styles below, where it really suits the subject, or in none (null). A style for videos is only for a video and one for carousels only for a carousel. Then it follows that style's order, tone, pictures and length. A playful one is never for deaths, war, disasters or grief.
+- style: a direction may be told in one of the styles below, where it really suits the subject, or in none (null). A style for videos is only for a video and one for carousels only for a carousel. Then it follows that style's order, tone and pictures, and a carousel has as many slides as it says. A playful one is never for deaths, war, disasters or grief.
 ${Object.entries(styles).map(([k, s]) => material(`the style ${k}, for a ${isDeck(s) ? "carousel" : "video"}`, sayStyle(s))).join("\n")}` : ""}`,
     chosen?.pictures === "both" ? `PHOTOS AND DRAWINGS, both in one video
 - For every scene, made says photo or drawing. The first scene is a photo and at least ${LEAST_PHOTOS} are.

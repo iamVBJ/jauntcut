@@ -1,5 +1,5 @@
 // Learning from a carousel: its slides and where it is from, then what the assistant saw in it, for the person to put
-// right. Nothing counts before Save the style, and nothing of it stays on this Mac after Don’t save. After Save a small collage stays (style-thumb.ts).
+// right. Nothing counts before Save the style, and nothing of it stays on this Mac after Don’t save. After Save a small picture stays (style-thumb.ts).
 import { statSync } from "node:fs";
 import { MOST_SLIDES } from "../../src/carousel/schema";
 import { ASSISTANT } from "../assistant";
@@ -10,8 +10,8 @@ import { notReady, sayDay } from "./idea-view";
 import { dropDraft, dropSlide, isDraft, isOver, LEAST_SLIDES, moveSlide, MOST_BYTES, newDraft, putSlide, slidesOf } from "./study-files";
 import { type AskedOf, askedOf, deckOf, type Seen, seenIn } from "./study-jobs";
 import { fromSlides, LEARN_FROM, linkedPost, refuseVideo } from "./learn-files";
-import { KEEPS, keepThumb, saidSaved, tryCollage } from "./style-thumb";
-import { said as typed, styleFields, styleIn } from "./style-form";
+import { KEEPS, keepThumb, saidSaved, tryThumb } from "./style-thumb";
+import { nameWords, said as typed, styleFields, styleIn } from "./style-form";
 import { crumb, happens, PANE } from "./learn";
 import { HALF, LEARNED, toStyle } from "./styles-top";
 import { type Action, type At, type Body, type Ctx, type JobRecord, number, Refused, type StepPage } from "./types";
@@ -60,11 +60,12 @@ ${earlier.length ? more(`What the ${earlier.length === 1 ? "earlier post does" :
   const saw = `${field("promise", LABEL.promise, { value: notes.promise, rows: 2 })}${field("second", LABEL.second, { value: notes.second, rows: 2 })}${field("rule", LABEL.rule, { value: notes.rule, rows: 2 })}
 ${field("gives", `What each slide gives (${slides} lines, one per slide)`, { value: notes.gives.map((g) => g.replace(/\s+/g, " ")).join("\n"), rows: Math.min(slides + 1, 14) })}${whole ? field("ask", LABEL.ask, { value: notes.ask, rows: 2 }) : `<p class="soft">What the last slide asks for can’t be told, as not all slides are here.</p>`}
 ${patterns.length ? `<h2>Does this carousel do this?</h2><p class="soft">“Can’t tell” is not counted.</p><ul class="rows">${patterns.map((p) => answerRow(p, seen.answers.find((a) => a.pattern === p.id), whole)).join("")}</ul>` : ""}${fresh.length ? `<h2>New things it does</h2><ul class="rows">${fresh.join("")}</ul>` : ""}`;
-  const form = group(`${styleFields(deckOf(seen, slides, whole), true, true)}${account || !counts ? "" : field("account", "Account", { value: seen.account ?? "", hint: "@name" })}
+  const s = deckOf(seen, slides, whole);
+  const form = group(`${styleFields(s, true, true, true)}${account || !counts ? "" : field("account", "Account", { value: seen.account ?? "", hint: "@name" })}
 ${counts ? more("What each slide does", saw) : ""}
-<div class="acts">${act("Save the style", "study/keep", { job: j.id })}${throwAway(j)}</div>`, `read-${j.id}`);
+<div class="acts">${act("Save the style", "study/keep", { job: j.id }, { ask: "Name this style", yes: "Save", words: nameWords(s.name, s.says) })}${throwAway(j)}</div>`, `read-${j.id}`);
   const beside = src.length ? `<div class="big-slide">${panels("slide", src.map((s, i) => ({ key: i + 1, html: `<img src="${s}" alt="Slide ${i + 1}">` })))}${picks("slide", src.map((s, i) => ({ key: i + 1, html: `<img src="${s}" alt="" loading="lazy">${i + 1}`, label: `Slide ${i + 1}` })), undefined, { row: true })}</div>` : `<p class="soft">The screenshots were deleted after one day. You can still save the style. Its thumbnail is then a cover made from its name.</p>`;
-  return { title: "Check the new style", body: `<h1>Check the new style</h1><p class="lead">${account ? `From the post of @${safe(account)}. ` : ""}Correct anything that is wrong and give it a clear name. ${counts ? `Saving also adds the post to what Jauntcut has learned about ${SHELVES[shelf].toLowerCase()}` : there ? "The post is already counted, so only the style is saved" : "Without a link the post is not counted, so only the style is saved"}. This comes from one post, so it may not work every time.</p><div class="read">${form}${beside}</div>` };
+  return { title: "Check the new style", body: `<h1>Check the new style</h1><p class="lead">${account ? `From the post of @${safe(account)}. ` : ""}Correct anything that is wrong. ${counts ? `Saving also adds the post to what Jauntcut has learned about ${SHELVES[shelf].toLowerCase()}` : there ? "The post is already counted, so only the style is saved" : "Without a link the post is not counted, so only the style is saved"}. This comes from one post, so it may not work every time.</p><div class="read">${form}${beside}</div>` };
 };
 const throwAway = (j: JobRecord) => act("Don’t save", "study/throw", { job: j.id }, { quiet: true, bad: true, ask: "Don’t save this style? Its slides and what was learned are deleted. You can’t undo this.", no: "Go back" });
 
@@ -163,10 +164,10 @@ export const addActions: Record<string, Action> = {
     const { memory, root, now } = ctx, j = theStudy(ctx, b), a = askedOf(j), seen = seenIn(j);
     if (!a || !seen || j.state !== "done") throw new Refused("This is not finished yet");
     const { slides, whole, shelf, link } = a, there = already(memory, link), style = styleIn(b, true), from = (by: string) => ({ ...(link ? { url: link } : {}), ...(by ? { by: `@${by}` } : {}), day: dayOf(now) });
-    const collage = () => tryCollage(slidesOf(root, a.draft).map((file, i) => ({ file, at: i + 1 })), "carousel"); // before the slides go
+    const picture = () => tryThumb(slidesOf(root, a.draft).map((file, i) => ({ file, at: i + 1 })), "carousel"); // before the slides go
     const saved = (id: string, jpeg: Buffer | undefined) => { const thumb = keepThumb(root, id, jpeg); dropDraft(root, a.draft); return { go: toStyle(id, true), say: saidSaved(style.name, "carousel", thumb) }; };
     if (!link || there) {
-      const jpeg = await collage();
+      const jpeg = await picture();
       return saved(memory.together(() => { const id = memory.addStyle(style, from(there?.account ?? a.account)); memory.emptyJob(j.id); return id; }), jpeg);
     }
     const gives = typed(b, "gives").split("\n").map((l) => l.trim()).filter(Boolean);
@@ -177,7 +178,7 @@ export const addActions: Record<string, Action> = {
       says: line(b, `says-${i}`, LABEL.fresh, 160), ...(f.whole ? { whole: true } : {}), said: f.said, slide: slideIn(b, `slide-${i}`, slides),
       before: Object.fromEntries(memory.studied(shelf).map((p) => [p.id, saidIn(b, `was-${i}-${p.id}`)])),
     }]));
-    const { times } = a, account = a.account || accountOf(typed(b, "account")), jpeg = await collage();
+    const { times } = a, account = a.account || accountOf(typed(b, "account")), jpeg = await picture();
     return saved(memory.together(() => {
       const id = memory.addStyle(style, from(account));
       memory.keepStudy({ link, account, shelf, day: dayOf(now), slides, whole, ...(times === undefined ? {} : { times }), notes }, answers, fresh);

@@ -11,7 +11,7 @@ import { USUAL } from "./country-rules";
 import { ENDED, FIRST_VOICES } from "./first-voices";
 import type { Idea } from "./idea-rules";
 import type { Reading } from "./result-rules";
-import { type AnyStyle, isDeck, type Kept, type Origin, type Row as SeriesRow, styleProblems } from "./styles";
+import { type AnyStyle, isDeck, type Kept, type Origin, type Row as SeriesRow, styleProblems, withoutLength } from "./styles";
 import { FIRST } from "./styles-first";
 import { type Answer, type Counted, countPattern, FIRST_NINE, type Notes, type Pattern, REWORDED, type Said, type Shelf, type Studied } from "./study-rules";
 import { readJson } from "./topic-files";
@@ -204,6 +204,30 @@ export class Memory {
     for (const t of ["posts", "approvals", "nosource", "jobs"]) this.do(`update ${t} set slug = ? where slug = ?`, to, from);
     this.do("update posted set post = ? where post = ?", to, from);
     this.do("update results set reading = json_set(reading, '$.post', ?) where json_extract(reading, '$.post') = ?", to, from);
+    this.setPostName(to, this.named(from));
+    this.setPostName(from);
+  });
+  // What the person calls a post, and says about it. None: it has the title in its files.
+  named = (slug: string): { name: string; says: string } | undefined => { const all = this.choices().postNames ?? {}; return Object.hasOwn(all, slug) ? all[slug] : undefined; };
+  private setPostName = (slug: string, to?: { name: string; says: string }) => {
+    const { [slug]: was, ...others } = this.choices().postNames ?? {};
+    if (was || to) this.choose({ postNames: { ...others, ...(to ? { [slug]: to } : {}) } });
+  };
+  namePost = (slug: string, to: { name: string; says: string }) => this.together(() => this.setPostName(slug, to));
+  // A post that is deleted. Its jobs stay as empty lines, so that no later one gets the number of one a page has seen. What was posted is not
+  // suggested again: the idea of any other goes back to the list, unless something else was made from it.
+  forgetPost = (slug: string) => this.together(() => {
+    const idea = this.post(slug)?.idea, out = this.posted().some((p) => p.post === slug);
+    for (const j of this.jobs({ slug })) {
+      this.emptyJob(j.id);
+      this.do("update jobs set slug = null, what = 'A post that was deleted' where id = ?", j.id);
+    }
+    for (const t of ["posts", "approvals", "nosource"]) this.do(`delete from ${t} where slug = ?`, slug);
+    this.setPostName(slug);
+    this.do("delete from posted where post = ?", slug);
+    this.do("delete from results where json_extract(reading, '$.post') = ?", slug);
+    if (idea !== undefined && !out && !this.idea(idea)?.posts.length) this.setIdea(idea, "suggested");
+    this.wipe = true;
   });
   // Whether anything is remembered under that name.
   knows = (slug: string): boolean => ["posts", "approvals", "nosource", "jobs"].some((t) => this.one(`select 1 as x from ${t} where slug = ?`, slug))
@@ -237,8 +261,9 @@ export class Memory {
   // Those that come with the tool first, then your own by name.
   styles = (): Kept[] => {
     const rows = this.all("select * from styles"), hidden = new Set(rows.filter((r) => r.hidden).map((r) => r.id));
-    const mine = rows.filter((r) => r.style !== null).map((r): Kept => ({ id: r.id as string, style: JSON.parse(r.style as string) as AnyStyle, own: true, hidden: !!r.hidden, ...(r.origin === null ? {} : { from: JSON.parse(r.origin as string) as Origin }) }));
-    return [...FIRST.map(({ id, style }): Kept => ({ id, style, own: false, hidden: hidden.has(id) })), ...mine.sort((a, b) => a.style.name.localeCompare(b.style.name))];
+    const mine = rows.filter((r) => r.style !== null).map((r): Kept => ({ id: r.id as string, style: withoutLength(JSON.parse(r.style as string) as AnyStyle), own: true, hidden: !!r.hidden, ...(r.origin === null ? {} : { from: JSON.parse(r.origin as string) as Origin }) }));
+    const names = this.choices().styleNames ?? {};
+    return [...FIRST.map(({ id, style }): Kept => ({ id, style: { ...style, ...names[id] }, own: false, hidden: hidden.has(id) })), ...mine.sort((a, b) => a.style.name.localeCompare(b.style.name))];
   };
   style = (id: string): Kept | undefined => this.styles().find((s) => s.id === id);
   private theStyle = (id: string, toChange = false): Kept => {
@@ -262,6 +287,13 @@ export class Memory {
     if (isDeck(this.theStyle(id, true).style) !== isDeck(style)) throw new Refused("A video style can’t become a carousel style, or the other way round");
     this.canBeKept(style, id);
     this.do("update styles set style = ? where id = ?", JSON.stringify(style), id);
+  });
+  // Its name and the sentence under it, which a built-in one may get too: those are kept beside it.
+  nameStyle = (id: string, { name, says }: { name: string; says: string }) => this.together(() => {
+    const k = this.theStyle(id), style = { ...k.style, name, says };
+    this.canBeKept(style, id);
+    if (k.own) this.do("update styles set style = ? where id = ?", JSON.stringify(style), id);
+    else this.choose({ styleNames: { ...this.choices().styleNames, [id]: { name, says } } });
   });
   hideStyle = (id: string, hidden: boolean) => this.together(() => {
     this.theStyle(id);

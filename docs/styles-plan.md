@@ -9,18 +9,21 @@ the design below it says otherwise, the next section holds.
 You paste the link of a public post, a video or a carousel. Jauntcut learns how it is told. You save that as a style, or you don't. One real video
 was learned from so far, and no real carousel.
 
-**The page Styles** is a gallery of pictures with two halves, Videos and Carousels (`/styles?for=carousels`). The one you press opens over the page with all it holds, at an address of
-its own (`/styles?style=<id>`). **Create video** keeps it for one post and opens the ideas, where a line says so and **Remove** takes that back. The menu with three dots has Edit, Make a copy, Change the picture, Hide and
-Delete for your own styles; those that come with the tool can only be copied or hidden. At the end is **Learn a new style**.
+**The page Styles** has two halves, Videos and Carousels (`/styles?for=carousels`), and a card for each style over the whole width, white on a pale blue ground: one picture, and after it its name, what it is good for, what holds it together, and the rest
+folded. A style has an address of its own (`/styles?style=<id>#style-<id>`), which leads to its card. The one button of the page, at the bottom right, is **Learn a style**. The menu with three dots has **Create video**, which
+keeps the style for one post and opens the ideas, where a line says so and **Remove** takes that back. It also has Edit, Rename, Make a copy, Archive and Delete for your own styles; those that come with the tool can only be renamed, copied or archived.
 
-**Every style has a picture.** The first there is of these: one you put there, a post made in it (the newest), the pictures of the post it was learned from, an example Jauntcut drew in it, the example that comes with the tool, or a cover drawn
+**The picture** of a style is chosen by Jauntcut: that of your newest post in it, else one of the post it was learned from, else an example Jauntcut drew (for those that come with the tool
+`brand/styles/<id>.jpg`), else a cover drawn from its name. There is nothing to change it with.
+
+**Every style has one picture that stands for it** elsewhere, as on the page of the series. The first there is of these: one you put there, a post made in it (the newest), the pictures of the post it was learned from, an example Jauntcut drew in it, the example that comes with the tool, or a cover drawn
 from its name. The page says which it is, and names whose photos are in it. A copy of a style that comes with the tool shows that one's example. The code is in `scripts/wizard/style-picture.ts`.
 
 **Series have a page of their own,** `/series`, for videos only: a name, a style, and the number of the next one. A post keeps the name and number it was started with.
 
 **What good carousels have in common** is at `/styles/learned`: what was seen in the carousels you learned from, each with a switch that decides whether outlines use it.
 
-**The pages for learning:** the half you are in has the button for its kind, **Learn from a video** or **Learn from a carousel**. Each has a page that takes the link,
+**The pages for learning:** **Learn a style** opens the page for the half you are in, which takes the link,
 `/styles/learn/from-video` and `/styles/learn/from-carousel`, so what it leads to is known before it loads; `/styles/learn` shows both. `/styles/learn/watch` shows the post,
 `/styles/learn/video` takes a recording and shows what was learned from a video, `/styles/learn/carousel` does the same for slides.
 
@@ -47,8 +50,8 @@ Not tried: the question of the browser in a normal Chrome window, what macOS ask
   can look like several, so each can be taken out again at once.
 - **A saved carousel is counted as well** with the others on that kind of topic, as Study did. Both are kept in one go, or neither. Without a link, or if
   the post is counted already, only the style is saved.
-- **Only while it learns** are the pictures kept: **Save the style** and **Don't save** both delete them, and so does beginning again. Save leaves one small collage of up to
-  four of them, the thumbnail of the style, in `.cache/styles/<id>.jpg`. Beside it can stand `<id>-mine.jpg`, the picture you chose, `<id>-drawn.jpg`, an example Jauntcut drew, and `<id>-as.txt`, of which
+- **Only while it learns** are the pictures kept: **Save the style** and **Don't save** both delete them, and so does beginning again. Save leaves one of
+  them, the picture of the style, in `.cache/styles/<id>.jpg`: the first clear one of a video, the first slide of a carousel. Beside it can stand `<id>-drawn.jpg`, an example Jauntcut drew, and `<id>-as.txt`, of which
   built-in style a copy shows the example. It is no part of the database, so an older copy of the app still opens that.
 - **The browser part has tests of its own**, `scripts/learn_client_test.ts`, with a page and a clock that are stood in for.
 
@@ -93,7 +96,6 @@ Jauntcut from being a box of templates.
 | Tone | playful or serious |
 | Movement | something new every second or two |
 | Steady frame | none, or series name, number and progress line |
-| Length | 60 to 75 seconds |
 | Good for, and **not good for** | borders, odd facts; never deaths, war or disaster |
 | Never use | what would make it look like the video it came from: characters, name, logo, sayings, colours and lettering together |
 | Where it came from | the link, the maker's name, the day. Kept on this Mac, shown to you only |
@@ -193,7 +195,7 @@ Another piece of work is replacing the Format step with **Preview**: three ways 
 - **Fit.** The "never for" list is shown when you choose. Whether a subject is about people's deaths, war or grief is judged when
   the previews are made, as that step already does, with its reason. A playful style is then refused, and it offers a serious
   one. An old disaster told for its science, like the lost wave, may use any serious style.
-- **Words** follow the style's order, length and size of caption. All checks on sources and answered questions stay.
+- **Words** follow the style's order and size of caption. All checks on sources and answered questions stay.
 - **Look** gets the style's rules in place of the general ones they contradict, such as "never the same place twice". The rules
   on licences, sources, readable words and safe edges are not a style's to change.
 - **A series** is kept by itself: a name, a style, and the next number. So a built-in style can carry one too, and one style can
@@ -209,7 +211,7 @@ Another piece of work is replacing the Format step with **Preview**: three ways 
 | Short captions | two to four words at a time, in one place, on the voice's own times, with key words in a second colour. Measured for reading like all other words |
 | Steady frame | series name, number and progress line, the same in every scene, inside the safe edges of today: 250 to 1520 px from the top. The rough samples had it further out, so it moves in |
 | Playful drawing | paper strips, eyes, hands, bubbles and date cards as parts without a look of their own. Allowed only by a style that asks for them |
-| Length | a style may ask for 60 to 120 seconds. Without one it stays 75 to 120. Five answered questions in every case |
+| Length | since 1 January 2027 no style sets it: the story decides, from 60 to 120 seconds. A carousel style still says how many slides. Five answered questions in every case |
 
 ## Order of work
 

@@ -1,10 +1,11 @@
 // One post in short, for the list of posts and for its own page: its picture, what it is, how far it is, and what to do next.
-import type { Card, Picture } from "../app-data";
+import type { Card, FiledPost, Picture } from "../app-data";
 import type { IconName } from "../look/icons";
 import { dayOf } from "../next-step";
 import { safe } from "../post-page";
 import { STEP, STEPS, type StepName } from "../wizard/types";
-import { facts, toLink } from "../wizard/ui";
+import { nameWords, POST } from "../wizard/style-form";
+import { facts, moreMenu, toLink } from "../wizard/ui";
 import { big, date, KIND, plainly } from "./words";
 
 // With the time it was made: a browser then asks again for one that was made again, and the page counts as changed.
@@ -31,7 +32,7 @@ const apart = (c: Card, all: Card[]): Fact[] => {
   const is = (o: Card) => JSON.stringify([whatItIs(o), o.out]), like = all.filter((o) => o !== c && o.title === c.title && is(o) === is(c));
   const differs = <T,>(of: (o: Card) => T | undefined) => { const mine = of(c); return mine !== undefined && like.every((o) => of(o) !== mine); };
   if (!like.length) return [];
-  if (c.count && differs((o) => o.count)) return [{ icon: "text", text: `${c.count} ${c.kind === "story" ? "lines" : "slides"}` }];
+  if (c.count && differs((o) => o.count)) return [{ icon: "text", text: `${c.count} ${c.kind === "story" ? "line" : "slide"}${c.count === 1 ? "" : "s"}` }];
   if (differs(localDay)) return [{ icon: "calendar", text: `Changed on ${date(localDay(c)!)}` }];
   if (differs((o) => `${localDay(o)} ${clock(o)}`)) return [{ icon: "calendar", text: `Changed on ${date(localDay(c)!)} at ${clock(c)}` }];
   return [{ icon: "folder", text: `Folder: ${c.slug}` }];
@@ -109,9 +110,27 @@ export const nextFor = (c: Card): Next | undefined => {
 };
 const ICONS_FOR: [RegExp, IconName][] = [[/^(fix|write)/, "edit"], [/^review text/, "research"], [/^see/, "warn"], [/^check/, "tick"], [/photos$|pictures$/, "photos"], [/design$/, "design"], [/^record/, "voice"], [/voice$/, "speaker"], [/^add sounds/, "wave"], [/files$/, "folder"], [/^post on/, "sent"], [/slides/, "carousel"], [/video/, "video"], [/^(open|review)/, "eye"]];
 const iconFor = (says: string): IconName => ICONS_FOR.find(([about]) => about.test(says))?.[1] ?? "right";
-export const nextButton = (next: Next, look: "main" | "tint", about?: string) => toLink(next.to, big(next.says), { look, icon: iconFor(next.says), about });
+export const nextButton = (next: Next, about?: string) => toLink(next.to, big(next.says), { icon: iconFor(next.says), about });
 // Whether how it stands is something to put right.
 export const isWrong = (stands: string) => /to fix|problem|can’t be|not ready|out of date|has not passed|missing/i.test(stands);
 
 // The wizard makes videos and carousels. A reel is made from your own clips, with the commands.
 export const inWizard = (c: Card) => c.kind === "story" || c.kind === "carousel";
+
+// ---- putting it away ----
+// What the question says before a post is deleted.
+export const sureOf = (p: Pick<FiledPost, "title" | "kind" | "paid" | "footage" | "video" | "isOut">, word: "Delete" | "Discard") => {
+  const goes = [...(p.kind === "reel" ? [p.footage ? "original footage" : "clips", "settings"] : ["text", "pictures", ...(p.footage ? ["original footage"] : []), ...(p.paid ? ["paid recordings"] : [])]), p.kind === "reel" || p.kind === "story" || p.video !== undefined ? "video" : "files"];
+  return `${word} “${p.title}”? This deletes its ${goes.slice(0, -1).join(", ")} and ${goes.at(-1)}${p.isOut ? ", and what was noted about posting it" : ""}. You can’t undo this.${p.isOut ? " What you posted stays online." : ""}`;
+};
+// One that is still being made is discarded, one that is finished is deleted. Both are the same, and archiving is the way back.
+export const awayItems = (c: Card) => {
+  const word = c.phase === "making" ? "Discard" : "Delete";
+  return [
+    { label: "Rename", icon: "text" as const, does: "post/rename", given: { slug: c.slug }, ask: "Rename this post", yes: "Save", words: nameWords(c.title, c.about ?? (c.words && c.words.length <= POST.says ? c.words : ""), POST) },
+    // A folder with footage alone has nothing to restore it by.
+    c.kind && { label: "Archive", icon: "box" as const, does: "post/archive", given: { slug: c.slug } },
+    { label: word, icon: "bin" as const, bad: true, does: "post/delete", given: { slug: c.slug }, ask: sureOf({ ...c, paid: !!c.paid, isOut: !!c.out?.length || c.phase === "out" }, word) },
+  ];
+};
+export const awayMenu = (c: Card) => moreMenu(c.title, awayItems(c));

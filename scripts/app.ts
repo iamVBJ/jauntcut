@@ -10,7 +10,7 @@ import { createReadStream, existsSync, readFileSync, realpathSync, statSync } fr
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cards, detail, filedIn, ideasOrWhy, learnedFrom, noResults, picturesOf, slugsIn, videoOf } from "./app-data";
+import { cards, detail, filedIn, filedPosts, ideasOrWhy, learnedFrom, noResults, picturesOf, slugsIn, videoOf } from "./app-data";
 import { detailPage, ideasPage, postsPage, resultsPage, seriesPage, settingsPage, sorryPage, learnPage, stylesPage, withNow, wizardPage } from "./app-pages";
 import { connected, DETAILS } from "./assistant";
 import { LATER } from "./later";
@@ -31,12 +31,15 @@ import { stillsOf } from "./wizard/learn-files";
 import { exampleOf } from "./wizard/style-picture";
 import { thumbOf, THUMBS } from "./wizard/style-thumb";
 import { loadCarousel, loadStory } from "./wizard/files";
+import { lineSound } from "./wizard/line-takes";
 import { postedActions, postedPart } from "./wizard/posted";
-import { stateOf } from "./wizard/state";
+import { putAway } from "./wizard/put-away";
+import { settled } from "./wizard/start-post";
+import { ideaOf, stateOf } from "./wizard/state";
 import { MODULES } from "./wizard/steps";
 import { styleWrong } from "./wizard/style-keep";
 import { note, safe } from "./wizard/ui";
-import { type Action, type Body, type Connected, type Ctx, type JobRecord, number, Refused, type Reply, type Runner, type StepModule, type StepName, STEPS } from "./wizard/types";
+import { type Action, type Body, type Connected, type Ctx, type JobRecord, LINE_VOICE, number, Refused, type Reply, type Runner, type StepModule, type StepName, STEPS } from "./wizard/types";
 
 const PORT = 4321;
 const MINE = /^(localhost|127\.0\.0\.1)(:\d+)?$/; // another website that points its own name here is refused
@@ -56,7 +59,7 @@ const find = async (root: string, url: URL, now: Date, memory: Memory, views: bo
   const [what = "", slug = "", n, ...more] = url.pathname.split("/").slice(1);
   if (more.length) return undefined;
   if (!slug && n === undefined) {
-    if (what === "") return { html: postsPage(await cards(root, now, memory), ideasOrWhy(root, now, memory), filedIn(root), dayOf(now), url.searchParams.get("show") ?? "", views) };
+    if (what === "") return { html: postsPage(await cards(root, now, memory), ideasOrWhy(root, now, memory), filedPosts(root, memory), dayOf(now), url.searchParams.get("show") ?? "", views) };
     if (what === "results" && !views) return { to: "/" }; // put away: later.ts
     if (what === "results") return { html: resultsPage(standings(readResults(root, now, memory)), learnedFrom(root, now, memory), new Map((await cards(root, now, memory)).map((c) => [c.slug, c.title])), filedIn(root), noResults(memory), dayOf(now)) };
     return undefined;
@@ -84,7 +87,7 @@ const isStep = (s: string): s is StepName => (STEPS as readonly string[]).includ
 const makes = (root: string, slug: string) => ["story", "carousel"].includes(kindIn(join(root, "topics", slug)) ?? "");
 const standing = async ({ root, memory }: Ctx, slug: string) => {
   const state = await stateOf(memory, root, slug), { title } = state.kind === "story" ? await loadStory(root, slug) : await loadCarousel(root, slug);
-  return { title: title?.trim() || slug, state, idea: memory.post(slug)?.idea };
+  return { title: memory.named(slug)?.name ?? (title?.trim() || slug), state };
 };
 const MEDIA = /^(image\/(png|jpeg|webp|gif)|audio\/[\w.-]+|video\/mp4)$/; // a file that could hold a script is not handed over
 const OWN = ["public", join("out", "stories"), join("out", "carousels"), join(".cache", "photos"), join(".cache", "designs")]; // each has a folder for every post
@@ -97,20 +100,27 @@ const nameIn = (part = "") => {
   }
 };
 // What spends credits or starts a video has a button with its own question, on its own page. Going on from here asks nothing.
-const ASKED_FIRST = ["voice", "render"];
+const ASKED_FIRST = ["voice", LINE_VOICE, "render"], joins = (s: unknown[]) => s[0] === LINE_VOICE && s[2] === "join";
 const toDo = ({ kind, input, result }: JobRecord): unknown[][] => {
   if (kind !== "run") return [];
   const did = (result as { did?: unknown } | null | undefined)?.did, steps = Array.isArray(input.steps) ? (input.steps as unknown[]) : [];
   return steps.slice(Number.isInteger(did) && (did as number) > 0 ? (did as number) : 0).filter((s) => Array.isArray(s));
 };
-const asksFirst = (j: JobRecord) => toDo(j).some((s) => ASKED_FIRST.includes(s[0] as string));
-const costs = (j: JobRecord) => toDo(j).some((s) => s[0] === "voice" && !s.includes("kept")); // `kept` uses what is paid for already
+const asksFirst = (j: JobRecord) => toDo(j).some((s) => ASKED_FIRST.includes(s[0] as string) && !joins(s));
+const costs = (j: JobRecord) => toDo(j).some((s) => (s[0] === "voice" && !s.includes("kept")) || (s[0] === LINE_VOICE && !joins(s))); // `kept` uses what is paid for already
 const findInWizard = async (ctx: Ctx, url: URL, { modules, settings, styles, series, study }: Parts): Promise<Found | undefined> => {
   const [what, a, b, c, d, ...more] = url.pathname.split("/").slice(1), { root, memory } = ctx, query = url.searchParams;
   if (more.length) return undefined;
   if (what === "job") {
     const j = b === undefined && /^[1-9]\d*$/.test(a ?? "") ? memory.job(Number(a)) : undefined;
     return j && { json: { id: j.id, state: j.state, what: j.what, said: j.said, why: j.why, until: j.until, goOn: !j.settled && !asksFirst(j), ...(costs(j) ? { paid: true } : {}) } };
+  }
+  // The sound of one line, or of a whole recording that lines are played from.
+  if (what === "voice") {
+    const name = nameIn(b), sound = c === undefined && name && slugsIn(root).includes(a) ? lineSound(root, a, name) : undefined;
+    if (!sound || "data" in sound) return sound;
+    const real = really(root, sound.file, join("topics", a, "takes"));
+    return real ? { file: real, type: sound.type } : undefined;
   }
   if (what === "settings") {
     if (a === undefined) return { html: settingsPage(await settings.page(ctx, { query })) };
@@ -134,7 +144,7 @@ const findInWizard = async (ctx: Ctx, url: URL, { modules, settings, styles, ser
       const file = exampleOf(b);
       return file ? { file, type: "image/jpeg" } : undefined;
     }
-    if (a === "thumb" && b && (c === undefined || c === "mine" || c === "drawn") && d === undefined && memory.style(b)) {
+    if (a === "thumb" && b && (c === undefined || c === "drawn") && d === undefined && memory.style(b)) {
       const real = really(root, thumbOf(root, b, c) ?? "", THUMBS);
       return real ? { file: real, type: "image/jpeg" } : undefined;
     }
@@ -145,7 +155,7 @@ const findInWizard = async (ctx: Ctx, url: URL, { modules, settings, styles, ser
   if (what !== "create") return undefined;
   // Going back to the idea or the directions for a post that is there: its own steps stay on top.
   const from = query.get("post") ?? "", back = async (idea?: number) => {
-    const known = slugsIn(root).includes(from) && makes(root, from) ? memory.post(from)?.idea : undefined;
+    const known = slugsIn(root).includes(from) && makes(root, from) ? await ideaOf(memory, root, from) : undefined;
     return known !== undefined && (idea ?? known) === known ? standing(ctx, from) : undefined;
   };
   if (a === undefined) return { html: wizardPage("idea", await modules.idea.page(ctx, { query }), await back()) };
@@ -156,7 +166,14 @@ const findInWizard = async (ctx: Ctx, url: URL, { modules, settings, styles, ser
   if (a === "directions" && c === undefined && /^[1-9]\d*$/.test(b ?? "")) return memory.idea(Number(b)) && { html: wizardPage("directions", await modules.directions.page(ctx, { idea: Number(b), query }), await back(Number(b))) };
   if (!slugsIn(root).includes(a)) return undefined;
   if (!makes(root, a)) return b === undefined ? { to: `/post/${a}` } : undefined;
-  if (b !== undefined && (!isStep(b) || b === "idea" || b === "directions")) return undefined;
+  // The two steps before a post had a folder. Until its text is written they can be chosen anew, where they are for every post.
+  if (b === "idea" || b === "directions") {
+    if (c !== undefined) return undefined;
+    const its = await ideaOf(memory, root, a);
+    if (!(await settled(memory, root, a)).words) return { to: b === "idea" || its === undefined ? `/create?post=${a}` : `/create/directions/${its}?post=${a}` };
+    return { html: wizardPage(b, await modules[b].page(ctx, { slug: a, query }), await standing(ctx, a)) };
+  }
+  if (b !== undefined && !isStep(b)) return undefined;
   const state = await stateOf(memory, root, a), at = `/create/${a}/${state.at}`;
   if (b === undefined) return { to: at };
   if (c !== undefined) {
@@ -219,29 +236,31 @@ const jobActions: Record<string, Action> = {
     return { job: runner.goOn(j.id) };
   },
 };
-const actionFor = (path: string, { modules, settings, styles, series, study }: Parts): { step: string; run: Action } => {
+// A line can be heard while its text is still being worked on, and which voice reads a post is asked there too.
+const EARLY = ["line", "use-voice", "keep-voice"];
+const actionFor = (path: string, { modules, settings, styles, series, study }: Parts): { step: string; run: Action; early: boolean } => {
   const [, step = "", name = "", ...more] = path.split("/").slice(1);
-  const actions = more.length ? undefined : step === "job" ? jobActions : step === "settings" ? settings.actions : step === "styles" ? styles.actions : step === "series" ? series.actions : step === "study" ? study.actions : step === "learn" ? learnActions : isStep(step) ? modules[step].actions : undefined;
+  const actions = more.length ? undefined : step === "job" ? jobActions : step === "settings" ? settings.actions : step === "styles" ? styles.actions : step === "series" ? series.actions : step === "study" ? study.actions : step === "learn" ? learnActions : step === "post" ? putAway.actions : isStep(step) ? modules[step].actions : undefined;
   if (!actions || !Object.hasOwn(actions, name)) throw new No(404, "This does not work. Reload the page");
-  return { step, run: actions[name] };
+  return { step, run: actions[name], early: step === "voice" && EARLY.includes(name) };
 };
 // What is asked of a post that is there, at a step that is open.
 const checkStep = async (ctx: Ctx, step: string, slug: unknown): Promise<string> => {
   if (!isStep(step) || step === "idea" || step === "directions") return typeof slug === "string" && slugsIn(ctx.root).includes(slug) ? slug : step;
-  if (typeof slug !== "string" || !slugsIn(ctx.root).includes(slug)) throw new No(404, "This post does not exist or was archived");
+  if (typeof slug !== "string" || !slugsIn(ctx.root).includes(slug)) throw new No(404, "This post was archived or deleted");
   return slug;
 };
 const NOTED = [...Object.values(postedActions), MODULES.finish.actions.show]; // what was done outside, and a folder that is there, wait for no approval
-const answer = async (ctx: Ctx, step: string, run: Action, body: Body): Promise<Reply> => {
+const answer = async (ctx: Ctx, step: string, run: Action, body: Body, early = false): Promise<Reply> => {
   if (!NOTED.includes(run) && isStep(step) && step !== "idea" && step !== "directions") {
     const { open } = await stateOf(ctx.memory, ctx.root, body.slug as string);
-    if (!open.includes(step)) throw new No(409, "Approve the previous step first");
+    if (!early && !open.includes(step)) throw new No(409, "Approve the previous step first");
     const wrong = styleWrong(ctx.root, body.slug as string);
     if (wrong) throw new Refused(wrong); // nothing goes on in a style nobody can read
   }
-  const { go, job, say } = await run(ctx, body);
+  const { go, job, say, ask } = await run(ctx, body);
   if (go !== undefined && !/^\/(?![/\\])/.test(go)) throw new Error(`${step} leads away from this screen`);
-  return { go, job, say };
+  return { go, job, say, ask };
 };
 
 const PLAIN = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cross-Origin-Resource-Policy": "same-origin", "Cache-Control": "no-cache", "Content-Security-Policy": "frame-ancestors 'none'" };
@@ -310,9 +329,9 @@ export const appServer = (root: string, clock = () => new Date(), given: AppOpti
   const act = async (req: IncomingMessage, res: ServerResponse) => {
     try {
       mayAsk(req, secret);
-      const { step, run } = actionFor(new URL(req.url!, "http://localhost").pathname, parts), body = await bodyOf(req), ctx = await context(step === "settings");
+      const { step, run, early } = actionFor(new URL(req.url!, "http://localhost").pathname, parts), body = await bodyOf(req), ctx = await context(step === "settings");
       const who = await checkStep(ctx, step, body.slug);
-      const reply = await (step === "job" ? answer(ctx, step, run, body) : inLine(who, async () => answer({ ...ctx, now: clock() }, step, run, body)));
+      const reply = await (step === "job" ? answer(ctx, step, run, body) : inLine(who, async () => answer({ ...ctx, now: clock() }, step, run, body, early)));
       if (step === "settings") known = undefined;
       sendJson(res, 200, reply);
     } catch (e) {
@@ -334,8 +353,8 @@ export const appServer = (root: string, clock = () => new Date(), given: AppOpti
     try {
       const url = URL.canParse(req.url ?? "", "http://localhost") ? new URL(req.url!, "http://localhost") : undefined;
       const part = url?.pathname.split("/")[1] ?? "";
-      const found = url && (["create", "ideas", "settings", "styles", "series", "job"].includes(part) ? await findInWizard(part === "job" ? { root, now: clock(), memory, runner, assistant: "missing" } : await context(part === "settings"), url, parts) : await find(root, url, clock(), memory, given.views ?? LATER.views));
-      if (!found) return show(404, sorryPage("This page doesn’t exist", "The post may have been renamed or archived. Posts shows all you have."));
+      const found = url && (["create", "ideas", "settings", "styles", "series", "job", "voice"].includes(part) ? await findInWizard(part === "job" || part === "voice" ? { root, now: clock(), memory, runner, assistant: "missing" } : await context(part === "settings"), url, parts) : await find(root, url, clock(), memory, given.views ?? LATER.views));
+      if (!found) return show(404, sorryPage("This page doesn’t exist", "The post may have been renamed, archived or deleted. Posts shows all you have."));
       if ("html" in found) return show(200, found.html, found.frame, found.film);
       if ("to" in found) return void res.writeHead(302, { ...PLAIN, Location: found.to }).end();
       if ("json" in found) return void sendJson(res, 200, found.json);

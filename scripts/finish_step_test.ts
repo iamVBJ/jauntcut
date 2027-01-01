@@ -459,7 +459,7 @@ test("with a recording Voice has one next step, and recording again is folded aw
   w.memory.choose({ paidVoiceSince: "2026-12-01" });
   await w.approve("voice");
   html = await w.voice();
-  assert.match(html, /You approved this voice<.*href="\/create\/tide\/preview"><svg.*?<span>Go to Preview</s);
+  assert.match(html, /You approved this voice<.*href="\/create\/tide\/preview"><svg.*?<span>Next</s);
   assert.equal(shown(html, "voice/approve"), undefined);
   assert.equal(mains(html), 1);
 });
@@ -859,7 +859,9 @@ test("on a full disk nothing is charged, and what is charged is kept when the di
     assert.equal(charges(), 1);
 
     // As if even the room were gone: then it is kept on another disk, and found there, also by the page.
+    // Nothing may be kept from before, or that would be used and nothing charged.
     rmSync(join(topic, "voice.json"));
+    rmSync(join(topic, "takes"), { recursive: true });
     const worst = press({ FILL: full, NO_ROOM: "yes" });
     assert.equal(charges(), 2, worst.said);
     assert.match(worst.said, /temporary folder/);

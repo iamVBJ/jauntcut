@@ -40,6 +40,8 @@ export class Files {
   // `version` is the one that was read: a file changed since then, by anyone, is not written over.
   write(slug: string, file: string, text: string, version?: string) {
     const path = this.at("topics", slug, file);
+    // What is remembered of a post goes by its name, so two can't share one.
+    if (!this.has("topics", slug) && this.has("posted", slug)) throw new Error(`${slug} is the name of an archived post: restore it first, or choose another name`);
     let kept: string | undefined;
     if (existsSync(path)) {
       const now = versionOf(readFileSync(path, "utf8"));

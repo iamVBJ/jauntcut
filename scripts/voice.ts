@@ -6,28 +6,30 @@
 // It also adds over=<hash>, the take that a new one was asked for in place of, so that a run that is started
 // afresh does not pay for one more, and `kept`: use what was paid for, and never charge.
 // Writes public/<slug>/voice.mp3 and topics/<slug>/voice.json. Unchanged words are never
-// charged twice, and what was paid for is saved before anything else is done with it (wizard/takes.ts).
+// charged twice, also when they were changed and changed back: a recording of all of them that is kept is put
+// back in place, and else, if every line has one, the lines are joined (join-lines.ts). With `again` neither is done.
+// What was paid for is saved before anything else is done with it (wizard/takes.ts).
 // Letter times are matched to the pauses heard in the recording (needs ffmpeg).
 // A script that fails `npm run script <slug>` is not recorded. Needs ELEVENLABS_API_KEY in .env.
-// Right before it is charged, ElevenLabs is asked which plan it is: nothing is recorded on a free one (voice-plan.ts).
+// Right before it is charged, ElevenLabs is asked which plan it is: nothing is recorded on a free one (voice-service.ts).
+// One line on its own, and lines joined into a whole recording: line-voice.ts.
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Story } from "../src/story/schema";
 import { type Alignment, type LineTime, lineTimes, matchSound, spokenText } from "../src/story/timing";
 import { pausesIn } from "./audio";
-import { Memory } from "./memory";
+import { joinLines } from "./join-lines";
 import { dayOf, sayNext } from "./next-step";
 import { type HandPost, tooOld } from "./post-rules";
 import { checkScript } from "./script-rules";
-import { mayRecord, type PlanChoices, planWhy, readPlan, seen } from "./voice-plan";
-import { toRecord } from "./voice-print";
-import { bringHome, heardIn, inPlace, keepPaid, mend, type Paid, paidFor, putInPlace, putWhole, recordAlone, soundPrint, takeRoom, takesDir } from "./wizard/takes";
-
-const MODEL = "eleven_v4";
+import { MODEL, toRecord } from "./voice-print";
+import { askPlan, inOneLine, record } from "./voice-service";
+import { isDone, keptWhole, linesIn } from "./wizard/line-takes";
+import { bringHome, heardIn, inPlace, mend, type Paid, paidFor, putInPlace, putKept, putWhole, recordAlone, soundPrint, takeRoom, takesDir } from "./wizard/takes";
 
 // `heard` is the service's own timing, kept so the match can be made again.
-const timesOf = (story: Story, sound: string, heard: Alignment, model: string, of: { recorded?: string; mp3?: string }) => {
+const timesOf = (story: Story, sound: string, heard: Alignment, model: string, of: { recorded?: string; mp3?: string; language?: string; joined?: unknown }) => {
   const alignment = matchSound(heard, pausesIn(sound));
   const lines = lineTimes(story.lines, alignment); // throws if the timings don't match the words
   return { lines, text: JSON.stringify({ text: spokenText(story.lines), voice: story.voice.id, model, lines, alignment, heard, ...of }) + "\n" };
@@ -38,53 +40,9 @@ const use = (story: Story, slug: string, paid: Paid) => {
   const { sound, heard } = heardIn(paid), mp3 = soundPrint(sound), take = join(takesDir(".", slug), `${mp3}.mp3`);
   lineTimes(story.lines, heard);
   if (!existsSync(take)) putWhole(take, sound, new Date(paid.recorded));
-  const { lines, text } = timesOf(story, take, heard, paid.model, { recorded: paid.recorded, mp3 });
+  const { lines, text } = timesOf(story, take, heard, paid.model, { ...(story.language ? { language: story.language } : {}), recorded: paid.recorded, mp3 });
   putInPlace(".", slug, paid, mp3, text);
   sayTimes(story, lines);
-};
-// The free plan has no licence for posts, and the plan can have changed since somebody said yes.
-const askPlan = async (key: string, today: string) => {
-  const none = "Nothing was recorded or charged", plan = await readPlan(key).catch((e) => { throw new Error(`${(e as Error).message}. ${none}`); });
-  let now: PlanChoices;
-  try {
-    const memory = new Memory(".");
-    try {
-      memory.choose(seen(memory.choices(), plan, today)); // unsaved, the recording would count as one from no paid plan
-      now = memory.choices();
-    } finally {
-      memory.close();
-    }
-  } catch (e) {
-    throw new Error(`Your ElevenLabs plan could not be saved: ${inOneLine(e)}. ${none}`);
-  }
-  if (!mayRecord(now, today)) throw new Error(`${planWhy(now) ?? "You did not say today that your ElevenLabs plan is paid"}. ${none}. Open Settings in Jauntcut, under ElevenLabs`);
-};
-const inOneLine = (e: unknown) => (e as Error).message.trim().replace(/\s*\n\s*/g, "; "); // the screen shows the last line of what a command said
-// From the moment it is asked for it is charged for, so a Stop waits for the answer and for it to be saved. Not for
-// ever: whoever sent the signal (mcp-jobs.ts) waits a little longer than this before it ends it by force.
-const HOLDS = 120_000;
-const holdingStop = async <T>(what: () => Promise<T>): Promise<T> => {
-  let stopped = false;
-  const hold = () => {
-    if (stopped) return;
-    stopped = true;
-    console.log("Stopping once the recording that is being paid for has arrived");
-    setTimeout(() => {
-      console.error("the recording did not arrive in time, so there is nothing to use. ElevenLabs may have charged for it");
-      process.exit(143);
-    }, HOLDS).unref();
-  };
-  const signals = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
-  signals.forEach((s) => process.on(s, hold));
-  try {
-    return await what();
-  } catch (e) {
-    if (stopped) console.error((e as Error).message);
-    throw e;
-  } finally {
-    signals.forEach((s) => process.off(s, hold));
-    if (stopped) process.exit(143);
-  }
 };
 
 (async () => {
@@ -119,11 +77,19 @@ const holdingStop = async <T>(what: () => Promise<T>): Promise<T> => {
     if (old.text === text && old.voice === story.voice.id && old.model === MODEL) {
       console.log("voice: words unchanged, nothing recorded or charged; timing matched to the sound again");
       // A recording from before there were hashes stays without one: nothing says which sound its times are of.
-      const { lines, text: now } = timesOf(story, mp3, old.heard ?? old.alignment, MODEL, { ...(old.recorded ? { recorded: old.recorded } : {}), ...(old.mp3 ? { mp3: inPlace(".", slug) } : {}) });
+      const { lines, text: now } = timesOf(story, mp3, old.heard ?? old.alignment, MODEL, { ...(old.language ? { language: old.language } : {}), ...(old.recorded ? { recorded: old.recorded } : {}), ...(old.mp3 ? { mp3: inPlace(".", slug) } : {}), ...(old.joined ? { joined: old.joined } : {}) });
       if (now !== readFileSync(json, "utf8")) putWhole(json, now); // the same file written again would put the video out of date
       sayTimes(story, lines);
       return sayNext(slug);
     }
+  }
+  const before = again ? undefined : keptWhole(".", slug, story);
+  if (before) {
+    console.log("voice: a recording of these words is kept from before; it is used again, and nothing is charged");
+    const { recorded, take, language, joined } = before, { lines, text: times, sound } = before.open((file) => ({ sound: readFileSync(file), ...timesOf(story, file, before.heard ?? before.alignment, MODEL, { ...(story.language ? { language } : {}), recorded, mp3: take, ...(joined ? { joined } : {}) }) }));
+    putKept(".", slug, print, sound, times, new Date(recorded));
+    sayTimes(story, lines);
+    return sayNext(slug);
   }
   const { problems } = checkScript(story);
   if (problems.length) throw new Error(`the script is not ready, so nothing was recorded or charged:\n${problems.map((p) => `  ${p}`).join("\n")}`);
@@ -131,31 +97,21 @@ const holdingStop = async <T>(what: () => Promise<T>): Promise<T> => {
   const words: HandPost = existsSync(post) ? ((await import(pathToFileURL(resolve(post)).href)).post ?? {}) : {};
   const old = tooOld(words, dayOf(today));
   if (old.length) throw new Error(`nothing was recorded or charged: ${old[0]}`);
+  if (!again && linesIn(".", slug, story).every(isDone)) {
+    console.log("voice: every line is recorded already; they are joined, and nothing is charged");
+    try {
+      await joinLines(slug);
+    } catch (e) {
+      throw new Error(`the lines could not be joined: ${inOneLine(e)}. Nothing was recorded or charged. With “again” the whole text is recorded, which is charged`);
+    }
+    return sayNext(slug);
+  }
   const key = process.env.ELEVENLABS_API_KEY;
   if (!key) throw new Error("ELEVENLABS_API_KEY is missing: add it to .env");
   const letGo = takeRoom(".", slug, text.length);
   process.on("exit", letGo);
   await askPlan(key, dayOf(today));
-  const got = await holdingStop(async (): Promise<Paid> => {
-    const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${story.voice.id}/with-timestamps?output_format=mp3_44100_128`, {
-      method: "POST",
-      redirect: "error", // the key goes to no other address
-      headers: { "xi-api-key": key, "Content-Type": "application/json" },
-      body: JSON.stringify({ text, model_id: MODEL, ...(story.language ? { language_code: story.language } : {}), voice_settings: { stability: 0.5, similarity_boost: 0.75 } }),
-    });
-    if (!res.ok) throw new Error(`voice service said ${res.status}: ${await res.text()}`);
-    const answer = await res.text().catch(() => {
-      throw new Error("the recording did not arrive whole, so there is nothing to use. ElevenLabs may have charged for it");
-    });
-    const p = { print, slug, model: MODEL, recorded: new Date().toISOString(), answer };
-    console.log(`voice: ${res.headers.get("character-cost")} credits`);
-    try {
-      if (keepPaid(".", slug, p) === "elsewhere") console.log("The disk is full, so the recording is kept in the temporary folder. Make room soon and use it: the next try finds it there, and is not charged");
-    } catch (e) {
-      throw new Error(`the recording arrived and was charged, but could not be saved: ${inOneLine(e)}`);
-    }
-    return p;
-  });
+  const got = await record(key, slug, story, text, { print, lines: story.lines.map((l) => spokenText([l])) });
   try {
     use(story, slug, got);
   } catch (e) {

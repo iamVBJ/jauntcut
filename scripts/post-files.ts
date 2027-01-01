@@ -14,6 +14,7 @@ import { checkCarousel, freshUntil } from "./carousel-rules";
 import { jpegProblems } from "./jpeg";
 import { type HandPost, type Media, type Ready, tooOld, type VideoFacts } from "./post-rules";
 import { readingOf } from "./script-rules";
+import { daysOf } from "./wizard/takes";
 
 const dayOf = (d: Date) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 
@@ -119,7 +120,7 @@ export const gather = async (slug: string, root: string, now: Date): Promise<{ r
     if (!since || !/^\d{4}-\d\d-\d\d$/.test(since)) problems.push("the free voice plan allows no commercial use: give paidVoiceSince, the day the paid plan started");
     else if (since > dayOf(now)) problems.push(`paidVoiceSince ${since} has not come yet`);
     else if (!existsSync(voice)) problems.push(`${voice} is missing, so the day it was recorded is unknown`);
-    else if (dayOf(statSync(voice).mtime) < since) problems.push(`the voice was recorded on ${dayOf(statSync(voice).mtime)}, before the paid plan started on ${since}: npm run voice ${slug} again`);
+    else for (const day of daysOf(root, slug).filter((d) => d < since)) problems.push(`the voice was recorded on ${day}, before the paid plan started on ${since}: npm run voice ${slug} again`); // each day, where lines were joined
   } else {
     const { reel } = (await load("reel.ts")) as { reel: { music?: { mode?: string } } };
     if (reel.music?.mode === "instagram") {

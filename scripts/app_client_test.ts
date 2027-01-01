@@ -77,16 +77,21 @@ class El {
   getAttribute(k: string) { return this.attrs[k] ?? null; }
   removeAttribute(k: string) { delete this.attrs[k]; }
   addEventListener(name: string, f: Heard, early: unknown = false) { this.heard.set(name, [...(this.heard.get(name) ?? []), { f, early: early === true }]); }
-  // Heard here and, if it rises, by all it stands in. Those that listen early hear also what doesn't rise.
+  // First heard by those that listen early, from the outside in, also what doesn't rise. Then here and, if it rises, by all it stands in.
+  // Any of them can stop it for the rest.
   fire(name: string, more: Record<string, unknown> = {}, rises = true) {
-    const e = { target: this, preventDefault: () => undefined, ...more };
-    for (let at: El | undefined = this as El; at; at = at.up) {
-      if (at === this || rises) (at[`on${name}`] as Heard | undefined)?.(e);
-      for (const h of at.heard.get(name) ?? []) if (at === this || rises || h.early) h.f(e);
+    let stopped = false;
+    const e = { target: this, preventDefault: () => undefined, stopImmediatePropagation: () => { stopped = true; }, ...more }, line: El[] = [];
+    for (let at: El | undefined = this as El; at; at = at.up) line.push(at);
+    for (const at of [...line].reverse()) for (const h of at.heard.get(name) ?? []) if (h.early && !stopped) h.f(e);
+    for (const at of rises ? line : [this as El]) {
+      if (!stopped) (at[`on${name}`] as Heard | undefined)?.(e);
+      for (const h of at.heard.get(name) ?? []) if (!h.early && !stopped) h.f(e);
     }
   }
   click(detail = 0) { if (!("disabled" in this.attrs)) this.fire("click", { detail }); }
   focus() { this.doc.active = this; }
+  select() {}
   getBoundingClientRect() { return { top: 0, bottom: 10, left: 0, width: 10, height: 10 }; }
   scrollIntoView() { this.scrolled++; }
   showModal() { this.attrs.open = ""; }
@@ -121,7 +126,7 @@ const open = async (html: string, { server = () => ({ body: {} }), stored = new 
     back: () => { if (past.length < 2) return; past.pop(); goTo(past.at(-1)!.href); page.fire("popstate"); },
   };
   runInContext(`{${CLIENT}}`, createContext({
-    ...more, document, location, URL, innerHeight: 800, innerWidth: 1280, scrollBy: (to: number | { top: number }, by = 0) => { scrolled.push(typeof to === "number" ? by : to.top); }, scrollTo: () => undefined, history, matchMedia: (q: string) => ({ matches: phone && /max-width/.test(q) }),
+    ...more, document, location, URL, innerHeight: 800, innerWidth: 1280, scrollBy: (to: number | { top: number }, by = 0) => { scrolled.push(typeof to === "number" ? by : to.top); }, scrollTo: () => undefined, history, matchMedia: (q: string) => Object.assign(new El("media", {}, {}), { matches: phone ? /max-width/.test(q) : /min-width/.test(q) }), ResizeObserver: class { observe() { /* nothing changes its size here */ } },
     sessionStorage: { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, String(v)), removeItem: (k: string) => void stored.delete(k) },
     addEventListener: (n: string, f: Heard) => page.addEventListener(n, f), setTimeout: (f: () => void, ms = 0) => (later.push({ at: now + ms, f }), later.at(-1)), clearTimeout: (t: unknown) => { const i = later.findIndex((l) => l === t); if (i >= 0) later.splice(i, 1); },
     fetch: async (url: string, o: { method?: string; body?: string } = {}) => {
@@ -262,6 +267,48 @@ test("a question has its own words on its buttons, and its yes is red where some
   p.button("Make").click(1);
   await p.run();
   assert.deepEqual(p.all("dialog button").map((b) => [b.textContent, b.matches(".bad")]), [["Make", false], ["Cancel", false]]);
+});
+test("a question can ask for words: they are filled in, sent with the button, and there again when they were refused", async () => {
+  const words = [{ name: "name", label: "Name", value: "Sea chart copy", most: 40 }, { name: "says", label: "Short description", value: "Ships", most: 160, rows: 2 }];
+  const p = await open(`<main>${act("Make a copy", "styles/copy", { id: "a" }, { ask: "Make a copy", yes: "Save", words })}</main>`, { slug: "", server: () => ({ status: 400, body: { why: "There is already a style called Mine" } }) }), typed = () => p.all("dialog input, dialog textarea").map((f) => [f.name, f.value]);
+  p.button("Make a copy").click(1);
+  await p.run();
+  assert.deepEqual([typed(), p.all("dialog button").map((b) => b.textContent), p.all("dialog .field").length], [[["name", "Sea chart copy"], ["says", "Ships"]], ["Save", "Cancel"], 2]);
+  p.all("dialog input")[0].value = "Mine";
+  p.button("Cancel").click(1);
+  await p.run();
+  assert.equal(p.sent.length, 0);
+  p.button("Make a copy").click(1);
+  await p.run();
+  assert.deepEqual(typed()[0], ["name", "Sea chart copy"], "what was cancelled is not kept");
+  p.all("dialog input")[0].value = "Mine";
+  p.button("Save", p.get("dialog")).click(1);
+  await p.run();
+  assert.deepEqual(p.sent.map((s) => [s.does, s.given]), [["/do/styles/copy", { id: "a", name: "Mine", says: "Ships" }]]);
+  assert.match(p.get("main").textContent, /There is already a style called Mine/);
+  p.button("Make a copy").click(1);
+  await p.run();
+  assert.deepEqual(typed()[0], ["name", "Mine"]);
+});
+test("a second press of a double-click answers no question, and a press beside one closes it only once it could be read", async () => {
+  let now = 1000;
+  class Clock extends Date { static now() { return now; } }
+  const p = await open(`<main>${act("Delete", "styles/delete", { id: 1 }, { ask: "Delete it?", bad: true })}</main>`, { more: { Date: Clock } });
+  p.button("Delete").click(1);
+  await p.run();
+  p.button("Delete", p.get("dialog")).click(2);
+  p.get("dialog").click(1);
+  await p.run();
+  assert.deepEqual([p.all("dialog").length, p.sent.length], [1, 0]);
+  now += 500;
+  p.get("dialog").click(1);
+  await p.run();
+  assert.deepEqual([p.all("dialog").length, p.sent.length], [0, 0], "later it closes, and that is a no");
+  p.button("Delete").click(1);
+  await p.run();
+  p.button("Delete", p.get("dialog")).click(1);
+  await p.run();
+  assert.deepEqual(p.sent.map((x) => x.does), ["/do/styles/delete"]);
 });
 test("why something did not work can end with the way to the right page", async () => {
   const p = await open(`<main>${act("Open", "learn/link")}</main>`, { server: () => ({ status: 400, body: { why: "This is a video", see: { go: "/styles/learn/from-video", label: "Learn from a <b>video</b>" } } }) });
@@ -493,68 +540,21 @@ test("what is chosen in a list with a key stands in the address, and the address
   p.button("Two").click(1);
   assert.deepEqual(shown(await open(html("a"), { path: "/styles?style=a", slug: "", stored: p.stored })), [true, false], "the address counts, not what the tab kept");
 });
-const galleryHtml = (keys = ["a", "b", "c"]) => `<main><div class="shelf">${keys.map((k) => `<button type="button" data-tile="style-${k}" data-key="style" data-of="${k}">${k.toUpperCase()}</button>`).join("")}</div><dialog class="popup" data-sheet="style">${keys.map((k) => `<div id="style-${k}" data-panel hidden><h2>Style ${k}</h2>${moreMenu(k, [{ label: "Hide", does: "x/hide" }])}<button type="button" data-leave>Close ${k}</button><button type="button" data-turn="-1">Before ${k}</button><button type="button" data-turn="1">After ${k}</button></div>`).join("")}</dialog></main>`;
-type Opened = Awaited<ReturnType<typeof open>>;
-const inSheet = (p: Opened) => [p.get(".popup").open, ...p.all("[data-panel]").filter((e) => !e.hidden).map((e) => e.id)];
-test("a style that is pressed opens over the page, and the address says which", async () => {
-  const p = await open(galleryHtml(), { path: "/styles?for=carousels", slug: "" });
-  assert.deepEqual([inSheet(p)[0], p.turned], [false, []], "nothing is open until one is pressed");
-  p.button("B").click(1);
-  assert.deepEqual([inSheet(p), p.turned, p.get(".popup").getAttribute("aria-label"), p.doc.active!.textContent], [[true, "style-b"], ["new http://here/styles?for=carousels&style=b"], "Style b", "Style b"], "read out from its name");
-  p.button("Close b").click(1);
-  assert.deepEqual([inSheet(p)[0], p.turned.length, p.history.state, p.doc.active!.textContent], [false, 1, null, "B"], "back at its picture, with one step less to go back");
-});
-test("Back closes the sheet, and a page that is opened with a style in its address shows that one", async () => {
-  const p = await open(galleryHtml(), { path: "/styles", slug: "" });
-  p.button("A").click(1);
-  p.history.back();
-  assert.deepEqual([inSheet(p)[0], p.went], [false, []]);
-  const there = await open(galleryHtml(), { path: "/styles?style=c", slug: "" });
-  assert.deepEqual([inSheet(there), there.turned], [[true, "style-c"], []]);
-  there.button("Close c").click(1);
-  assert.deepEqual([inSheet(there)[0], there.turned], [false, ["http://here/styles"]], "with nothing to go back to, the address alone changes");
-  const gone = await open(galleryHtml(), { path: "/styles?style=nobody", slug: "" });
-  assert.equal(inSheet(gone)[0], false);
-});
-test("the arrows go from one style to the next and round again, and Back still leaves all of them at once", async () => {
-  const p = await open(galleryHtml(), { path: "/styles", slug: "" }), press = (key: string, more = {}) => p.get(".popup").fire("keydown", { key, ...more });
-  p.button("B").click(1);
-  p.button("After b").click(1);
-  assert.deepEqual([inSheet(p), p.doc.active!.textContent, p.turned.at(-1)], [[true, "style-c"], "After c", "http://here/styles?style=c"], "the same arrow, to be pressed again");
-  p.button("After c").click(1);
-  assert.deepEqual(inSheet(p), [true, "style-a"]);
-  press("ArrowLeft");
-  assert.deepEqual([inSheet(p), p.doc.active!.textContent], [[true, "style-c"], "Style c"]);
-  press("ArrowRight", { metaKey: true });
-  assert.deepEqual(inSheet(p), [true, "style-c"], "with a key held it is the browser’s own");
-  p.history.back();
-  assert.deepEqual([inSheet(p)[0], p.doc.active!.textContent], [false, "C"]);
-});
 test("coming back to the window asks whether the page changed as it was loaded, whatever was opened in it since", async () => {
-  const p = await open(galleryHtml(), { path: "/styles?style=hidden-one", slug: "" });
-  p.button("B").click(1);
+  const both = [{ key: "a", html: "One" }, { key: "b", html: "Two" }], p = await open(`<main>${picks("style", both, "a", { key: "style" })}${panels("style", both, "a")}</main>`, { path: "/styles?style=a", slug: "" });
+  p.button("Two").click(1);
+  assert.deepEqual(p.turned, ["http://here/styles?style=b"]);
   p.page.fire("focus");
   await p.run();
-  assert.deepEqual(p.asked, ["http://here/styles?style=hidden-one"], "a hidden style in the address opens the list of them, so that page is another one");
+  assert.deepEqual(p.asked, ["http://here/styles?style=a"], "what is open can change what the page holds, so that address is another one");
 });
-test("a press beside the sheet closes it, and one that only ended there does not", async () => {
-  const p = await open(galleryHtml(), { path: "/styles", slug: "" }), sheet = p.get(".popup");
-  p.button("A").click(1);
-  p.get("#style-a").fire("pointerdown");
-  sheet.click(1);
-  assert.equal(inSheet(p)[0], true, "a text was being selected");
-  sheet.fire("pointerdown");
-  sheet.click(1);
-  assert.equal(inSheet(p)[0], false);
-});
-test("what is said at the foot can be read while a style is open, and a menu in it closes with a press elsewhere", async () => {
-  const p = await open(galleryHtml(), { path: "/styles?style=a", slug: "", stored: new Map([["said", "Saved"]]) }), foot = p.get(".foot"), menu = p.get("#style-a details");
-  assert.deepEqual([p.foot(), foot.up === p.get(".popup")], ["SavedClose", true]);
+test("a menu closes with a press elsewhere, and stays open with one in it", async () => {
+  const p = await open(`<main><h2>A style</h2>${moreMenu("this", [{ label: "Archive", does: "x/hide" }])}</main>`), menu = p.get("details");
   menu.open = true;
-  p.get("#style-a h2").click(1);
+  p.get("summary").click(1);
+  assert.equal(menu.open, true);
+  p.get("h2").click(1);
   assert.equal(menu.open, false);
-  p.button("Close a").click(1);
-  assert.equal(foot.up === p.body, true);
 });
 test("a sample that can't be played says so, where there is something to say", async () => {
   const p = await open(`<main><div><audio src="/settings/sample/en/x"></audio><div data-instead hidden>Listen there</div></div><audio src="/other"></audio></main>`, { path: "/settings", slug: "" }), [one, other] = p.all("audio");
@@ -574,8 +574,12 @@ test("a kept address of the series on the Styles page leads to their own page", 
   assert.deepEqual((await open("<main></main>", { path: "/styles", slug: "" })).went, []);
 });
 
+test("green is only for what is done or good: no button, link, field or choice has it", () => {
+  const greens = [...CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, , does]) => /var\(--(green|greent|done)\)/.test(does)).map(([, what]) => what.replace(/\/\*[^]*?\*\//g, "").trim()).sort();
+  assert.deepEqual(greens, [".bars .done,.track7 .done::before", ".for .i", ".ok", ".rs-ok>.i", ".status.tick .sign", ".switch .saved", ".tag.green", ".way .done>:is(a,.at)"]);
+});
 test("no link is ever underlined, not even under the pointer: colour and weight tell it apart", () => {
-  assert.match(CSS, /(^|\n)a\{color:var\(--green\);font-weight:500;text-decoration:none\}/);
+  assert.match(CSS, /(^|\n)a\{color:var\(--link\);font-weight:500;text-decoration:none\}/);
   assert.doesNotMatch(CSS, /underline/);
 });
 

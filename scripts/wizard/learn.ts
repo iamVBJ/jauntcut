@@ -10,8 +10,8 @@ import { notReady } from "./idea-view";
 import { A_SECOND, chosen, dropPictures, FRAMES, frameOf, FROM, fromSlides, keepPost, LEARN_FROM, LEAST_STILLS, MOST_SECONDS, MOST_SEEN, type Post, postIn, linkedPost, putStill, stillsOf } from "./learn-files";
 import { askedVideo, fieldsOf, taughtIn } from "./learn-jobs";
 import { isShelf } from "../study-rules";
-import { styleFields, styleIn } from "./style-form";
-import { KEEPS, keepThumb, type Kind, saidSaved, tryCollage } from "./style-thumb";
+import { nameWords, styleFields, styleIn } from "./style-form";
+import { KEEPS, keepThumb, type Kind, saidSaved, tryThumb } from "./style-thumb";
 import { dropDraft, isDraft, isOver, LEAST_SLIDES, MOST_BYTES, newDraft } from "./study-files";
 import { askedOf } from "./study-jobs";
 import { HALF, LEARNS, toStyle } from "./styles-top";
@@ -37,10 +37,10 @@ const GETS: Record<Kind, [IconName, string][]> = {
   video: [["rule", "The order of the story"], ["photos", "The kind of pictures"], ["text", "How text stands on the screen"], ["move", "How things move"]],
   carousel: [["open", "What the first slide promises"], ["rule", "What each slide gives"], ["same", "What is on every slide"], ["ask", "What the last slide asks for"]],
 };
-const strip = (n: number, on: number[], numbers: boolean) => `<div class="${numbers ? "eight" : "forty"}" role="img" aria-label="${numbers ? "The slides in order" : `Up to ${n} pictures along the video`}, four of them marked">${Array.from({ length: n }, (_, i) => `<i${on.includes(i) ? ' class="on"' : ""}>${numbers ? i + 1 : ""}</i>`).join("")}</div>`;
+const strip = (n: number, on: number[], numbers: boolean) => `<div class="${numbers ? "eight" : "forty"}" role="img" aria-label="${numbers ? "The slides in order" : `Up to ${n} pictures along the video`}, one of them marked">${Array.from({ length: n }, (_, i) => `<i${on.includes(i) ? ' class="on"' : ""}>${numbers ? i + 1 : ""}</i>`).join("")}</div>`;
 // `link`: it comes from one, and plays here. `sent`: what is said of what leaves this Mac.
-export const happens = (as: Kind, link = true, sent = sends(as, link)) => { const v = as === "video"; return `<h2>${PANE}</h2>${v ? strip(MOST_SEEN, [2, 13, 24, 36], false) : strip(8, [0, 2, 5, 7], true)}<p class="soft">${!v ? (link ? "You go through the slides once. Jauntcut takes a picture of each." : "Jauntcut looks at all slides, in the order you give them.") : link ? `The video plays once. Jauntcut takes ${A_SECOND} pictures a second and looks at up to ${MOST_SEEN} of them.` : `Jauntcut takes ${A_SECOND} pictures a second from the recording and looks at up to ${MOST_SEEN} of them.`}</p>
-<div class="stays"><div class="coll${v ? "" : " deck"}" aria-hidden="true">${(v ? ["", "", "", ""] : [1, 3, 6, 8]).map((n) => `<i>${n}</i>`).join("")}</div><p>Up to four of them become the thumbnail of your new style: ${v ? "the first clear picture" : "the first slide"}, and others that differ most from it.</p></div>
+export const happens = (as: Kind, link = true, sent = sends(as, link)) => { const v = as === "video"; return `<h2>${PANE}</h2>${v ? strip(MOST_SEEN, [2], false) : strip(8, [0], true)}<p class="soft">${!v ? (link ? "You go through the slides once. Jauntcut takes a picture of each." : "Jauntcut looks at all slides, in the order you give them.") : link ? `The video plays once. Jauntcut takes ${A_SECOND} pictures a second and looks at up to ${MOST_SEEN} of them.` : `Jauntcut takes ${A_SECOND} pictures a second from the recording and looks at up to ${MOST_SEEN} of them.`}</p>
+<div class="stays"><div class="coll${v ? "" : " deck"}" aria-hidden="true"><i>${v ? "" : 1}</i></div><p>${v ? "The first clear picture" : "The first slide"} becomes the picture of your new style.</p></div>
 <h3>What it learns</h3><ul class="gets">${GETS[as].map(([i, t]) => `<li>${icon(i)}<span>${t}</span></li>`).join("")}</ul>${sent}`; };
 const button = (does: string, label: string, quiet = false, more = "") => `<button type="button" class="b${quiet ? " q" : ""}" data-watch-do="${does}"${more}>${label}</button>`;
 
@@ -100,9 +100,10 @@ export const stillAt = (draft: string, n: number) => `/styles/still/${draft}/${n
 const seenOf = (root: string, draft: string) => chosen(stillsOf(root, draft));
 const readForm = ({ root }: Ctx, j: JobRecord): StepPage => {
   const a = askedVideo(j)!, t = taughtIn(j)!, all = seenOf(root, a.draft), unsure = Object.values(t).includes(null);
-  const form = group(`${styleFields(fieldsOf(t, a.seconds), false, true)}<div class="acts">${act("Save the style", "learn/save", { job: j.id })}${throwAway(j)}</div>`, `learned-${j.id}`);
+  const s = fieldsOf(t);
+  const form = group(`${styleFields(s, false, true, true)}<div class="acts">${act("Save the style", "learn/save", { job: j.id }, { ask: "Name this style", yes: "Save", words: nameWords(s.name, s.says) })}${throwAway(j)}</div>`, `learned-${j.id}`);
   const beside = all.length ? `<div class="big-slide tall">${panels("still", all.map((s) => ({ key: s.n, html: `<img src="${stillAt(a.draft, s.n)}" alt="At ${s.at} seconds" loading="lazy">` })))}${picks("still", all.map((s) => ({ key: s.n, html: `<img src="${stillAt(a.draft, s.n)}" alt="" loading="lazy">${s.at} s`, label: `At ${s.at} seconds` })), undefined, { row: true })}</div>` : `<p class="soft">The pictures were deleted after one day. You can still save the style. Its thumbnail is then a cover made from its name.</p>`;
-  return { title: "Check the new style", body: `<h1>Check the new style</h1><p class="lead">Correct anything that is wrong and give it a clear name. This comes from one post, so it may not work every time.</p>${unsure ? note(`${ASSISTANT.name} could not work out everything from the pictures. Fill in the marked fields before you save.`, "warn") : ""}${a.missing ? `<p class="soft">${a.missing} of ${a.missing + a.stills} pictures are missing because the tab was hidden or the video paused.</p>` : ""}<div class="read">${form}${beside}</div>` };
+  return { title: "Check the new style", body: `<h1>Check the new style</h1><p class="lead">Correct anything that is wrong. This comes from one post, so it may not work every time.</p>${unsure ? note(`${ASSISTANT.name} could not work out everything from the pictures. Fill in the marked fields before you save.`, "warn") : ""}${a.missing ? `<p class="soft">${a.missing} of ${a.missing + a.stills} pictures are missing because the tab was hidden or the video paused.</p>` : ""}<div class="read">${form}${beside}</div>` };
 };
 export const videoPage = (ctx: Ctx, { query }: At): StepPage | { to: string } => {
   const id = query.get("job"), draft = query.get("draft");
@@ -171,13 +172,13 @@ export const learnActions: Record<string, Action> = {
   async save(ctx, b) {
     const { memory, root, now } = ctx, j = theJob(ctx, b), a = askedVideo(j);
     if (!a || !taughtIn(j) || j.state !== "done") throw new Refused("This is not finished yet");
-    const style = styleIn(b, false), collage = await tryCollage(seenOf(root, a.draft), "video"); // before the pictures go
+    const style = styleIn(b, false), picture = await tryThumb(seenOf(root, a.draft), "video"); // before the pictures go
     const id = memory.together(() => {
       const added = memory.addStyle(style, { ...(a.link ? { url: a.link } : {}), ...(a.by ? { by: a.by } : {}), day: dayOf(now) });
       memory.emptyJob(j.id);
       return added;
     });
-    const thumb = keepThumb(root, id, collage);
+    const thumb = keepThumb(root, id, picture);
     dropDraft(root, a.draft);
     return { go: toStyle(id, false), say: saidSaved(style.name, "video", thumb) };
   },

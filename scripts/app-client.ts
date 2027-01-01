@@ -3,9 +3,9 @@ import { LEARN } from "./learn-client";
 import { IDEAS } from "./look/client-ideas";
 import { MENU } from "./look/client-menu";
 import { OWN } from "./look/client-own";
+import { RESEARCH } from "./look/client-research";
 import { SETTINGS } from "./look/client-settings";
 import { SPOTS } from "./look/client-spots";
-import { SHELF } from "./look/client-shelf";
 import { SWITCH } from "./look/client-switch";
 
 // What the wizard's pages do in the browser. How their pieces look is in look/css.ts. Which helper in wizard/ui.ts writes
@@ -19,6 +19,7 @@ const pageOf = (to) => { for (const b of all("[data-key]")) to.searchParams.dele
 const here = pageOf(new URL(location.href)), kept = "typed " + here, slug = document.body.dataset.slug, secret = one("meta[name=jauntcut]").content;
 if (location.pathname === "/styles" && location.hash === "#series") location.replace("/series"); // where they stood before
 const read = (key) => JSON.parse(sessionStorage.getItem(key) ?? "{}"), write = (key, what) => sessionStorage.setItem(key, JSON.stringify(what));
+let within; // a page that puts in by itself what is new on it, instead of loading again (client-research.ts)
 
 // ---- what is typed ----
 const fields = (at = document) => all("input, textarea, select", at).filter((f) => f.name || f.dataset.filter);
@@ -64,7 +65,7 @@ const sayLeft = () => {
 };
 const again = () => { keep(); if (word) sessionStorage.setItem("said", word); if (over.words) write("over", over); location.reload(); };
 // While pictures are taken of a post, a page that loads again would lose them.
-const loadOrOffer = (why = "This page has new content.") => (document.body.dataset.learning ? undefined : typing() ? tell(why + " What you typed is kept.", "Reload", again) : again());
+const loadOrOffer = (why = "This page has new content.") => (document.body.dataset.learning ? undefined : within ? within() : typing() ? tell(why + " What you typed is kept.", "Reload", again) : again());
 sessionStorage.removeItem("said");
 if (word || over.words) setTimeout(sayLeft, 50); // a moment later, so that it is read out
 // For who can't see the page: one line on every page, and a change of it is read out.
@@ -73,7 +74,7 @@ let speaks;
 const speak = (words) => { clearTimeout(speaks); spoken.textContent = ""; speaks = setTimeout(() => { spoken.textContent = words; }, 400); };
 
 // As it was loaded: what was opened on it since may have changed the address, and that is no new content.
-const loaded = location.href;
+let loaded = location.href;
 const look = async () => {
   const r = await fetch(loaded, { method: "HEAD" }).catch(() => undefined);
   if (r?.ok && r.headers.get("etag") !== document.documentElement.dataset.tag) loadOrOffer();
@@ -91,7 +92,10 @@ const send = async (does, given) => {
   if (!r.ok) throw Object.assign(new Error(reply.why ?? "That did not work. Reload the page and check before you try again"), { see: reply.see });
   return reply;
 };
+// Whether the page stays, and only what is new was put in.
 const follow = ({ go, say, job }) => {
+  const at = go ? new URL(go, location.href) : undefined;
+  if (within && (!at || (at.origin === location.origin && at.pathname === location.pathname))) { within({ to: at ? at.href : loaded, say }); return true; }
   if (job) sessionStorage.setItem("started", job);
   if (say) sessionStorage.setItem("said", say);
   const to = go && new URL(go, location.href);
@@ -108,16 +112,32 @@ const wrong = (b, why, see) => { // see: a page of ours where it can be put righ
   b.setAttribute("aria-describedby", id);
 };
 let faults = 0;
+// A question, answered with true or false. One that asks for words (data-words) is answered with what was typed. Those stay on its button, so
+// that they stand there again when they were refused.
 const sure = (b) => new Promise((ok) => {
-  const no = made("button", { type: "button", className: "b q", textContent: b.dataset.no ?? "Cancel", autofocus: true }), go = made("button", { type: "button", className: "bad" in b.dataset ? "b bad" : "b", textContent: b.dataset.yes ?? b.textContent });
-  const d = made("dialog", {}, made("p", { id: "sure", textContent: b.dataset.ask }), made("div", { className: "acts" }, go, no));
+  const words = JSON.parse(b.dataset.words ?? "[]"), typed = words.map((w) => Object.assign(made(w.rows ? "textarea" : "input", { name: w.name, maxLength: w.most, placeholder: w.hint ?? "", autocomplete: "off" }), w.rows ? { rows: w.rows } : { type: "text" }));
+  typed.forEach((f, i) => { f.defaultValue = f.value = words[i].value; });
+  const no = made("button", { type: "button", className: "b q", textContent: b.dataset.no ?? "Cancel", autofocus: !typed.length }), go = made("button", { type: "button", className: "bad" in b.dataset ? "b bad" : "b", textContent: b.dataset.yes ?? b.textContent });
+  const d = made("dialog", {}, made("p", { id: "sure", textContent: b.dataset.ask }), ...typed.map((f, i) => made("label", { className: "field" }, made("span", { textContent: words[i].label }), f)), made("div", { className: "acts" }, go, no));
+  if (typed.length) d.className = "asks-words";
   d.setAttribute("aria-labelledby", "sure");
   no.onclick = () => d.close();
   go.onclick = () => d.close("yes");
-  d.onclick = (e) => { if (e.target === d) d.close(); };
-  d.onclose = () => { d.remove(); ok(d.returnValue === "yes"); };
+  // The second press of a double-click lands on what just opened, and answers nothing there. A press by key has no detail.
+  const at = Date.now();
+  d.addEventListener("click", (e) => { if (e.detail > 1 || (e.detail && e.target === d && Date.now() - at < 500)) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  d.onclick = (e) => { if (e.target === d && !typed.some(changed)) d.close(); }; // a press beside it loses nothing that was typed
+  d.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing && e.target.tagName === "INPUT") { e.preventDefault(); d.close("yes"); } };
+  d.onclose = () => {
+    const yes = d.returnValue === "yes";
+    if (yes && typed.length) b.dataset.words = JSON.stringify(words.map((w, i) => ({ ...w, value: typed[i].value })));
+    d.remove();
+    ok(yes && typed.length ? Object.fromEntries(typed.map((f) => [f.name, f.value])) : yes);
+  };
   document.body.append(d);
   d.showModal();
+  typed[0]?.focus();
+  typed[0]?.select();
 });
 const inGroup = (g) => (g ? fields(g).filter((f) => f.name && f.closest("[data-group]") === g) : []);
 const given = (g) => {
@@ -137,15 +157,19 @@ const press = async (b, byKey) => {
   b.dataset.busy = "1"; // before the question, so that it is asked once
   const g = b.closest("[data-group]");
   const photo = "file" in b.dataset ? await photoFor(b) : {};
-  if (!photo || (b.dataset.ask && !(await sure(b)))) { free(b); return b.focus(); }
+  const said = !photo || (b.dataset.ask ? await sure(b) : true);
+  if (!photo || !said) { free(b); return b.focus(); }
   b.setAttribute("aria-disabled", "true");
   try {
-    const reply = await send(b.dataset.do, { ...(slug ? { slug } : {}), ...given(g), ...JSON.parse(b.dataset.with ?? "{}"), ...photo });
+    const reply = await send(b.dataset.do, { ...(slug ? { slug } : {}), ...given(g), ...JSON.parse(b.dataset.with ?? "{}"), ...photo, ...(typeof said === "object" ? said : {}) });
     const was = read(kept);
     for (const f of inGroup(g)) delete was[names.get(f)];
     write(kept, was);
     write("pressed", { is: b.dataset.do + b.dataset.with, byKey });
-    follow(reply);
+    if (follow(reply) !== true) return;
+    sessionStorage.removeItem("pressed");
+    for (const f of inGroup(g)) if (!ticks(f)) f.value = first(f);
+    free(b);
   } catch (e) { free(b); wrong(b, e.message, e.see); }
 };
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-do]"); if (b && !b.disabled) press(b, e.detail === 0); });
@@ -177,7 +201,7 @@ const jobDone = (box, what) => {
   box.parentElement.remove();
   if (!one("[data-job]", bar)) bar.remove();
   sayLeft();
-  if (!typing()) again();
+  if (within) within(); else if (!typing()) again();
 };
 const jobs = async (box) => {
   const id = Number(box.dataset.job), last = one(".last", box), lines = made("ul", { className: "said" }), buttons = made("div", { className: "acts" });
@@ -192,7 +216,7 @@ const jobs = async (box) => {
   let shown = "", missed = 0, heard;
   for (;;) {
     const r = await fetch("/job/" + id).catch(() => undefined), j = r?.ok ? await r.json().catch(() => undefined) : undefined;
-    if (r?.status === 404) return;
+    if (r?.status === 404 || box.isConnected === false) return;
     if (!j) { if (++missed === 3) last.textContent = SILENT + "."; await new Promise((ok) => setTimeout(ok, 3000)); continue; }
     missed = 0;
     const going = GOING.includes(j.state), [why, raw] = (j.why ?? "").split(${JSON.stringify(DETAILS)});
@@ -212,7 +236,7 @@ const jobs = async (box) => {
       buttons.replaceChildren(...(going ? [stop(j)] : j.state === "done" || !j.goOn ? [] : [button("Continue", "go-on")]));
       if (had) one("button", buttons)?.focus();
     }
-    if (!going) { if (j.state === "done" && box.dataset.from !== "done") jobDone(box, j.what); return; }
+    if (!going) { if (j.state === "done" && box.dataset.from !== "done") jobDone(box, j.what); else if (within && GOING.includes(box.dataset.from)) within(); return; } // what it held is free again
     await new Promise((ok) => setTimeout(ok, 1000));
   }
 };
@@ -225,7 +249,7 @@ if (started) {
     if (at && (at.top < 0 || at.bottom > innerHeight)) box.scrollIntoView({ block: "center" });
   }, 50));
 }
-for (const box of all("[data-job]")) { box.dataset.from = box.dataset.state; jobs(box); }
+for (const box of all("[data-job]:not([data-from])")) { box.dataset.from = box.dataset.state; jobs(box); }
 
 // ---- lists ----
 const plain = (s) => s.normalize("NFC").toLowerCase().replace(/\\s+/g, " ").trim(), tags = {}, narrowed = {}; // narrowed: by list, what its page does after it (client-ideas.ts)
@@ -374,7 +398,7 @@ for (const b of all("[data-into]")) b.onclick = () => {
   img.alt = b.dataset.alt;
   for (const o of all("[data-into]")) if (o.dataset.into === b.dataset.into) o.setAttribute("aria-pressed", o === b);
 };
-${MENU}${SWITCH}${SETTINGS}${IDEAS}${SHELF}
+${MENU}${SWITCH}${SETTINGS}${IDEAS}${RESEARCH}
 // After the page has loaded again, the button that was pressed has the focus again. Last, as the part it is in must be shown first.
 const pressed = read("pressed");
 if (pressed.is) {

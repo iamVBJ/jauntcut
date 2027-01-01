@@ -54,11 +54,16 @@ const flag = (name: string, on: unknown) => (on ? ` ${name}` : "");
 // `bad`: the yes to its question is red, for what is deleted or lost. `no`: what the other button in the question says.
 export type Rank = "main" | "tint" | "text" | "plain";
 const RANK: Record<Rank, string> = { main: "b", tint: "b q", text: "b q text", plain: "b q plain" }; // q: not the one Enter presses
-const inside = (label: string, icon?: IconName) => (icon ? `${drawing(icon)}<span>${safe(label)}</span>` : safe(label));
-type Act = { quiet?: boolean; look?: Rank; icon?: IconName; ask?: string; off?: string; about?: string; bad?: boolean; no?: string };
-export const act = (label: string, does: string, given: Record<string, unknown> = {}, { quiet = false, look = quiet ? "tint" : "main", icon, ask, off, about, bad, no }: Act = {}) => {
+// The button to the next step has the same name on every step, and its arrow (.fwd) stands after the word.
+export const NEXT = "Next";
+const inside = (label: string, icon?: IconName) => (icon ? `${icon === "next" ? drawing(icon).replace('class="i"', 'class="i fwd"') : drawing(icon)}<span>${safe(label)}</span>` : safe(label));
+// `words`: what its question asks for, filled in already. What is typed there is sent with the button. `yes`: what stands on the button of the
+// question, where that is not its own label.
+export type Word = { name: string; label: string; value: string; most: number; rows?: number; hint?: string };
+type Act = { words?: Word[]; yes?: string; quiet?: boolean; look?: Rank; icon?: IconName; ask?: string; off?: string; about?: string; bad?: boolean; no?: string };
+export const act = (label: string, does: string, given: Record<string, unknown> = {}, { quiet = false, look = quiet ? "tint" : "main", icon, ask, off, about, bad, no, yes, words }: Act = {}) => {
   const why = `why-${does}-${JSON.stringify(given)}`.replace(/[^\w-]+/g, "-"); // from what it does: a page made again is the same page
-  return `<span class="act"><button type="button" class="${RANK[look]}" data-do="${safe(does)}" data-with="${attr(given)}"${about ? ` aria-label="${safe(`${label}: ${about}`)}"` : ""}${ask ? ` data-ask="${safe(ask)}"` : ""}${flag("data-bad", bad)}${no ? ` data-no="${safe(no)}"` : ""}${off ? ` disabled aria-describedby="${safe(why)}"` : ""}>${inside(label, icon)}</button>${off ? `<small id="${safe(why)}">${safe(off)}</small>` : ""}</span>`;
+  return `<span class="act"><button type="button" class="${RANK[look]}" data-do="${safe(does)}" data-with="${attr(given)}"${about ? ` aria-label="${safe(`${label}: ${about}`)}"` : ""}${ask ? ` data-ask="${safe(ask)}"` : ""}${flag("data-bad", bad)}${no ? ` data-no="${safe(no)}"` : ""}${yes ? ` data-yes="${safe(yes)}"` : ""}${words ? ` data-words="${attr(words)}"` : ""}${off ? ` disabled aria-describedby="${safe(why)}"` : ""}>${inside(label, icon)}</button>${off ? `<small id="${safe(why)}">${safe(off)}</small>` : ""}</span>`;
 };
 // A link that looks like a button. Only to a page of ours: link() leads to other websites.
 export const toLink = (to: string, label: string, { look = "main", icon, about }: { look?: Rank; icon?: IconName; about?: string } = {}) => {
@@ -66,19 +71,19 @@ export const toLink = (to: string, label: string, { look = "main", icon, about }
   return `<a class="${RANK[look]}" href="${safe(to)}"${about ? ` aria-label="${safe(`${label}: ${about}`)}"` : ""}>${inside(label, icon)}</a>`;
 };
 // `about`: what it belongs to, said to who can't see the page.
-type InMenu = { label: string; icon?: IconName; bad?: boolean } & ({ to: string } | ({ does: string; given?: Record<string, unknown>; ask?: string; no?: string; off?: string }));
+type InMenu = { label: string; icon?: IconName; bad?: boolean } & ({ to: string } | ({ does: string; given?: Record<string, unknown>; ask?: string; no?: string; yes?: string; words?: Word[]; off?: string }));
 export const moreMenu = (about: string, items: (InMenu | false | undefined)[]) => {
   const there = items.filter((i) => !!i), all = [...there.filter((i) => !i.bad), ...there.filter((i) => i.bad)];
-  return all.length ? `<details class="menu" data-menu><summary aria-label="${safe(`More for ${about}`)}" title="More">${drawing("more")}</summary><div class="pop">${all.map((i) => ("to" in i ? toLink(i.to, i.label, { look: "plain", icon: i.icon }) : act(i.label, i.does, i.given, { look: "plain", icon: i.icon, bad: i.bad, ask: i.ask, no: i.no, off: i.off }))).join("")}</div></details>` : "";
+  return all.length ? `<details class="menu" data-menu><summary aria-label="${safe(`More for ${about}`)}" title="More">${drawing("more")}</summary><div class="pop">${all.map((i) => ("to" in i ? toLink(i.to, i.label, { look: "plain", icon: i.icon }) : act(i.label, i.does, i.given, { look: "plain", icon: i.icon, bad: i.bad, ask: i.ask, no: i.no, yes: i.yes, words: i.words, off: i.off }))).join("")}</div></details>` : "";
 };
 export const group = (html: string, key?: string) => `<div data-group${key === undefined ? "" : `="${safe(key)}"`}>${html}</div>`;
 export const field = (name: string, label: string, { value = "", rows, hint, type = "text", list, lang }: { value?: string; rows?: number; hint?: string; type?: "text" | "date" | "password"; list?: string[]; lang?: string } = {}) => {
   const more = `${hint ? ` placeholder="${safe(hint)}"` : ""}${lang ? ` lang="${safe(lang)}"` : ""}`, id = list && `list-${name}`;
   return `<label class="field"><span>${safe(label)}</span>${rows ? `<textarea name="${safe(name)}" rows="${rows}"${more}>${value.startsWith("\n") ? "\n" : ""}${safe(value)}</textarea>` : `<input name="${safe(name)}" type="${type}" value="${safe(value)}"${more}${id ? ` list="${safe(id)}"` : ""} autocomplete="${type === "password" ? "new-password" : "off"}"${type === "password" ? ' spellcheck="false"' : ""}>`}${list ? `<datalist id="${safe(id!)}">${list.map((l) => `<option value="${safe(l)}">`).join("")}</datalist>` : ""}</label>`;
 };
-type Option = { value: string; label: string; note?: string; never?: string; off?: string; icon?: IconName }; // never: what it does not suit, shown on the chosen one
+type Option = { value: string; label: string; note?: string; off?: string; icon?: IconName };
 const option = (type: "radio" | "checkbox", name: string, o: Option, on: boolean) =>
-  `<label${o.off ? ' class="off"' : ""}><input type="${type}" name="${safe(name)}" value="${safe(o.value)}"${flag("checked", on)}${flag("disabled", o.off)}>${o.icon ? drawing(o.icon) : ""}<span><b>${safe(o.label)}</b>${o.note || o.off ? `<small>${safe(o.off ?? o.note!)}</small>` : ""}${o.never ? `<small class="never">${safe(o.never)}</small>` : ""}</span></label>`;
+  `<label${o.off ? ' class="off"' : ""}><input type="${type}" name="${safe(name)}" value="${safe(o.value)}"${flag("checked", on)}${flag("disabled", o.off)}>${o.icon ? drawing(o.icon) : ""}<span><b>${safe(o.label)}</b>${o.note || o.off ? `<small>${safe(o.off ?? o.note!)}</small>` : ""}</span></label>`;
 // One of several. `label` says what is chosen, for who can't see the page.
 export const choose = (name: string, options: Option[], value?: string, label?: string) =>
   `<fieldset class="choose">${label ? `<legend>${safe(label)}</legend>` : ""}${options.map((o) => option("radio", name, o, o.value === value)).join("")}</fieldset>`;
@@ -155,4 +160,5 @@ export const split = (work: string, aside: string, label: string) => `<div class
 export const head = (title: string, { lead, count, right }: { lead?: string; count?: number | string; right?: string } = {}) =>
   `<div class="head"><h1>${safe(title)}${count === undefined ? "" : ` <span class="n">${safe(String(count))}</span>`}</h1>${right ? `<div class="acts">${right}</div>` : ""}${lead ? `<p class="lead">${safe(lead)}</p>` : ""}</div>`;
 export const empty = (title: string, text: string, button = "") => `<div class="empty"><h2>${safe(title)}</h2><p>${safe(text)}</p>${button ? `<div class="acts">${button}</div>` : ""}</div>`;
+export const nextBar = (to: string) => `<div class="bar lone"><div class="acts">${toLink(to, NEXT, { icon: "next" })}</div></div>`; // where there is nothing to say beside it
 export const bottomBar = (says: string, buttons: string, icon?: IconName) => `<div class="bar"><p class="st">${icon ? drawing(icon) : ""}<span>${safe(says)}</span></p><div class="acts">${buttons}</div></div>`;

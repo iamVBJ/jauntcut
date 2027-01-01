@@ -133,6 +133,10 @@ Once a reel, story or carousel is posted, `npm run post-topic <slug>` moves its 
 media, voice, stills, slides and finished files to `posted/<slug>/`. Nothing is deleted, and
 `npm run post-topic <slug> back` puts it all back.
 
+On the Posts page the same is in the “…” menu of each post: **Archive**, and **Restore** at the end of the page. **Rename** there changes what the app calls a post,
+and what you say about it, not its files. **Delete**, or **Discard** for one that isn't
+finished, removes a post with everything made for it, paid recordings too. It always asks first, and it can't be undone.
+
 `npm run rename-topic <old> <new>` gives any of the three another name, with everything made for it.
 
 ## Finding topics
@@ -264,11 +268,13 @@ words, their sources, the questions a viewer will ask) and `scenes.tsx` (the pic
 
 ```bash
 npm run new <slug> story # starts story.ts, with notes on what goes where, and post.ts for the caption
-npm run script <slug>    # is it 75 to 120 s, are 5 questions answered, does every number have a source?
+npm run script <slug>    # is it 60 to 120 s, are 5 questions answered, does every number have a source?
 npm run map <slug>       # the coastline it needs
 npm run photos <slug> find "words"   # real photos and old pictures, with their licences
 npm run frames <slug>    # stills, no video; before there is a voice, on estimated times
 npm run voice <slug>     # records the voice; uses ElevenLabs credits, needs ELEVENLABS_API_KEY in .env and a paid plan
+npm run line-voice <slug> as=<print>        # records one line on its own, or several with commas between; uses credits. The app fills in the print
+npm run line-voice <slug> join as=<print>   # joins the lines that are recorded into the voice of the video; uses no credits
 npm run sound <slug>     # waves, wind and effects under the voice
 npm run studio           # watch it live
 npm run render <slug>    # checks, then makes the video
@@ -317,13 +323,15 @@ Press **Create post** and go through the steps: seven for a video, six for a car
 | --- | --- | --- |
 | Idea | choose a topic, then an idea from the list, or search for any topic of your own | finds new ideas, or reads up on yours and brings back three angles with their sources |
 | Outline | choose a [style](#styles) or let Jauntcut choose, and the language; then choose one of three short outlines, built on what [good carousels have in common](#learn-styles), change one, or ask for three new ones. Or **skip the outline** and choose video or carousel, drawings or real photos, yourself | looks for free photos and thinks up three ways to tell the idea, slide by slide. Small copies go into `.cache/directions/`. If the photo archive is too busy, it goes on without and marks the places that still need a photo |
-| Research | read the text line by line, answer what stands under **To check**, look at the questions it answers and at the sources; edit it yourself, or ask for a change, a shorter line or a source | writes it from pages it opened, and checks every number |
+| Research | read the text line by line. Every line was checked against its sources as it was written, so only the doubtful ones have a yellow number. Press a line to open it: what is doubtful stands in the panel beside it, with its sources to look at. You reword the whole line, with a check and a cross on its right to save or cancel. Or let the wand make it weaker, shorter, simpler or correct while you go on with the next line. Its sources stay with it and nothing more is asked, but a new number that no source gives is not saved. A rewrite of the whole text shows only the lines that differ, old above new. **Viewer questions** and **Sources** are folded up beside the text until you open them, and an open line shows its own sources there | writes it from pages it opened, and holds every line against them in the same go. What they don’t say, and what it could not open, is marked yellow for you. A line you reword is not checked again. It can be wrong, so read the text once before you approve it |
 | Design | with real photos, first choose and swap those, also with **a photo from this Mac**; then look at the pictures and ask for a change, or for a completely new design | designs the scenes or slides for this subject, and keeps every earlier design |
-| Voice | press **Make the recording**, for a video, and listen | looks at your ElevenLabs plan first, records once for each yes with the voice you chose for that language in Settings, then mixes the sounds of the place |
+| Voice | press **Make the recording**, for a video, and listen | looks at your ElevenLabs plan first, records once for each yes with the voice you chose for that language in Settings, then mixes the sounds of the place. Where some lines were recorded before, it records only the others and joins all of them |
 | Preview | watch it play, or swipe through it, before anything is rendered. Stop anywhere and change the words, the photo or the picture there | plays the real design live in the page, and checks what you changed |
 | Final files | make the video or the slides, look at them, save the caption, then press **Save files**, which puts all of them in one folder, open it with **Show in Finder** and read **How to post it** | renders and checks, or exports the slides, and packs the post |
 
-From Research on, what waits for you stands in a bar at the foot of the page, with the one button that is next.
+From Research on, what waits for you stands in a bar at the foot of the page, with the one button that is next: **Next**, on every step. In Research
+it can be pressed at any time: if lines are left to check, it lists them, and one press on **Accept all** confirms all of them.
+The steps at the top lead back, also to the idea and the outline. Only a real problem, or a text that is still being written, has to be finished first.
 
 **Claude** does the research, writing and design through Claude Code on your Mac, signed in as you: it uses your own
 plan's limit, and there is no Claude key to get. If the limit is reached, the job waits and says until when. Without Claude,
@@ -334,6 +342,16 @@ into `.env`, and no page shows it again. It uses credits, so nothing is recorded
 **Check the plan** in Settings, and right before each recording, and records nothing on a free plan or a trial. No date is typed any more. If you limit what the
 key may do, it must still be allowed to make speech, and to read your voices and your account. If ElevenLabs doesn't say which plan you have, Jauntcut asks
 you, and your answer counts for that day only. For a recording made before Jauntcut looked, the Voice step asks whether you had a paid plan on that day.
+
+**You can hear one line of a video before the whole text is recorded.** Each line in Research starts with a play button. Where nothing is recorded yet, it first asks and says what it costs. Each recording is kept in
+`topics/<slug>/takes/`, so the same words by the same voice are not paid for again, unless you ask for a new recording. If you change one line, only
+that line has to be recorded again. The others are taken from the recordings that are there, also from one of the whole text, as long as a pause is
+heard before and after the line. If you record a line again while the whole text is recorded, the Voice step names that line, and says which other
+lines have to be recorded too before the video can use it. If you change the text back, `npm run voice <slug>` uses the recording of the whole text
+that is kept, also one that was joined from lines, and nothing is charged. If there is none but every line is recorded, it joins them. When every line
+is recorded, **Join the lines** makes one recording of them, with about half a second between two lines. That uses no credits. **Record in one go**
+always makes a new recording. It can sound smoother, and costs the whole text. If lines were recorded on different days, you need a paid plan on each
+of those days.
 
 A job can use only the tools Jauntcut gives it. It runs no commands and reads no files of yours. A job that reads the web can't write
 code, and the one that writes a design can't read the web. A design is code, though, which then runs on your Mac to be drawn. It is
@@ -359,17 +377,17 @@ stop it with Ctrl+C when you are done if you share the Mac.
 
 ### Styles
 
-A style is how a video or a carousel is told: the order, the length, what the pictures are made of and how the words stand. It is no
+A style is how a video or a carousel is told: the order, what the pictures are made of and how the words stand. How long a video gets is up to its story, from 60 to 120 seconds. It is no
 finished look. Each post still gets pictures, colours and one idea of its own. For videos the **Styles** page has four to begin with: Sea chart,
 Red line photos, Paper map, and Dark photos and diagrams, which is the only way to have real photos and drawings in one video.
-The page is a gallery of pictures, with a half for videos and one for carousels. Press one, and all about that style opens over the page.
+The page has a half for videos and one for carousels, and one card for each style: a picture of it, and beside it what it is good for and what holds it together. **See all details** opens the rest, also what it is not good for.
 
-- **Create video** (or **Create carousel**) takes you to your ideas, and the post you start there gets this style. A line above the ideas says so, and **Remove**
+- **Create video** (or **Create carousel**), in the “…” menu of a style, takes you to your ideas, and the post you start there gets this style. A line above the ideas says so, and **Remove**
   takes it back. If an idea already has outlines in another style, the page says so and offers to make new ones. A playful style needs an outline, because that is where it is checked. You can also choose a style with the outlines.
-- Every style has a picture. The first there is of these: one you put there with **Change the picture** (your own styles only), a post you made in it, pictures of the post it was
-  learned from, an example, or a cover drawn from its name. The page says which it is.
-- The four stay as they are. You can hide one, or press **Make a copy** and change that. A post keeps its own copy of its style, so
-  changing or deleting one later touches no post.
+- Jauntcut chooses the picture of a style: that of your newest post in it, else one of the post it was learned from, else an example.
+  With none of these it has a cover drawn from its name. Under **See all details** the page says which it is.
+- Every style can be renamed or archived from its “…” menu. The four that come with Jauntcut can't be changed otherwise or deleted: press **Make a copy** and change that.
+  A post keeps its own copy of its style, so renaming, changing or deleting one later touches no post.
 - A playful style is refused for a subject people were hurt by, and a serious one is offered instead.
 - A **series** has a name, a video style and a number that goes up by itself. It has a page of its own, **Series**: create one there, and press **Create video**.
   You can change the next number there, and the number of a post under Design.
@@ -381,8 +399,8 @@ Jauntcut checks that the parts a style needs are there. Whether the style was fo
 
 #### Learn styles
 
-At the end of the Styles page, **Learn from a video** or **Learn from a carousel** takes the link of a post you like. Jauntcut works out how it is told, and shows you.
-You put right what is wrong, then press **Save the style**, or **Don't save**.
+At the bottom right of the Styles page, **Learn a style** takes the link of a post you like. Jauntcut works out how it is told, and shows you.
+You put right what is wrong, then press **Save the style** and give it a name, or **Don't save**. A name is suggested.
 
 | The post | How it is seen |
 | --- | --- |
@@ -398,9 +416,9 @@ led to the other page.
   you sign in nowhere.
 - The pictures, at most 40 of a video, go to your assistant's service under your own plan. The link doesn't, but a name that can be seen in the pictures
   does: Instagram shows the account and its likes around a post. They are few, small and private, and deleted once you save the style or don't, or
-  once they are a day old, at the latest when the app is next open. All that stays of a saved style is one small collage, below. The conversation isn't saved on your Mac. The terms of YouTube and Instagram are for you to read.
-- When you save, Jauntcut picks up to four of the pictures that differ most and keeps them as one small collage, the **thumbnail** of the style, until a post you made in
-  it, or a picture you choose, takes its place. It stays on this Mac, in `.cache/styles/`, never in git, and goes when you delete the style. It can show a name that stood in the
+  once they are a day old, at the latest when the app is next open. All that stays of a saved style is one small picture, below. The conversation isn't saved on your Mac. The terms of YouTube and Instagram are for you to read.
+- When you save, Jauntcut keeps the first clear picture of a video, or the first slide of a carousel, as the picture of the style, until a post you made in
+  it takes its place. It stays on this Mac, in `.cache/styles/`, never in git, and goes when you delete the style. It can show a name that stood in the
   pictures. If it can't be made, the style has a cover drawn from its name.
 - It learns how a post is told, not its words, pictures, exact colours or lettering. It hears nothing. What pictures alone don't tell, you fill in.
 - One post is no proof of what works. So a saved carousel whose link you gave is also counted with the others on that kind of topic: a place to go, history, how things

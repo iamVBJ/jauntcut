@@ -44,14 +44,13 @@ export const withNow = (html: string, jobs: JobRecord[]) => {
 const STEP_ICON: Record<StepName, IconName> = { idea: "ideas", directions: "outline", words: "research", look: "design", voice: "voice", preview: "preview", finish: "files" };
 // The yellow line of the logo, over the step you are at.
 const PLAYHEAD = '<svg class="playhead" viewBox="0 0 14 61" aria-hidden="true"><path d="M7 8v53" stroke="#1E2C37" stroke-width="4"/><path d="M7 8v53" stroke="#FFCF4A" stroke-width="2.5"/><path d="M1.5 1h11v7L7 12.5 1.5 8z" fill="#FFCF4A" stroke="#1E2C37"/></svg>';
-type Post = { title: string; state: State; idea?: number }; // idea: the one it was started from, if that is known
+type Post = { title: string; state: State };
 const stepsOf = (post?: Post) => STEPS.filter((s) => !post || s === "idea" || s === "directions" || post.state.steps.includes(s));
 const wayTo = (at: StepName, post?: Post) => {
   const names = stepsOf(post), here = names.indexOf(at);
   const one = (s: StepName, i: number) => {
     const past = post ? s === "idea" || s === "directions" || (post.state.open.includes(s) && post.state.steps.indexOf(s) < post.state.steps.indexOf(post.state.at)) : i < here;
-    const first = post?.idea === undefined ? undefined : s === "idea" ? `/create?post=${post.state.slug}` : s === "directions" ? `/create/directions/${post.idea}?post=${post.state.slug}` : undefined;
-    const to = post ? first ?? (post.state.open.includes(s) ? `/create/${post.state.slug}/${s}` : undefined) : s === "idea" ? "/create" : undefined;
+    const to = post ? (s === "idea" || s === "directions" || post.state.open.includes(s) ? `/create/${post.state.slug}/${s}` : undefined) : s === "idea" ? "/create" : undefined;
     const said = s === at ? "" : past ? ", done" : post?.state.open.includes(s) ? "" : ", not open yet";
     const words = `${icon(past && s !== at ? "tick" : STEP_ICON[s])}<span>${STEP[s]}</span>`;
     return `<li class="${past ? "done" : ""}"${s === at ? ' aria-current="step"' : ""}>${s === at ? PLAYHEAD : ""}${to && s !== at ? `<a href="${to}">${words}</a>` : `<span class="at">${words}</span>`}<span class="hid">${said}</span></li>`;

@@ -9,12 +9,9 @@ import { spokenText, wordCount } from "../src/story/timing";
 import { ageProblem, dayHere, freshUntilOf, lastingProblem } from "./fresh-rules";
 import { HOOK_WORDS } from "./idea-rules";
 import { amountsIn, numbersIn } from "./number-rules";
-import { POSSIBLE } from "./styles";
 
 export const QUESTIONS = 5;
-export const SECONDS = [75, 120];
-// How long this one may be: as its style asks, but never outside of what any style may.
-export const lengthOf = (s: Pick<Story, "seconds">) => s.seconds ?? SECONDS;
+export const SECONDS = [60, 120]; // of any video: its story decides, never its style
 
 // Which sources were read too long ago, by the rule a carousel has. Scripts written before the day was noted
 // have none: those are not wrong and not passed either, so they are listed. One without a page has no day.
@@ -48,8 +45,7 @@ export const checkScript = (story: Story, today = dayHere()) => {
 
   const words = wordCount(spokenText(story.lines));
   const seconds = Math.round((words / SPEED[story.language ?? "en"]) * 60);
-  const [least, most] = lengthOf(story);
-  if (!(least >= POSSIBLE[0] && most <= POSSIBLE[1] && least <= most)) problems.push(`its style asks for ${least} to ${most} s, and ${POSSIBLE.join(" to ")} are possible`);
+  const [least, most] = SECONDS;
   if (seconds < least || seconds > most) problems.push(`${words} spoken words, about ${seconds} s, needs ${least} to ${most}`);
   const hook = wordCount(captions[0] ?? "");
   if (hook > HOOK_WORDS) problems.push(`the first line is ${hook} words, ${HOOK_WORDS} at most`);

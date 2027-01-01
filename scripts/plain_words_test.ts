@@ -9,7 +9,6 @@ import { altProblems, LONGEST_ALT, tooLong } from "./alts";
 import { checkCarousel, slideProblems } from "./carousel-rules";
 import { inFull, inOneLine, plainProblem } from "./plain-words";
 import { checkScript } from "./script-rules";
-import { POSSIBLE } from "./styles";
 import { cueProblems } from "./wizard/words-shape";
 
 const TODAY = "2026-12-25", A = "https://example.org/a";
@@ -27,9 +26,8 @@ const wrong = (change: Partial<Carousel>) => checkCarousel(carousel(change), TOD
 
 test("what the check of a script finds is shown in plain words", () => {
   const long = "word ".repeat(310).trim();
-  shows(checkScript(story({ lines: [{ caption: long }] }), TODAY).problems, [`310 spoken words, about ${checkScript(story({ lines: [{ caption: long }] }), TODAY).seconds} s, needs 75 to 120`, `the text takes about ${checkScript(story({ lines: [{ caption: long }] }), TODAY).seconds} seconds to speak. It has to be 75 to 120 seconds`],
+  shows(checkScript(story({ lines: [{ caption: long }] }), TODAY).problems, [`310 spoken words, about ${checkScript(story({ lines: [{ caption: long }] }), TODAY).seconds} s, needs 60 to 120`, `the text takes about ${checkScript(story({ lines: [{ caption: long }] }), TODAY).seconds} seconds to speak. It has to be 60 to 120 seconds`],
     ["the first line is 310 words, 12 at most", "the first line is too long: 310 words, and the limit is 12"]);
-  shows(checkScript(story({ seconds: [5, 900] }), TODAY).problems, [`its style asks for 5 to 900 s, and ${POSSIBLE.join(" to ")} are possible`, `the style asks for 5 to 900 seconds, but only ${POSSIBLE.join(" to ")} are possible`]);
   shows(checkScript(story({
     lines: [{ caption: "The sea came in." }, { caption: "It took 13 houses." }],
     questions: [{ ask: "Why?", leftOpen: " " }, { ask: "Who?", answer: "nobody knows" }, { ask: "What?", answer: "The sea came in." }, { ask: "Where?", answer: "sea came" }],

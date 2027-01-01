@@ -20,15 +20,14 @@ import { startsWith } from "./styles-top";
 import { besides, builtOn, factsOf, inLanguage, KIND, strips, track } from "./directions-view";
 import { whole } from "./stands";
 import { type Format, refuseIfUsed, restartPost, settled, startPost } from "./start-post";
-import { lookOf } from "./state";
+import { ideaOf, lookOf } from "./state";
 import { styleOf } from "./style-keep";
 import { type Body, type Ctx, type JobRecord, type KeptIdea, number, Refused, STEP, type StepModule, text } from "./types";
-import { act, choose, field, group, head, jobBox, more, note, pull, safe, segments, toLink, workNote } from "./ui";
+import { act, choose, empty, field, group, head, jobBox, more, nextBar, note, pull, safe, segments, toLink, workNote } from "./ui";
 
 const LOOK = { drawn: "Drawings", photos: "Real photos" } as const;
 const LOOKED = { ...LOOK, both: "Real photos and drawings" } as const;
 const LANGUAGES = ["en", "hi", "mr"] as const;
-const SHOWN = 3; // of what a style is not for, as on the Styles page, which has all of them under its details
 
 const theIdea = (ctx: Ctx, id: number): KeptIdea => {
   const k = ctx.memory.idea(id);
@@ -59,7 +58,7 @@ const theSlug = (ctx: Ctx, slug: string) => {
 const onItsWay = (j: JobRecord) => ["waiting", "going", "paused"].includes(j.state);
 
 const kindOptions = (idea: Idea) => [
-  { value: "story", label: KIND.story, icon: "video" as const, note: "A voice tells the story over maps, drawings or photos. 75 to 120 seconds." },
+  { value: "story", label: KIND.story, icon: "video" as const, note: "A voice tells the story over maps, drawings or photos." },
   { value: "carousel", label: KIND.carousel, icon: "carousel" as const, note: idea.kind === "trip" ? `A trip, day by day, on up to ${MOST_SLIDES} slides.` : `A set of tips on up to ${MOST_SLIDES} slides. It needs at least three separate tips.` },
 ];
 const LOOKS = [
@@ -73,18 +72,18 @@ const languages = (ctx: Ctx, idea: Idea, name: string, on: string) => {
 
 // ---- how it is told ----
 // `now`: the series the post is in, whose number it keeps.
-const styleOptions = (ctx: Ctx, now?: Series): { value: string; label: string; note: string; never?: string }[] => {
+const styleOptions = (ctx: Ctx, now?: Series): { value: string; label: string; note: string }[] => {
   const all = ctx.memory.styles(), rows = ctx.memory.series().flatMap((r) => { const s = all.find((x) => x.id === r.style)?.style; return s && !isDeck(s) ? [{ r, s }] : []; });
-  const never = (s: AnyStyle) => (s.never.length ? `Not good for: ${s.never.slice(0, SHOWN).join(", ")}.` : undefined), here = ctx.memory.choices().style, asked = (id: string) => (id === here ? " You chose this on the Styles page." : "");
+  const here = ctx.memory.choices().style, asked = (id: string) => (id === here ? " You chose this on the Styles page." : "");
   return [
     { value: "", label: "Let Jauntcut choose", note: "The three can have different styles, and can be videos or carousels." },
-    ...rows.map(({ r, s }) => ({ value: `${SERIES}${r.id}`, label: `${big(r.name)}, number ${now?.name === r.name ? now.number : r.next}`, note: `${now?.name === r.name ? "This post is in this series" : "The next video in your series"}. Style: ${s.name}.`, never: never(s) })),
-    ...offered(ctx).map(({ id, style: s }) => ({ value: id, label: big(s.name), note: `${big(s.says)}. ${isDeck(s) ? `A carousel of ${s.slides.join(" to ")} slides` : `A video of ${s.seconds.join(" to ")} seconds`}.${asked(id)}`, never: never(s) })),
+    ...rows.map(({ r, s }) => ({ value: `${SERIES}${r.id}`, label: `${big(r.name)}, number ${now?.name === r.name ? now.number : r.next}`, note: `${now?.name === r.name ? "This post is in this series" : "The next video in your series"}. Style: ${s.name}.` })),
+    ...offered(ctx).map(({ id, style: s }) => ({ value: id, label: big(s.name), note: `${big(s.says)}. ${isDeck(s) ? "A carousel" : "A video"}.${asked(id)}` })),
   ];
 };
 // In a list, as there can be many. What there is to know about the chosen one stands below it.
 const styleField = (options: ReturnType<typeof styleOptions>, on: string) =>
-  `<div>${pull("told", "Style", options, on)}<div class="says-of" data-says="told">${options.map((o) => `<p class="soft fine" data-is="${safe(o.value)}"${o.value === on ? "" : " hidden"}>${safe(o.note)}${o.never ? ` <span class="never">${safe(o.never)}</span>` : ""}</p>`).join("")}</div></div>`;
+  `<div>${pull("told", "Style", options, on)}<div class="says-of" data-says="told">${options.map((o) => `<p class="soft fine" data-is="${safe(o.value)}"${o.value === on ? "" : " hidden"}>${safe(o.note)}</p>`).join("")}</div></div>`;
 // Another one chosen here takes the place of what was asked for on the Styles page. The same one waits until a post is started.
 const chosenHere = (ctx: Ctx, given: unknown) => { if ((typeof given === "string" ? given : "") !== (ctx.memory.choices().style ?? "")) ctx.memory.choose({ style: undefined }); };
 
@@ -128,19 +127,19 @@ const seriesOf = (ctx: Ctx, got: Directions) => (got.series !== undefined && ctx
 
 export const directionsStep: StepModule = {
   async page(ctx, { idea: id, slug: at, query }) {
-    const slug = at ?? query.get("post") ?? undefined, post = slug === undefined ? undefined : theSlug(ctx, slug), known = id ?? (post ? ctx.memory.post(post)?.idea : undefined);
-    if (known === undefined) throw new Refused("This post was not started from an idea, so it has no outline");
-    const k = theIdea(ctx, known), i = k.idea, off = notReady(ctx), now = post ? await settled(ctx.memory, ctx.root, post) : undefined, other = !!post && ctx.memory.post(post)?.idea !== k.id;
+    const slug = at ?? query.get("post") ?? undefined, post = slug === undefined ? undefined : theSlug(ctx, slug), from = post ? await ideaOf(ctx.memory, ctx.root, post) : undefined, known = id ?? from;
+    if (known === undefined) return { title: "Your outline", body: `${head("Your outline")}${empty("No saved outline", "This post was made without one.")}${post ? nextBar(`/create/${post}/words`) : ""}` };
+    const k = theIdea(ctx, known), i = k.idea, off = notReady(ctx), now = post ? await settled(ctx.memory, ctx.root, post) : undefined, other = !!post && from !== k.id;
     // The idea in short, above everything. All there is to know about it opens below it.
     const ctxOf = (html: string) => `<div class="ctx"><div><p class="say"${inTongue(i.language)}>${safe(i.hook)}</p>${marks(i, lastDay(i, dayOf(ctx.now)))}</div>${html}${aboutIdea(i)}</div>`;
 
     if (post && now!.words) {
       const look = lookOf(ctx.memory, ctx.root, post), made = pickedOf(ctx.root, post), styled = styleOf(ctx.root, post);
-      return { title: "Your outline", body: `${head(made ? "Your outline" : `Your ${KIND[now!.kind].toLowerCase()}`, { lead: `This post is a ${KIND[now!.kind].toLowerCase()} in ${NAMES[now!.language]}. Its text is written, so you can no longer change the idea, format or language.`, right: toLink(`/create/${post}`, "Continue with this post") })}
+      return { title: "Your outline", body: `${head(made ? "Your outline" : `Your ${KIND[now!.kind].toLowerCase()}`, { lead: `This post is a ${KIND[now!.kind].toLowerCase()} in ${NAMES[now!.language]}. Its text is written, so you can no longer change the idea, format or language.` })}
 ${other ? note(`The text of ${toPost(ctx.root, post)} is already written, so you can’t change its idea.`, "warn") : ctxOf("")}
 ${made && !other ? `<section class="direction"><div class="oh"><div><h2 class="s">${safe(made.plan.name)}</h2>${factsOf(made.plan)}</div></div>${track(made.plan, { id: k.id, root: ctx.root, language: made.language, past: true })}<div class="folds">${more("More about this outline", besides(made.plan))}</div></section>` : made ? note(`It was made from the outline “${safe(made.plan.name)}”.`) : ""}
-<section class="pictures"><h2>Pictures</h2>${styled ? `<p>It uses the style “${safe(styled.style.name)}” with ${LOOKED[look].toLowerCase()}. You can no longer change this.</p>` : now!.design ? `<p>It uses ${LOOKED[look].toLowerCase()}. The design is already made, so you can no longer change this.</p>` : group(`${choose("look", LOOKS, look, "Pictures")}<div class="acts">${act("Save this choice", "directions/look", { slug: post }, { look: "tint" })}</div>`)}</section>${other ? `<section class="pictures"><h2>The idea you chose</h2>${ctxOf("")}</section>` : ""}
-<div class="acts">${toLink(`/create/directions/${k.id}`, "Make another post from this idea", { look: "tint", icon: "plus" })}</div>` };
+<section class="pictures">${styled || now!.design ? "<h2>Pictures</h2>" : ""}${styled ? `<p>It uses the style “${safe(styled.style.name)}” with ${LOOKED[look].toLowerCase()}. You can no longer change this.</p>` : now!.design ? `<p>It uses ${LOOKED[look].toLowerCase()}. The design is already made, so you can no longer change this.</p>` : group(`${choose("look", LOOKS, look, "Pictures")}<div class="acts">${act("Save this choice", "directions/look", { slug: post }, { look: "tint" })}</div>`)}</section>${other ? `<section class="pictures"><h2>The idea you chose</h2>${ctxOf("")}</section>` : ""}
+<div class="acts">${toLink(`/create/directions/${k.id}`, "Make another post from this idea", { look: "tint", icon: "plus" })}</div>${nextBar(`/create/${post}/words`)}` };
     }
 
     const jobs = directionsJobsFor(ctx.memory, k.id), going = jobs.find(onItsWay), got = directionsFor(ctx.memory, k.id, i), again = !post && k.posts.length > 0;

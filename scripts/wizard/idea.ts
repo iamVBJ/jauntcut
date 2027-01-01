@@ -15,9 +15,10 @@ import { nearestIn } from "../similar";
 import { studiedFor } from "./directions-notes";
 import { directionsJobsFor, styleIn } from "./directions-plan";
 import { lastGathered } from "./leads";
+import { ideaOf } from "./state";
 import { startsWith } from "./styles-top";
 import { type Body, type Ctx, type JobRecord, type KeptIdea, number, Refused, type StepModule, text } from "./types";
-import { act, empty, filterBox, group, head, jobBox, KIND_ICON, more, moreMenu, note, safe, sided, sideMenu, split, tag } from "./ui";
+import { act, empty, filterBox, group, head, jobBox, KIND_ICON, more, moreMenu, nextBar, note, safe, sided, sideMenu, split, tag } from "./ui";
 
 const LIST = "ideas", SEARCH = "Search your ideas, or type any topic";
 export const GATHER = "Finding new ideas"; // what the run is called, by which it is known again
@@ -145,8 +146,14 @@ const change = (state: "no" | "later" | "suggested") => async (ctx: Ctx, body: B
 };
 const clean = (s: string) => s.normalize("NFC").replace(/[\p{Cc}\s]+/gu, " ").trim();
 
+// The idea of a post whose text is written: to read, as it can no longer be another one.
+const chosenFor = async (ctx: Ctx, slug: string) => {
+  const id = await ideaOf(ctx.memory, ctx.root, slug), k = id === undefined ? undefined : ctx.memory.idea(id), i = k && isWhole(k) ? k.idea : undefined;
+  return { title: "Your idea", body: `${head("Your idea")}${i ? `<div class="its-idea">${marks(i)}<h2 class="s"${inTongue(i.language)}>${safe(i.hook)}</h2>${allOf(i, dayOf(ctx.now))}</div>` : empty("No saved idea", "This post was not started from an idea in your list.")}${nextBar(`/create/${slug}/directions`)}` };
+};
 export const ideaStep: StepModule = {
-  async page(ctx, { query, name = "Pick an idea" }) {
+  async page(ctx, { slug, query, name = "Pick an idea" }) {
+    if (slug) return chosenFor(ctx, slug);
     const all = ctx.memory.ideas(), whole = all.filter(isWhole), broken = all.filter((k) => !isWhole(k)), off = notReady(ctx), today = dayOf(ctx.now);
     const said = query.get("post") ?? "", post = SLUG.test(said) ? said : undefined;
     const { going, failed, done } = jobsNow(ctx), found = new Map([...going, ...done].map((j) => [j.id, foundIn(j)])), notes = likeNotes(ctx.memory);

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { DB, Memory, openFile } from "./memory";
-import { sayStyle, type Style, styleProblems } from "./styles";
+import { isDeck, sayStyle, STYLE, type Style, styleProblems, withoutLength } from "./styles";
 import { FIRST } from "./styles-first";
 import { stateOf } from "./wizard/state";
 import { setUp } from "./wizard/testing";
@@ -27,9 +27,16 @@ test("a style that lacks a part is refused, whichever it is", () => {
   assert.deepEqual(styleProblems({ ...own(), holds: "  " }), ["In every picture is empty"]);
   assert.deepEqual(styleProblems(undefined).length, 1);
 });
-test("a style's length is within 60 and 120 seconds", () => {
-  for (const s of [[45, 60], [60, 130], [90, 70]] as [number, number][]) assert.match(styleProblems(own({ seconds: s })).join(), /Use 60 to 120, smaller number first/, String(s));
-  assert.deepEqual(styleProblems(own({ seconds: [60, 120] })), []);
+test("a video style says nothing of length, and one kept with a length opens without it", () => {
+  const old = { ...own(), seconds: [60, 75] };
+  assert.deepEqual([styleProblems(old), withoutLength(old), STYLE.parse(old)], [[], own(), own()]);
+  for (const { style } of FIRST) { assert.ok(!isDeck(style) && !("seconds" in style)); assert.doesNotMatch(sayStyle(style), /Length:|\d+ to \d+ seconds/); }
+});
+test("a style of your own that was kept with a length comes out of the memory without it", () => {
+  const { memory } = setUp(), id = memory.addStyle({ ...own(), seconds: [60, 75] } as Style);
+  assert.deepEqual(memory.style(id)!.style, own());
+  memory.changeStyle(id, { ...memory.style(id)!.style, name: "Yours" });
+  assert.deepEqual(memory.style(id)!.style, own({ name: "Yours" }));
 });
 test("a style can't change what is checked, by a field or in its words", () => {
   assert.deepEqual(styleProblems({ ...own(), checks: "off" }), ["A style has no “checks”"]);
@@ -44,7 +51,7 @@ test("a part of the text says which field of the form it is", () => {
 });
 test("the assistant is told every part of it", () => {
   const all = sayStyle(paper);
-  for (const t of [paper.name, paper.says, paper.holds, ...paper.told, paper.shown, paper.words.how, paper.movement, ...paper.good, ...paper.never, ...paper.avoid, "60 to 75", "playful", "two to four"]) assert.ok(all.includes(t), t);
+  for (const t of [paper.name, paper.says, paper.holds, ...paper.told, paper.shown, paper.words.how, paper.movement, ...paper.good, ...paper.never, ...paper.avoid, "playful", "two to four"]) assert.ok(all.includes(t), t);
 });
 
 // ---- the collection ----

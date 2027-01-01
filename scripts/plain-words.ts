@@ -3,7 +3,6 @@
 const SAYS: [RegExp, (...m: string[]) => string][] = [
   // a script
   [/^\d+ spoken words, about (\d+) s, needs (\d+) to (\d+)$/, (s, least, most) => `the text takes about ${s} seconds to speak. It has to be ${least} to ${most} seconds`],
-  [/^its style asks for (\S+) to (\S+) s, and (\S+) to (\S+) are possible$/, (least, most, from, to) => `the style asks for ${least} to ${most} seconds, but only ${from} to ${to} are possible`],
   [/^the first line is (\d+) words, (\d+) at most$/, (n, most) => `the first line is too long: ${n} words, and the limit is ${most}`],
   [/^"(.*)" has no answer and no reason for leaving it open$/s, (ask) => `the viewer question “${ask}” has no answer, and no reason why it is left open`],
   [/^"(.*)" points to "(.*)", which the script does not say$/s, (ask, answer) => `the answer to “${ask}” should be “${answer}”, but the text does not say that`],

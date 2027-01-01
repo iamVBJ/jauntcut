@@ -61,8 +61,21 @@ const marathi: Rule[] = [
 const RULES: Record<Language | "en", Rule[]> = { en: english, hi: hindi, mr: marathi };
 const ABOUT = /^ ?(?:(?:about|around|some|just|roughly|लगभग|क़?रीब|सुमारे|जवळपास|अंदाजे) )?/iu;
 
-// The sweeping words of a text as they stand in it, each once.
-export const sweepingIn = (text: string, language?: Language): string[] => {
+// Where a place in the NFC form of a text is in the text itself, whose letters may be stored in pieces.
+const placeIn = (text: string, all: string) => {
+  if (text === all) return { from: (i: number) => i, to: (i: number) => i };
+  const chunks: { at: number; end: number; raw: number; stop: number }[] = [];
+  let at = 0;
+  for (const m of text.matchAll(/\P{M}\p{M}*|\p{M}+/gu)) {
+    const end = at + m[0].normalize("NFC").length;
+    chunks.push({ at, end, raw: m.index, stop: m.index + m[0].length });
+    at = end;
+  }
+  return { from: (i: number) => chunks.find((c) => i < c.end)?.raw ?? text.length, to: (i: number) => chunks.find((c) => i <= c.end)?.stop ?? text.length };
+};
+// Every place a sweeping word stands in a text, counted in that text as it is given.
+export type SweepAt = { from: number; to: number; word: string };
+export const sweepsAt = (text: string, language?: Language): SweepAt[] => {
   const all = text.normalize("NFC"), numbers = numbersIn(all, language).filter((n) => n.amount), found: { at: number; word: string }[] = [];
   for (const { find, harmless } of RULES[language ?? "en"])
     for (const m of all.matchAll(find)) {
@@ -72,6 +85,11 @@ export const sweepingIn = (text: string, language?: Language): string[] => {
       const use: Use = { before, after: stop < 0 ? rest : rest.slice(0, stop + 1), word: m[0], number: !!count && !/^-\p{L}/u.test(then), every: APART.test(then) };
       if (!harmless?.(use)) found.push({ at: m.index, word: m[0] });
     }
+  const place = placeIn(text, all);
+  return found.sort((a, b) => a.at - b.at).map((f) => ({ from: place.from(f.at), to: place.to(f.at + f.word.length), word: f.word }));
+};
+// The sweeping words of a text as they stand in it, each once.
+export const sweepingIn = (text: string, language?: Language): string[] => {
   const seen = new Set<string>();
-  return found.sort((a, b) => a.at - b.at).filter((f) => !seen.has(f.word.toLowerCase()) && seen.add(f.word.toLowerCase())).map((f) => f.word);
+  return sweepsAt(text, language).filter((f) => !seen.has(f.word.toLowerCase()) && seen.add(f.word.toLowerCase())).map((f) => f.word);
 };

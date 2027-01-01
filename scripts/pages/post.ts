@@ -9,7 +9,7 @@ import { safe } from "../post-page";
 import { undatedSays } from "../script-rules";
 import { plain, whole } from "../wizard/stands";
 import { act, head, more, moreMenu, note, split, toLink } from "../wizard/ui";
-import { factsOf, inWizard, isWrong, namedTrack, nextButton, nextFor, pictureAt, player, swipe } from "./cards";
+import { awayItems, factsOf, inWizard, isWrong, namedTrack, nextButton, nextFor, pictureAt, player, swipe } from "./cards";
 import { page } from "./frame";
 import { big, copy, date, howTo, plainly, shortened } from "./words";
 
@@ -42,7 +42,7 @@ const notes = (c: Card) => c.notes.filter((n) => !/^(no caption yet|\d+ problems
 const nextPart = (d: Detail) => {
   const { card: c } = d, next = nextFor(c), stands = next?.stands ?? plainly(c.stage), byHand = !inWizard(c) || c.phase === "unread" || !c.todo, leads = next && next.to !== `/post/${c.slug}`;
   return `<h2>What to do next</h2><p class="st${isWrong(stands) ? " bad" : ""}">${icon(isWrong(stands) ? "warn" : "info", "s")}<span>${safe(stands.replace(/[\s.:]+$/, ""))}.</span></p>${notes(c)}
-${leads ? `<p class="does">${nextButton(next, "main")}</p>` : ""}${byHand ? `<p class="does">${copy(`Copy the instructions for ${ASSISTANT.name}`, requestFor(d), { quiet: !!leads, icon: "copy" })}</p><p class="soft">Paste it into ${safe(ASSISTANT.program)}. This page updates when ${safe(ASSISTANT.name)} is done.</p>` : ""}`;
+${leads ? `<p class="does">${nextButton(next)}</p>` : ""}${byHand ? `<p class="does">${copy(`Copy the instructions for ${ASSISTANT.name}`, requestFor(d), { quiet: !!leads, icon: "copy" })}</p><p class="soft">Paste it into ${safe(ASSISTANT.program)}. This page updates when ${safe(ASSISTANT.name)} is done.</p>` : ""}`;
 };
 
 const fixPart = ({ card: c, fixes }: Detail) => (["Text", "Pictures", "Slides"] as const).map((about) => {
@@ -65,8 +65,8 @@ const handPart = (d: Detail, posted: string, views: boolean) => {
     ? `<h3>Send the ${what} to your phone</h3><p class="soft">${slides ? "The slides are in one folder, already in order." : "The video is in one folder."} Send ${slides ? "them" : "it"} with AirDrop, for example.</p><div class="acts">${act("Show in Finder", "finish/show", { slug: c.slug }, { icon: "folder" })}${howTo(c.slug)}</div>`
     : !inWizard(c)
       ? `<h3>Save all files in one folder</h3>${holds}${copy(`Copy the instructions for ${ASSISTANT.name}`, `Pack the post "${c.title}" for posting by hand: npm run pack ${c.slug}`, { icon: "copy" })}`
-      : c.todo === "files" ? `<h3>Save all files in one folder</h3>${holds}<p>${nextButton(next, "main")}</p>`
-        : `<h3>Review the post and approve it</h3><p class="soft">${c.outside ? "This post was made outside Create post. Approve its steps once, then its files can go in one folder." : "Approve all its steps, then its files can go in one folder."}</p><p>${nextButton(next, "main")}</p>`;
+      : c.todo === "files" ? `<h3>Save all files in one folder</h3>${holds}<p>${nextButton(next)}</p>`
+        : `<h3>Review the post and approve it</h3><p class="soft">${c.outside ? "This post was made outside Create post. Approve its steps once, then its files can go in one folder." : "Approve all its steps, then its files can go in one folder."}</p><p>${nextButton(next)}</p>`;
   const steps: { html: string; id?: string }[] = [
     { html: files },
     { html: `<h3>${slides ? "Select all slides in Instagram and paste the caption" : "Select the video in the app and paste the caption"}</h3>${shortened(h.caption, "the whole caption")}${copy("Copy the caption", h.caption, { quiet: true, icon: "copy" })}` },
@@ -82,7 +82,7 @@ const handPart = (d: Detail, posted: string, views: boolean) => {
 // `posted`: where it was noted as posted, and the button for that. Empty until its files are in one folder.
 export const detailPage = (d: Detail, posted = "", views = LATER.views) => {
   const { card: c } = d, isOut = c.phase === "out";
-  const menu = moreMenu(c.title, [inWizard(c) && c.phase !== "unread" && { label: "Edit this post", icon: "edit", to: `/create/${c.slug}` }, d.packed && (isOut || !d.hand?.packed) && { label: "Show its files in Finder", icon: "folder", does: "finish/show", given: { slug: c.slug } }]);
+  const menu = moreMenu(c.title, [inWizard(c) && c.phase !== "unread" && { label: "Edit this post", icon: "edit", to: `/create/${c.slug}` }, d.packed && (isOut || !d.hand?.packed) && { label: "Show its files in Finder", icon: "folder", does: "finish/show", given: { slug: c.slug } }, ...awayItems(c)]);
   const sections = [
     d.hand ? section(handPart(d, posted, views)) : isOut ? "" : section(nextPart(d)),
     // Noted only by its views, so there is no list of places: then the line of its stage says it.
@@ -90,5 +90,5 @@ export const detailPage = (d: Detail, posted = "", views = LATER.views) => {
     section(fixPart(d)),
     section(detailsPart(d)),
   ];
-  return page(c.title, "Posts", split(`${head(c.title, { right: menu })}${factsOf(c)}${namedTrack(c)}${seen(d)}`, sections.join(""), "About this post"));
+  return page(c.title, "Posts", split(`${head(c.title, { right: menu, lead: c.about })}${factsOf(c)}${namedTrack(c)}${seen(d)}`, sections.join(""), "About this post"));
 };

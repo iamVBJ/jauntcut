@@ -1,6 +1,6 @@
 // What is there of a post while its style is learned, beside the slides of study-files.ts: where it is from, and the stills
 // of a video. All in the same folder, .cache/study/<draft>/, and gone with it: when the style is saved or thrown away, and
-// at the latest a day after the last picture came. What stays of a saved one is the small collage of style-thumb.ts.
+// at the latest a day after the last picture came. What stays of a saved one is the small picture of style-thumb.ts.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";

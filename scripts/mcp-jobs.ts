@@ -62,13 +62,14 @@ const endAll = async (pid: number, grace: number): Promise<boolean> => {
 // What our commands, and whatever they start, get of the environment. They run a post's own files, which are
 // code, so nothing else that happens to be set where this was started reaches them.
 const KEEP = ["HOME", "PATH", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR"];
-// The keys are in .env, which these two read for themselves. One set in a Terminal goes to its own command only.
-const KEYS: Record<string, string> = { voice: "ELEVENLABS_API_KEY", photos: "PEXELS_API_KEY" };
+// The keys are in .env, which these three read for themselves. One set in a Terminal goes to its own command only.
+const KEYS: Record<string, string> = { voice: "ELEVENLABS_API_KEY", "line-voice": "ELEVENLABS_API_KEY", photos: "PEXELS_API_KEY" };
 export const plainEnv = (from: NodeJS.ProcessEnv = process.env, script = ""): Record<string, string> =>
   Object.fromEntries([...KEEP, ...(Object.hasOwn(KEYS, script) ? [KEYS[script]] : [])].flatMap((k) => (from[k] ? [[k, from[k]]] : [])));
 
 // What is charged for. It is never ended for nothing: if its app is gone, it is waited for.
-export const isPaid = ([script]: string[]) => script === "voice";
+// Joining lines that are recorded already (`line-voice <slug> join`) asks for nothing.
+export const isPaid = ([script, , what]: string[]) => script === "voice" || (script === "line-voice" && what !== "join");
 // Asked to end, it first waits for what is being paid for and keeps it, and gives that up by itself after 120 s.
 const PAID_GRACE = 130_000;
 export const graceOf = (paid: boolean) => (paid ? PAID_GRACE : undefined);
@@ -118,7 +119,7 @@ const throughFile = (start: (out: number) => ChildProcess): Run => {
 // group of its own, so that Ctrl+C in a Terminal reaches only who started it, who then ends it properly.
 export const npmRun = (root: string, [script, ...words]: string[]): Run => {
   const go = (out: "pipe" | number) => spawn("npm", ["run", "-s", script, "--", ...words], { cwd: root, env: { ...plainEnv(process.env, script), PATH }, stdio: ["ignore", out, out], detached: true });
-  return isPaid([script]) ? throughFile(go) : (go("pipe") as ChildProcessByStdio<null, Readable, Readable>);
+  return isPaid([script, ...words]) ? throughFile(go) : (go("pipe") as ChildProcessByStdio<null, Readable, Readable>);
 };
 
 // What works the computer hard: only one of these at a time on the whole Mac.
