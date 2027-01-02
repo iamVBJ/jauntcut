@@ -11,6 +11,8 @@ import { act, field, filterBox, group, jobBox, more, moreMenu, only, panels, pic
 import { ideaStep } from "./wizard/idea";
 import { setUp } from "./wizard/testing";
 import type { JobRecord } from "./wizard/types";
+import { FIRST_VOICES } from "./first-voices";
+import { Heard as Listed, voicesPage } from "./wizard/voices-part";
 
 // ---- a small page ----
 type Heard = (e: Record<string, unknown>) => void;
@@ -71,6 +73,7 @@ class El {
   before(...all: El[]) { this.up!.put(this.up!.kids.indexOf(this), all); }
   style = { kept: {} as Record<string, string>, setProperty(name: string, to: string) { this.kept[name] = to; } };
   after(...all: El[]) { this.up!.put(this.up!.kids.indexOf(this) + 1, all); }
+  get childNodes() { return this.kids; }
   remove() { if (this.up) this.up.kids = this.up.kids.filter((k) => k !== this); this.up = undefined; }
   replaceChildren(...all: (El | string)[]) { for (const k of [...this.kids]) k.remove(); this.append(...all.filter((k) => k !== "")); }
   setAttribute(k: string, v: unknown) { this.attrs[k] = String(v); }
@@ -98,12 +101,12 @@ class El {
   close(v = "") { delete this.attrs.open; this.returnValue = v; this.fire("close", {}, false); }
 }
 type Sent = { does: string; given: Record<string, unknown> };
-type Answer = { status?: number; body?: unknown };
+type Answer = { status?: number; body?: unknown; text?: string; headers?: { get(name: string): string | null } };
 // `stored` is what the tab keeps, so that a page opened again with it is the same tab.
 const open = async (html: string, { server = () => ({ body: {} }), stored = new Map<string, string>(), path = "/create/tide/look", slug = "tide", hash = "", phone = false, more = {}, made = () => undefined }: { server?: (url: string, given?: Record<string, unknown>) => Answer | undefined; stored?: Map<string, string>; path?: string; slug?: string; hash?: string; phone?: boolean; more?: Record<string, unknown>; made?: (e: El) => void } = {}) => {
   const doc: Doc = {}, root = new El("html", { "data-tag": '"one"' }, doc), sent: Sent[] = [], went: string[] = [], turned: string[] = [], asked: string[] = [], scrolled: number[] = [], later: { at: number; f: () => void }[] = [];
-  let at = root, now = 0;
-  for (const [, end, tag, attrs, text] of `<head><meta name="jauntcut" content="secret"></meta></head><body data-slug="${slug}">${html}<p class="hid" role="status" id="spoken"></p></body>`.matchAll(/<(\/?)([a-z][a-z0-9]*)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*>|([^<]+)/g)) {
+  let now = 0;
+  const grow = (at: El, html: string) => { for (const [, end, tag, attrs, text] of html.matchAll(/<(\/?)([a-z][a-z0-9]*)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*>|([^<]+)/g)) {
     if (text) at.append(plainText(text));
     else if (end) at = at.up!;
     else {
@@ -111,10 +114,11 @@ const open = async (html: string, { server = () => ({ body: {} }), stored = new 
       at.append(e);
       if (!EMPTY.includes(tag)) at = e;
     }
-  }
+  } };
+  grow(root, `<head><meta name="jauntcut" content="secret"></meta></head><body data-slug="${slug}">${html}<p class="hid" role="status" id="spoken"></p></body>`);
   for (const t of root.querySelectorAll("textarea")) t.value = t.textContent;
   const body = root.querySelector("body")!, location = { pathname: path.split("?")[0], search: path.includes("?") ? `?${path.split("?")[1]}` : "", hash, href: `http://here${path}`, origin: "http://here", reload: () => void went.push("reload"), assign: (to: unknown) => void went.push(String(to)), replace: (to: unknown) => void went.push(`instead ${String(to)}`) };
-  const document = Object.assign(root, { documentElement: root, body, hidden: false, createElement: (tag: string) => { const e = new El(tag, {}, doc); made(e); return e; }, getElementById: (id: string) => root.querySelector(`#${id}`) });
+  const document = Object.assign(root, { documentElement: root, body, hidden: false, importNode: (e: El) => e, createElement: (tag: string) => { const e = new El(tag, {}, doc); made(e); return e; }, getElementById: (id: string) => root.querySelector(`#${id}`) });
   Object.defineProperty(document, "activeElement", { get: () => doc.active ?? body });
   const page = new El("window", {}, {});
   // The addresses one after another, as Back goes through them. Another address loads nothing.
@@ -126,6 +130,7 @@ const open = async (html: string, { server = () => ({ body: {} }), stored = new 
     back: () => { if (past.length < 2) return; past.pop(); goTo(past.at(-1)!.href); page.fire("popstate"); },
   };
   runInContext(`{${CLIENT}}`, createContext({
+    DOMParser: class { parseFromString(h: string) { const e = new El("html", {}, doc); grow(e, h); return e; } },
     ...more, document, location, URL, innerHeight: 800, innerWidth: 1280, scrollBy: (to: number | { top: number }, by = 0) => { scrolled.push(typeof to === "number" ? by : to.top); }, scrollTo: () => undefined, history, matchMedia: (q: string) => Object.assign(new El("media", {}, {}), { matches: phone ? /max-width/.test(q) : /min-width/.test(q) }), ResizeObserver: class { observe() { /* nothing changes its size here */ } },
     sessionStorage: { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, String(v)), removeItem: (k: string) => void stored.delete(k) },
     addEventListener: (n: string, f: Heard) => page.addEventListener(n, f), setTimeout: (f: () => void, ms = 0) => (later.push({ at: now + ms, f }), later.at(-1)), clearTimeout: (t: unknown) => { const i = later.findIndex((l) => l === t); if (i >= 0) later.splice(i, 1); },
@@ -135,7 +140,7 @@ const open = async (html: string, { server = () => ({ body: {} }), stored = new 
       if (given) sent.push({ does: url, given });
       const a = server(url, given);
       if (!a) throw new Error("nobody is there");
-      return { ok: (a.status ?? 200) < 300, status: a.status ?? 200, json: async () => a.body };
+      return { ok: (a.status ?? 200) < 300, status: a.status ?? 200, json: async () => a.body, text: async () => a.text ?? "", headers: a.headers ?? { get: () => null } };
     },
   }));
   const run = async (ms = 0) => {
@@ -556,11 +561,111 @@ test("a menu closes with a press elsewhere, and stays open with one in it", asyn
   p.get("h2").click(1);
   assert.equal(menu.open, false);
 });
-test("a sample that can't be played says so, where there is something to say", async () => {
-  const p = await open(`<main><div><audio src="/settings/sample/en/x"></audio><div data-instead hidden>Listen there</div></div><audio src="/other"></audio></main>`, { path: "/settings", slug: "" }), [one, other] = p.all("audio");
-  one.fire("error");
-  other.fire("error");
-  assert.deepEqual([one.hidden, p.get("[data-instead]").hidden, other.hidden], [true, false, false]);
+// The window with the voices of a language, as voices-part.ts writes it.
+const voices = async (more: Parameters<typeof open>[1] = {}) => {
+  const heard = new Listed();
+  heard.library.set("hi", { page: 0, more: true, voices: [{ id: "ravi1234567890abcdef", name: "Ravi", about: "", samples: { any: "https://api.elevenlabs.io/r.mp3" } }] });
+  const p = await open(`<main>${voicesPage({ narrators: { en: FIRST_VOICES.en, hi: FIRST_VOICES.hi, mr: FIRST_VOICES.mr }, heard, open: "hi" }).replace(/<svg.*?<\/svg>/gs, "")}</main>`, { path: "/settings?part=voice&language=hi", slug: "", ...more }), said: string[] = [];
+  for (const a of p.all("audio")) { a.play = async () => void said.push(`play ${String(a.src).split("/").at(-1)}`); a.pause = () => void said.push(`pause ${String(a.src).split("/").at(-1)}`); }
+  return { ...p, said, dialog: p.get("dialog"), radios: () => p.all("input").filter((f) => f.type === "radio") };
+};
+test("one sample plays at a time, a second press stops it, and one that can't be played says so", async () => {
+  const p = await voices(), rows = p.all("dialog [data-play]"), on = () => rows.map((b) => b.getAttribute("aria-pressed")), [first, ravi] = [FIRST_VOICES.hi.id, "ravi1234567890abcdef"];
+  rows[0].click(1);
+  assert.deepEqual([p.said.splice(0), on()], [[`play ${first}`], ["true", "false"]]);
+  rows[1].click(1);
+  assert.deepEqual([p.said.splice(0), on()], [[`pause ${first}`, `play ${ravi}`], ["false", "true"]]);
+  rows[1].click(1);
+  assert.deepEqual([p.said.splice(0), on()], [[`pause ${ravi}`], ["false", "false"]]);
+  rows[0].click(1);
+  rows[0].nextElementSibling.fire("ended");
+  assert.deepEqual(on(), ["false", "false"]);
+  rows[1].nextElementSibling.fire("error");
+  const says = () => p.all("dialog [data-instead]").map((e) => e.hidden);
+  assert.deepEqual(says(), [true, false]);
+  // It can be tried again, and is asked for anew then.
+  let loads = 0;
+  rows[1].nextElementSibling.load = () => void loads++;
+  p.said.length = 0;
+  rows[1].click(1);
+  assert.deepEqual([says(), loads, p.said, on()], [[true, true], 1, [`play ${ravi}`], ["false", "true"]]);
+  rows[1].click(1);
+  rows[1].click(1);
+  assert.equal(loads, 1, "only after an error");
+});
+test("the window with voices opens by itself, sends the one that is chosen, and Cancel leaves all as it was", async () => {
+  const p = await voices();
+  assert.equal(p.dialog.open, true);
+  const [now, other] = p.radios();
+  now.checked = false;
+  other.checked = true;
+  other.fire("change");
+  p.button("Use voice").click(1);
+  await p.run();
+  assert.deepEqual(p.sent, [{ does: "/do/settings/pick", given: { language: "hi", id: "ravi1234567890abcdef" } }]);
+  const again = await voices();
+  again.radios()[0].checked = false;
+  again.radios()[1].checked = true;
+  again.radios()[1].fire("change");
+  again.button("Cancel").click(1);
+  assert.deepEqual([again.dialog.open, again.radios().map((f) => f.checked), again.turned.at(-1), again.sent], [false, [true, false], "http://here/settings?part=voice", []]);
+  assert.equal((again.doc.active as unknown as { dataset: Record<string, string> }).dataset.do, "settings/voices", "the focus is back at its button");
+});
+test("what was chosen and where the list stood are there again after Show more", async () => {
+  const p = await voices();
+  p.radios()[0].checked = false;
+  p.radios()[1].checked = true;
+  p.radios()[1].fire("change");
+  p.get(".vmid").scrollTop = 340;
+  p.button("Show more").click(1);
+  await p.run();
+  assert.deepEqual(p.sent, [{ does: "/do/settings/library", given: { language: "hi" } }]);
+  const next = await voices({ stored: p.stored });
+  assert.deepEqual([next.radios().map((f) => f.checked), next.get(".vmid").scrollTop], [[false, true], 340]);
+});
+// Settings as it was loaded, and as the server has it once the plan was asked for.
+const planPage = (says: string, menu: string, more = "") => `<main><nav class="smenu"><ul><li><a href="/settings?part=voice"><span>Voice</span><small>${menu}</small></a></li></ul></nav><section data-asks-plan><div data-plan><div class="status"><h3>${says}</h3></div>${more}</div><input name="key" type="password"></section></main>`;
+const CHECKING = "<span data-checking>Checking your plan</span>";
+const planned = (then: () => { status?: number; body: object }, now = planPage("Creator, active", "Connected")) => (url: string) => (url === "/do/settings/plan" ? then() : { body: {}, text: now, headers: { get: () => '"two"' } });
+test("the plan is asked for when Settings is opened, and put in without loading the page again", async () => {
+  const p = await open(planPage(CHECKING, "Key saved"), { server: planned(() => ({ body: { changed: true } })), path: "/settings?part=voice", slug: "" });
+  await p.run();
+  assert.deepEqual(p.sent, [{ does: "/do/settings/plan", given: {} }]);
+  assert.deepEqual([p.get("[data-plan] h3").textContent, p.get(".smenu small").textContent, p.went, p.foot()], ["Creator, active", "Connected", [], ""]);
+  const same = await open(planPage("Free plan", "Free plan"), { server: planned(() => ({ body: { changed: false } })), path: "/settings?part=voice", slug: "" });
+  await same.run();
+  assert.equal(same.get("[data-plan] h3").textContent, "Free plan", "nothing new, nothing touched");
+  same.page.fire("focus");
+  await same.run();
+  assert.equal(same.sent.length, 2, "asked again when somebody comes back to the window");
+  const none = await open("<main><section></section></main>", { path: "/settings", slug: "" });
+  await none.run();
+  assert.deepEqual(none.sent, [], "without a key nobody is asked");
+});
+test("a plan that can't be checked says why, once, and goes when it can", async () => {
+  let away = true;
+  const p = await open(planPage(CHECKING, "Key saved"), { server: planned(() => (away ? { status: 400, body: { why: "ElevenLabs could not be reached. Is this Mac online?" } } : { body: { changed: true } })), path: "/settings?part=voice", slug: "" });
+  await p.run();
+  p.page.fire("focus");
+  await p.run();
+  assert.deepEqual([p.get("[data-plan] h3").textContent, p.all(".why").map((e) => e.textContent)], ["Plan not checked", ["ElevenLabs could not be reached. Is this Mac online?"]]);
+  away = false;
+  p.page.fire("focus");
+  await p.run();
+  assert.deepEqual([p.get("[data-plan] h3").textContent, p.all(".why").length], ["Creator, active", 0]);
+});
+test("a plan with a switch of its own loads the page again, as a switch works only on a page loaded with it", async () => {
+  const p = await open(planPage(CHECKING, "Key saved"), { server: planned(() => ({ body: { changed: true } }), planPage("Plan not known", "Check plan", '<input type="checkbox" data-switch="settings/paid" data-name="paid" data-with="{}">')), path: "/settings?part=voice", slug: "" });
+  await p.run();
+  assert.deepEqual(p.went, ["reload"]);
+});
+test("a button that needs its fields waits until all are filled in", async () => {
+  const p = await voices(), add = p.button("Add"), [name, id] = ["name", "id"].map((n) => p.all("dialog input").find((f) => f.name === n && f.type === "text")!);
+  const type = (f: typeof name, v: string) => { f.value = v; f.fire("input"); return add.disabled; };
+  assert.deepEqual([add.disabled, type(name, "Asha"), type(id, "  "), type(id, "21m00Tcm4TlvDq8ikWAM")], [true, true, true, false]);
+  add.click(1);
+  await p.run();
+  assert.deepEqual(p.sent, [{ does: "/do/settings/narrator", given: { name: "Asha", id: "21m00Tcm4TlvDq8ikWAM", language: "hi" } }]);
 });
 test("a menu that opens low on the page comes into view as a whole", async () => {
   const p = await open(`<main>${moreMenu("this", [{ label: "Hide", does: "x/hide" }])}</main>`), pop = p.get(".pop");
@@ -695,8 +800,8 @@ test("the posts are narrowed at once, part by part, and what is said counts the 
 // ---- settings ----
 test("the addresses that parts of Settings had before still land on them", async () => {
   const goes = async (hash: string, path = "/settings") => (await open("<main></main>", { path, slug: "", hash })).went;
-  for (const [was, is] of Object.entries({ assistant: "assistant", voice: "elevenlabs", narrators: "voices", start: "new", ideas: "ideas", preferences: "rules", backup: "backup" })) assert.deepEqual(await goes(`#${was}`), [`instead /settings?part=${is}`]);
-  for (const [hash, path] of [["", "/settings"], ["#none", "/settings"], ["#voice", "/settings?part=rules"], ["#voice", "/ideas"]]) assert.deepEqual(await goes(hash, path), [], `${path}${hash}`);
+  for (const [was, is] of Object.entries({ assistant: "assistant", voice: "voice", narrators: "voice", ideas: "ideas", backup: "backup" })) assert.deepEqual(await goes(`#${was}`), [`instead /settings?part=${is}`]);
+  for (const [hash, path] of [["", "/settings"], ["#none", "/settings"], ["#start", "/settings"], ["#preferences", "/settings"], ["#voice", "/settings?part=ideas"], ["#voice", "/ideas"]]) assert.deepEqual(await goes(hash, path), [], `${path}${hash}`);
 });
 test("what is not saved yet is said beside Save, and All and None tick a whole list", async () => {
   const list = `<div data-all-of="kinds"><span data-count>1 of 3</span><button type="button" data-tick="all">All</button><button type="button" data-tick="none">None</button>${tick("kinds", ["tip", "fact", "news"].map((v) => ({ value: v, label: v })), ["tip"], "Kinds")}</div>`;
@@ -720,18 +825,6 @@ test("what is not saved yet is said beside Save, and All and None tick a whole l
   await p.run();
   assert.deepEqual(p.sent[0].given, { for: "Japan", kinds: ["tip"] });
 });
-test("a rule has a Save only once it was changed", async () => {
-  const p = await open(`<main>${[1, 2].map((id) => group(`${field("text", "Rule", { value: `Rule ${id}` })}<span data-when-changed>${act("Save", "settings/preference", { id })}</span>`, `preference-${id}`)).join("")}</main>`, { path: "/settings", slug: "" });
-  const shown = () => p.all("[data-when-changed]").map((e) => !e.hidden), f = p.all("[name=text]")[1];
-  assert.deepEqual(shown(), [false, false]);
-  f.value = "Another";
-  f.fire("input");
-  assert.deepEqual(shown(), [false, true]);
-  f.value = "Rule 2";
-  f.fire("input");
-  assert.deepEqual(shown(), [false, false]);
-});
-
 // ---- the ideas ----
 // The real page with `many` ideas of three topics, best first, opened at an address.
 const ideas = async (many: number, given: { query?: string; phone?: boolean; hash?: string; stored?: Map<string, string> } = {}) => {

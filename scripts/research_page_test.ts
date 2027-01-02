@@ -265,7 +265,7 @@ test("a line with nothing to check has only its text, which the browser opens in
   assert.match(calm, /^ hidden><p class="rs-q"[^>]*><span role="button"[^>]*data-rs-press="caption"/);
   assert.doesNotMatch(calm, /<button/);
   const code = RESEARCH.replace(RESEARCH_TEXT, "");
-  assert.match(code, /if \(d\.fields && !eds\[open\] && \(at === "calm" \? !one\("\[data-rs-after\]", li\) : \/\^p\\d\/\.test\(at\) && d\.fields\.length\)\) eds\[open\] = begun\(d, /);
+  assert.match(code, /if \(d\.fields && !eds\[open\] && \(at === "calm" \|\| \(\/\^p\\d\/\.test\(at\) && d\.fields\.length\)\)\) eds\[open\] = begun\(d, /);
 });
 test("the source of an open line is its sign and what the page says, and both of them are the link", async () => {
   const { html } = await pairs(), beside = lineOf(html, 2).split("data-rs-beside")[1];

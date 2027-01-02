@@ -22,8 +22,12 @@ import { studiedFor } from "./wizard/directions-notes";
 import { freeName, shortName } from "./wizard/short-name";
 import { restartPost } from "./wizard/start-post";
 import { stateOf } from "./wizard/state";
-import { setUp } from "./wizard/testing";
+import { saveVoiceKey } from "./env-file";
+import { setUp as keyless } from "./wizard/testing";
 import { type Body, BUSY, type Ctx, ELSEWHERE, type JobRecord } from "./wizard/types";
+
+// With a key for the voice service, as a video is begun only once there is one (directions_step_test.ts).
+const setUp = (given?: Parameters<typeof keyless>[0]) => { const u = keyless(given); saveVoiceKey(u.root, "sk_0123456789abcdef0123456789abcdef"); return u; };
 
 const TODAY = "2026-12-30";
 const story: Given = {

@@ -20,6 +20,7 @@ import { passed } from "./post-files";
 import { ideaStep } from "./wizard/idea";
 import { finder } from "./wizard/finish";
 import { approve, stateOf } from "./wizard/state";
+import { settings } from "./wizard/settings";
 import { setUp } from "./wizard/testing";
 import { type Body, type Ctx, Refused, type StepModule, type StepName, STEPS } from "./wizard/types";
 import { act, group, jobBox, safe } from "./wizard/ui";
@@ -428,6 +429,25 @@ const wizard = async (changes: Partial<Record<StepName, Partial<StepModule>>> = 
 const approved = async (w: { memory: Ctx["memory"]; root: string }, slug: string, ...steps: ("words" | "look" | "voice")[]) => {
   for (const step of steps) await approve(w.memory, w.root, slug, step, (await stateOf(w.memory, w.root, slug)).prints[step], NOW);
 };
+
+test("the plan that Settings asks for by itself holds up no press, and has nobody look for the assistant anew", async () => {
+  let answer = () => {}, looked = 0;
+  const does: string[] = [], waits = new Promise<void>((ok) => { answer = ok; });
+  const its = { ...settings, actions: { plan: async () => { does.push("plan"); await waits; return { say: "Read", changed: true, more: "no" } as never; }, paid: async () => (does.push("paid"), {}) } };
+  const { send } = await wizard({}, { settings: its, connected: async () => (looked++, "ready") }), plan = send("settings/plan", {});
+  while (!does.length) await new Promise((ok) => setTimeout(ok, 5));
+  const before = looked;
+  assert.equal((await send("settings/paid", {})).status, 200);
+  assert.deepEqual(does, ["plan", "paid"], "the press was answered while the plan was still being read");
+  assert.ok(looked > before, "a press in Settings does look anew");
+  const then = looked;
+  answer();
+  assert.deepEqual((await plan).said, { say: "Read", changed: true });
+  await send("settings/plan", {});
+  assert.equal(looked, then + 1, "once after the press before it, and the plan asks for no more");
+  await send("settings/plan", {});
+  assert.equal(looked, then + 1);
+});
 
 test("only the screen's own pages can ask for something: anything else is refused with nothing done", async () => {
   const { send, done, port, s, secret } = await wizard(), slug = { slug: "tide" };

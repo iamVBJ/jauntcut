@@ -104,7 +104,7 @@ export type Ctx = { root: string; now: Date; memory: Memory; runner: Runner; ass
 export type Body = Record<string, unknown>;
 // What a person is asked before a line is recorded: the post still uses the voice `was`, and `about` is the one chosen in Settings.
 export type Ask = { sort: "voice"; was: string; about: string };
-export type Reply = { go?: string; job?: number; say?: string; ask?: Ask[] }; // go: the page to open next. With none, the page loads again. ask: nothing was recorded yet
+export type Reply = { go?: string; job?: number; say?: string; ask?: Ask[]; changed?: boolean }; // go: the page to open next. With none, the page loads again. ask: nothing was recorded yet. changed: whether a page that asked by itself now shows something else
 export type Action = (ctx: Ctx, body: Body) => Promise<Reply>;
 export type At = { slug?: string; idea?: number; query: URLSearchParams; name?: string }; // name: what the page is called where it stands outside the steps
 export type StepPage = { title: string; body: string };

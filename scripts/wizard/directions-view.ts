@@ -69,11 +69,11 @@ const creditsOf = (p: Plan) => {
   const all = p.parts.flatMap((x) => (x.photo ? [x.photo] : []));
   return all.length ? `<h3>Photo credits</h3><ul class="credits">${all.map((x) => `<li>${link(x.page, x.title || x.id)}, ${safe(x.by || "name unknown")}, ${safe(x.licence)}</li>`).join("")}</ul><p class="soft">These are small previews. The final photos are chosen in the ${STEP.look} step.</p>` : "";
 };
-// picked: which of them the post was made from, and `go` leads back to that post.
-export type Showing = { id: number; root: string; idea: Idea; got: Directions & { job: number }; pick: Record<string, unknown>; says: string; picked?: number; go?: string; off?: string; busy?: string };
+// picked: which of them the post was made from, and `go` leads back to that post. voiceless: why no video can be begun.
+export type Showing = { id: number; root: string; idea: Idea; got: Directions & { job: number }; pick: Record<string, unknown>; says: string; picked?: number; go?: string; off?: string; busy?: string; voiceless?: string };
 const one = (s: Showing, p: Plan, i: number) => {
   const n = i + 1, { id, idea, got } = s, about = { idea: id, job: got.job, n }, picked = s.picked === n, its = p.style ? got.styles?.[p.style]?.name : undefined;
-  return `<section class="direction${picked ? " chosen" : ""}" aria-labelledby="direction-${n}"><div class="oh"><div><h2 class="s" id="direction-${n}">${safe(p.name)}</h2>${picked ? tag("You chose this outline", "green", "tick") : ""}${factsOf(p, its)}</div>${picked && s.go ? toLink(s.go, NEXT, { icon: "next" }) : act(s.says, "directions/pick", { ...s.pick, ...about }, { look: "tint", icon: "next", about: p.name })}</div>
+  return `<section class="direction${picked ? " chosen" : ""}" aria-labelledby="direction-${n}"><div class="oh"><div><h2 class="s" id="direction-${n}">${safe(p.name)}</h2>${picked ? tag("You chose this outline", "green", "tick") : ""}${factsOf(p, its)}</div>${picked && s.go ? toLink(s.go, NEXT, { icon: "next" }) : act(s.says, "directions/pick", { ...s.pick, ...about }, { look: "tint", icon: "next", about: p.name, off: p.kind === "story" ? s.voiceless : undefined })}</div>
 ${track(p, { id, root: s.root, language: got.language })}
 <div class="folds">${more("More about this outline", `${besides(p)}${learnedOf(p, notedOf(got, idea))}${creditsOf(p)}`)}${more("Change this outline", group(`${field("wish", "What should change?", { rows: 2 })}<div class="acts">${act("Ask for this change", "directions/one", about, { look: "tint", about: p.name, off: s.off ?? s.busy })}</div>`, `one-${got.job}-${n}`))}</div></section>`;
 };

@@ -4,15 +4,14 @@ import { asked, connect } from "./look-view";
 import { approve, stateOf } from "./state";
 import { type Action, type Body, BUSY, BUSY_SHORT, type Ctx, ELSEWHERE, type JobRecord, number, Refused, STEP, type StepModule, text } from "./types";
 import { freeBeside } from "./stands";
-import { act, field, group, jobBox, safe } from "./ui";
+import { jobBox, safe } from "./ui";
 import { WORDS_KINDS } from "./words-jobs";
 import { CHECK, CHECKING, isCheck, isUnasked, keepDoubted, keyOf, standsIn } from "./words-check";
 import { goOnFrom, keepTold, keepWords, loadWords, type Offer, putIn, resultOf, sayYes, sweptOf, toldOf } from "./words-keep";
 import { cleanFor, fieldsOf, fits, HOWS, type How, inPart, isEmpty, judge, lacking, LONGEST, nameOf, ONE, PART, type Part, partIn, printOf, respace, sweptIn, unitOf, withDraft, type Words } from "./words-shape";
 import { offeredFor, settleAll, settleLine, tooLong, typeWords, useCorrected } from "./words-type";
-import { tap } from "./words-list";
 import { noteWritten } from "./written-check";
-import { describes, emptyHtml, findingHtml, found, keepOld, lineJobsOf, offerHtml, type Seen, stillWrong, usable, WAY, wordsHtml } from "./words-view";
+import { describes, emptyHtml, findingHtml, found, keepOld, lineJobsOf, offerHtml, type Seen, stillWrong, usable, wordsHtml } from "./words-view";
 
 const isWords = (j: JobRecord) => (WORDS_KINDS as readonly string[]).includes(j.kind);
 // The check of an older text holds nothing up: it only reads. What makes it needless, such as another text, ends it first.
@@ -38,22 +37,14 @@ const page: StepModule["page"] = async (ctx, at) => {
   const seen: Seen = { ctx, slug, version, s, w, j, told, swept, check: standsIn(ctx.memory, slug, w), checking: !!checking, off: cannotAsk, busy: off, writing, rewriting: !!busy && isWords(busy) }, canUse: Seen = { ...seen, off: off ?? (writing ? BUSY_SHORT : undefined) };
   const over = (o?: JobRecord) => (o && !o.settled && ["failed", "paused", "stopped"].includes(o.state) ? o : undefined), stuck = over(all.filter((o) => isWords(o) && !ofLine(o))[0]), halted = s.approved.includes("words") ? undefined : over(all.find(isCheck));
   const never = !all.some((o) => isCheck(o) && !o.input.part) && !s.approved.includes("words") && !busy && !isEmpty(w);
-  const id = at.query.get("remember"), of = id && /^\d+$/.test(id) ? ctx.memory.job(Number(id)) : undefined, remember = remembering(ctx, slug, id), line = of && ofLine(of) ? (of.input.n as number) : undefined;
-  const top = `${asked(ctx) ? `<p class="note warn" id="rs-off">${safe(asked(ctx)!.replace(/ on this Mac$/, ""))}, so it can’t find sources or rewrite. You can still check and type. <a href="/settings?part=assistant">Open Settings</a></p>` : off ? `<p class="hid" id="rs-off">${off}</p>` : ""}${busy ? `<div tabindex="-1" data-rs-top="job-${busy.id}">${jobBox(busy)}</div>` : ""}${stuck ? `<div tabindex="-1" data-rs-top="over-${stuck.id}">${jobBox(stuck)}<div class="acts">${keepOld(slug, stuck.id, "OK")}</div></div>` : ""}${checking ? jobBox(checking) : halted ? `<div>${jobBox(halted)}<div class="acts">${keepOld(slug, halted.id, "OK")}</div></div>` : ""}${line === undefined ? remember : ""}`;
+  const top = `${asked(ctx) ? `<p class="note warn" id="rs-off">${safe(asked(ctx)!.replace(/ on this Mac$/, ""))}, so it can’t find sources or rewrite. You can still check and type. <a href="/settings?part=assistant">Open Settings</a></p>` : off ? `<p class="hid" id="rs-off">${off}</p>` : ""}${busy ? `<div tabindex="-1" data-rs-top="job-${busy.id}">${jobBox(busy)}</div>` : ""}${stuck ? `<div tabindex="-1" data-rs-top="over-${stuck.id}">${jobBox(stuck)}<div class="acts">${keepOld(slug, stuck.id, "OK")}</div></div>` : ""}${checking ? jobBox(checking) : halted ? `<div>${jobBox(halted)}<div class="acts">${keepOld(slug, halted.id, "OK")}</div></div>` : ""}`;
   const news = offers(ctx, slug).filter((o) => !ofLine(o)), waiting = news.map((o, i) => offerHtml(canUse, o, i === 0));
   if (isEmpty(w)) return { title: STEP.words, body: emptyHtml(seen, `${top}${waiting.join("")}`) };
   // Until whoever writes it is done the text may still change, so it is shown once it is checked. Should that stop, what there is can be read.
   if (busy?.kind === "write-words") return { title: STEP.words, body: findingHtml(seen, top) };
   const lines = lineJobsOf(seen, all.filter((o) => ofLine(o) && !o.settled));
-  return { title: STEP.words, body: wordsHtml({ ...seen, lines }, { top, offers: waiting, never, ready: news.some((o) => usable(seen, o)), ended: news.length > 0 || !!stuck, show: at.query.get("show"), ...(line !== undefined && remember ? { remember: { n: line, html: remember } } : {}) }) };
+  return { title: STEP.words, body: wordsHtml({ ...seen, lines }, { top, offers: waiting, never, ready: news.some((o) => usable(seen, o)), ended: news.length > 0 || !!stuck, show: at.query.get("show") }) };
 };
-// Offered only after a change asked for in the person's own words was used, with those words.
-const remembering = (ctx: Ctx, slug: string, id: string | null) => {
-  const j = id && /^\d+$/.test(id) ? ctx.memory.job(Number(id)) : undefined, wish = j && ownWish(j);
-  if (!j || !wish || j.slug !== slug || ctx.memory.preferences().some((p) => p.text === wish)) return "";
-  return `<section class="offer">${group(`${field("text", "Do this in every post?", { value: wish })}<div class="acts">${act("Yes, always", `${WAY}/remember`, { slug, job: j.id }, { quiet: true })}${tap("Only here", "forget")}</div>`, `remember-${j.id}`)}</section>`;
-};
-const ownWish = (j: JobRecord) => (isWords(j) && j.kind !== "write-words" && j.state === "done" && j.input.how === "own" && typeof j.input.wish === "string" ? j.input.wish : undefined);
 
 // ---- what its buttons do ----
 const OUTDATED = "This page is out of date. Reload it, then try once more";
@@ -188,7 +179,7 @@ const use: Action = async (ctx, b) => {
     settle?.(next);
     settleAll(ctx, j);
   });
-  return { go: `/create/${slug}/words${ownWish(j) ? `?remember=${j.id}` : ""}` };
+  return { go: `/create/${slug}/words` };
 };
 const keep: Action = async (ctx, b) => {
   const its = ctx.memory.job(number(b, "job")), j = its && isCheck(its) && its.slug === text(b, "slug") ? its : offered(ctx, b);
@@ -237,12 +228,5 @@ const approveWords: Action = async (ctx, b) => {
   await approve(ctx.memory, ctx.root, slug, "words", print, ctx.now);
   return { go: `/create/${slug}/look` };
 };
-const remember: Action = async (ctx, b) => {
-  const slug = text(b, "slug"), j = ctx.memory.job(number(b, "job")), said = text(b, "text");
-  if (!j || j.slug !== slug || !ownWish(j)) throw new Refused("This change could not be found");
-  if (said.length > 300) throw new Refused("Write one short sentence, up to 300 characters");
-  ctx.memory.addPreference(said);
-  return { go: `/create/${slug}/words` };
-};
 
-export const wordsStep: StepModule = { page, actions: { write, check, line: changeLine, all: changeAll, use, keep, agree, approve: approveWords, remember, type: typeWords } };
+export const wordsStep: StepModule = { page, actions: { write, check, line: changeLine, all: changeAll, use, keep, agree, approve: approveWords, type: typeWords } };

@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { MOST_SLIDES } from "../src/carousel/schema";
 import { ASSISTANT, DETAILS } from "./assistant";
+import { saveVoiceKey } from "./env-file";
 import type { Idea } from "./idea-rules";
 import type { Found } from "./photo-rules";
 import { loadCarousel, loadStory } from "./wizard/files";
@@ -16,14 +17,15 @@ import { directionsJobs } from "./wizard/directions-jobs";
 import { firstNotes, notesFor, studiedFor } from "./wizard/directions-notes";
 import type { Said, Studied } from "./study-rules";
 import { findsFile, pickedOf, type Plan, directionsFor, type Directions, smallFile, toCheck, wrongWith } from "./wizard/directions-plan";
+import { isDeck } from "./styles";
 import { FIRST } from "./styles-first";
 import { restartPost } from "./wizard/start-post";
 import { setUp } from "./wizard/testing";
-import type { Body, Ctx, JobRecord, ToolReply } from "./wizard/types";
+import { type Body, type Ctx, type JobRecord, Refused, type ToolReply } from "./wizard/types";
 import { wordsStep } from "./wizard/words";
 import { wordsJobs } from "./wizard/words-jobs";
 
-const TODAY = "2026-12-30";
+const TODAY = "2026-12-30", KEY = "sk_0123456789abcdef0123456789abcdef"; // a video is begun only once there is one
 const STYLES = Object.fromEntries(FIRST.map((f) => [f.id, f.style])); // what may be told in, sent along with every job; see style_step_test.ts
 const NOTES = firstNotes({ kind: "offbeat" } as Idea).notes;
 const place = {
@@ -428,9 +430,34 @@ test("picking makes the post as that direction has it, and keeps the direction w
   assert.deepEqual([(await loadCarousel(u.root, slug)).type, u.memory.post(slug)?.look, u.memory.idea(idea)?.state], ["tips", "photos", "made"]);
   assert.deepEqual([pickedOf(u.root, slug)!.plan, pickedOf(u.root, slug)!.care], [game(), "none"]);
   await assert.rejects(act(u, "pick", { idea, made: 0, job, n: 2 }), /was just started from this idea/);
+  saveVoiceKey(u.root, KEY);
   const video = (await act(u, "pick", { idea, made: 1, job, n: 3 })).go!.split("/")[2];
   assert.ok((await loadStory(u.root, video)).lines.length);
   assert.equal(pickedOf(u.root, video)!.plan.name, "Told in a voice");
+});
+
+test("without an ElevenLabs key no video is begun, and a carousel is", async () => {
+  const u = setUp(), idea = add(u), none = () => assert.ok(!existsSync(join(u.root, "topics")) || !readdirSync(join(u.root, "topics")).length), no = (e: Error) => e instanceof Refused && /^A video needs your ElevenLabs key, for its voice$/.test(e.message) && e.see?.go === "/settings?part=voice";
+  const video = u.memory.styles().find((s) => !isDeck(s.style) && !s.hidden)!.id;
+  const bare = await page(u.ctx, idea);
+  assert.match(bare, /A video needs your ElevenLabs key, for its voice\. You can make a carousel without one\..*href="\/settings\?part=voice"/s);
+  assert.match(bare, /name="kind" value="story" disabled>/);
+  assert.match(bare, /name="kind" value="carousel" checked>/);
+  await assert.rejects(act(u, "make", { idea, tongue: "en", told: video }), no);
+  assert.deepEqual(u.asked, [], "no outline is asked for that could not be used");
+  const job = made(u, idea), html = await page(u.ctx, idea), pick = (h: string, n: number) => new RegExp(`<button[^>]*data-do="directions/pick"[^>]*&quot;n&quot;:${n}}"[^>]*>`).exec(h)![0];
+  assert.deepEqual([1, 2, 3].map((n) => / disabled/.test(pick(html, n))), [false, false, true], "the third is a video");
+  await assert.rejects(act(u, "pick", { idea, made: 0, job, n: 3 }), no);
+  await assert.rejects(act(u, "others", { idea, job, tongue: "en", told: video }), no);
+  await assert.rejects(act(u, "start", { idea, made: 0, kind: "story", look: "drawn", language: "en" }), no);
+  await assert.rejects(act(u, "start", { idea, made: 0, told: video, language: "en" }), no);
+  none();
+  const slug = (await act(u, "start", { idea, made: 0, kind: "carousel", look: "photos", language: "en" })).go!.split("/")[2];
+  await assert.rejects(act(u, "change", { slug, idea, kind: "story", look: "drawn", language: "en" }), no);
+  assert.ok((await loadCarousel(u.root, slug)).slides, "it is as it was");
+  saveVoiceKey(u.root, KEY);
+  assert.doesNotMatch(await page(u.ctx, idea), /needs your ElevenLabs key/i);
+  assert.match((await act(u, "start", { idea, made: 1, kind: "story", look: "drawn", language: "en" })).go!, /^\/create\/.+\/words$/);
 });
 
 test("what can’t be picked makes nothing", async () => {
@@ -442,6 +469,7 @@ test("what can’t be picked makes nothing", async () => {
 test("a post without words can take another direction, or none, and keeps only the last", async () => {
   const u = setUp(), idea = add(u), job = made(u, idea), slug = (await act(u, "pick", { idea, made: 0, job, n: 1 })).go!.split("/")[2];
   assert.match(await page(u.ctx, idea, `post=${slug}`), /<span class="tag green">.*?You chose this outline<\/span>[^]*<span>Next<\/span>[^]*Use this outline instead/s);
+  saveVoiceKey(u.root, KEY);
   assert.equal((await act(u, "pick", { slug, idea, job, n: 3 })).go, `/create/${slug}/words`);
   assert.equal(pickedOf(u.root, slug)!.plan.name, "Told in a voice");
   await act(u, "change", { slug, idea, kind: "carousel", look: "drawn", language: "en" });
@@ -570,7 +598,7 @@ test("the page says what they are built on, with a way to it, and where nothing 
 });
 
 test("a post whose text is written shows its idea and its outline to read, each with Next, also where none is known", async () => {
-  const u = setUp(), idea = add(u), job = made(u, idea), slug = (await act(u, "pick", { idea, made: 0, job, n: 3 })).go!.split("/")[2], { title } = u.memory.idea(idea)!.idea;
+  const u = setUp(), idea = add(u), job = (saveVoiceKey(u.root, KEY), made(u, idea)), slug = (await act(u, "pick", { idea, made: 0, job, n: 3 })).go!.split("/")[2], { title } = u.memory.idea(idea)!.idea;
   const said = await loadStory(u.root, slug), write = (name: string, it: object) => { mkdirSync(join(u.root, "topics", name), { recursive: true }); writeFileSync(join(u.root, "topics", name, "story.ts"), `export const story = ${JSON.stringify({ ...it, slug: name, lines: [{ caption: "One." }, { caption: "Two." }] })};`); };
   const both = async (name: string) => { const at = { slug: name, query: new URLSearchParams() }; return [(await ideaStep.page(u.ctx, at)).body, (await directionsStep.page(u.ctx, at)).body]; };
   const leads = (html: string) => [...html.matchAll(/<div class="bar lone"><div class="acts"><a class="b" href="([^"]+)"><svg.*?<\/svg><span>Next<\/span>/gs)].map((m) => m[1]);

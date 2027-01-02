@@ -1547,7 +1547,7 @@ test("the look is approved only when every picture is newer than all it was draw
   await assert.rejects(c.does("approve", { print: (await stateOf(c.memory, c.root, "tide")).prints.look }), /The text has problems/);
 });
 
-test("a change is asked for on one picture or on all, and can be remembered", async () => {
+test("a change is asked for on one picture or on all, and is kept for that post alone", async () => {
   const w = world({ design: DRAWN });
   await w.approve("words");
   w.drawn();
@@ -1556,14 +1556,15 @@ test("a change is asked for on one picture or on all, and can be remembered", as
   await w.does("change", { n: 2, wish: "Less <blue>" });
   const input = w.asked[0].about.input as { n: number; wish: string; version: string };
   assert.deepEqual([input.n, input.wish, input.version.length], [2, "Less <blue>", 12]);
-  await assert.rejects(w.does("remember", { job: 1 }), /already closed/);
+  await assert.rejects(w.does("keep", { job: 1 }), /already closed/);
   w.memory.changeJob(1, { state: "done", result: { rounds: 1, drawn: true, left: [], strips: 0, saved: "x", note: "Greener <now>" } });
   const html = await w.page();
-  assert.match(html, /Use this in every post/);
+  assert.match(html, /Keep this change/);
+  assert.doesNotMatch(html, /every post|look\/remember/);
   assert.ok(!html.includes("<blue>") && !html.includes("<now>"));
-  await w.does("remember", { job: 1 });
-  assert.deepEqual(w.memory.preferences().map((p) => p.text), ["Less <blue>"]);
-  assert.doesNotMatch(await w.page(), /Use this in every post/);
+  await w.does("keep", { job: 1 });
+  assert.deepEqual(w.memory.preferences(), []);
+  assert.doesNotMatch(await w.page(), /Keep this change/);
   await w.does("change", { n: 0, wish: "Bolder" });
   w.memory.changeJob(2, { state: "done", result: "nonsense" });
   assert.match(await w.page(), /could not be opened/);

@@ -5,6 +5,7 @@ import { MOST_SLIDES } from "../../src/carousel/schema";
 import { NAMES } from "../../src/language";
 import { slugsIn } from "../app-data";
 import { ASSISTANT, DETAILS } from "../assistant";
+import { hasVoiceKey } from "../env-file";
 import type { Idea } from "../idea-rules";
 import { type AnyStyle, isDeck, SERIES, type Style } from "../styles";
 import { SLUG } from "../mcp-files";
@@ -43,6 +44,15 @@ const oneOf = <T extends string>(b: Body, name: string, all: Record<T, unknown>,
 const formatIn = (b: Body): Format => ({ kind: oneOf(b, "kind", KIND, "Choose a video or a carousel"), look: oneOf(b, "look", LOOK, "Choose drawings or real photos"), language: oneOf(b, "language", NAMES, "Choose a language") });
 // Without an outline: in the style that was asked for, which says the format too, or as it was filled in. Whether a playful one suits the
 // subject is checked while outlines are made, so without them there is none.
+// A video has a voice, so it is not begun before there is a key to record it with. A carousel has none.
+const NO_KEY = "A video needs your ElevenLabs key, for its voice", ADD_KEY = { go: "/settings?part=voice", label: "Add your key" };
+const voiced = (ctx: Ctx, kind: Format["kind"]) => { if (kind === "story" && !hasVoiceKey(ctx.root)) throw new Refused(NO_KEY, ADD_KEY); };
+// A style that was asked for by name can be one for videos only.
+const toldIn = (ctx: Ctx, told: unknown) => {
+  const got = styleIn(ctx, told), its = got.style === undefined ? undefined : got.styles[got.style];
+  if (its) voiced(ctx, isDeck(its) ? "carousel" : "story");
+  return got;
+};
 const PLAYFUL = "is a playful style, and only outlines are checked for whether it suits the subject";
 const byHand = (ctx: Ctx, b: Body): Format => {
   const { style: id, series, styles } = b.told ? styleIn(ctx, b.told) : { styles: {} as Record<string, AnyStyle> };
@@ -57,8 +67,8 @@ const theSlug = (ctx: Ctx, slug: string) => {
 };
 const onItsWay = (j: JobRecord) => ["waiting", "going", "paused"].includes(j.state);
 
-const kindOptions = (idea: Idea) => [
-  { value: "story", label: KIND.story, icon: "video" as const, note: "A voice tells the story over maps, drawings or photos." },
+const kindOptions = (idea: Idea, key: boolean) => [
+  { value: "story", label: KIND.story, icon: "video" as const, note: "A voice tells the story over maps, drawings or photos.", ...(key ? {} : { off: "Needs your ElevenLabs key" }) },
   { value: "carousel", label: KIND.carousel, icon: "carousel" as const, note: idea.kind === "trip" ? `A trip, day by day, on up to ${MOST_SLIDES} slides.` : `A set of tips on up to ${MOST_SLIDES} slides. It needs at least three separate tips.` },
 ];
 const LOOKS = [
@@ -129,7 +139,7 @@ export const directionsStep: StepModule = {
   async page(ctx, { idea: id, slug: at, query }) {
     const slug = at ?? query.get("post") ?? undefined, post = slug === undefined ? undefined : theSlug(ctx, slug), from = post ? await ideaOf(ctx.memory, ctx.root, post) : undefined, known = id ?? from;
     if (known === undefined) return { title: "Your outline", body: `${head("Your outline")}${empty("No saved outline", "This post was made without one.")}${post ? nextBar(`/create/${post}/words`) : ""}` };
-    const k = theIdea(ctx, known), i = k.idea, off = notReady(ctx), now = post ? await settled(ctx.memory, ctx.root, post) : undefined, other = !!post && from !== k.id;
+    const k = theIdea(ctx, known), i = k.idea, off = notReady(ctx), key = hasVoiceKey(ctx.root), now = post ? await settled(ctx.memory, ctx.root, post) : undefined, other = !!post && from !== k.id;
     // The idea in short, above everything. All there is to know about it opens below it.
     const ctxOf = (html: string) => `<div class="ctx"><div><p class="say"${inTongue(i.language)}>${safe(i.hook)}</p>${marks(i, lastDay(i, dayOf(ctx.now)))}</div>${html}${aboutIdea(i)}</div>`;
 
@@ -148,7 +158,7 @@ ${made && !other ? `<section class="direction"><div class="oh"><div><h2 class="s
     const first = "format" in i && i.format === "carousel" ? "carousel" : "story", left = (["story", "carousel"] as const).filter((x) => !made.includes(x));
     // Another way means another kind, as long as there is one left.
     const chosen: Format = {
-      kind: here ? now!.kind : again && !left.includes(first) && left.length ? left[0] : first,
+      kind: !key ? "carousel" : here ? now!.kind : again && !left.includes(first) && left.length ? left[0] : first,
       look: here ? lookOf(ctx.memory, ctx.root, post) : usualLook,
       language: here ? now!.language : (i.language ?? usualLanguage),
     };
@@ -165,7 +175,7 @@ ${made && !other ? `<section class="direction"><div class="oh"><div><h2 class="s
     // What was asked for on the Styles or Series page, as long as it is there: the outlines that are shown may be older, and may have none of it.
     const kept = ctx.memory.choices().style, waits = kept && styles.some((s) => s.value === kept) ? styleIn(ctx, kept) : undefined, its = waits?.style === undefined ? undefined : waits.styles[waits.style], row = ctx.memory.series().find((r) => r.id === waits?.series);
     const elsewhere = its && got && !going && !unfit && kept !== (got.series === undefined ? got.style : `${SERIES}${got.series}`) ? `<div class="note"><p>These outlines are not ${row ? `for the series “${safe(row.name)}”` : `in the style “${safe(its.name)}”`}.</p><div class="acts">${act("Make new outlines", "directions/make", { idea: k.id, tongue: language, told: kept! }, { look: "tint", icon: "same", off })}</div></div>` : "";
-    const gets = its && its.tone !== "playful" ? { told: kept! } : {}, format = "told" in gets ? startsWith(ctx.memory, !!post) : `${its ? `<p>“${safe(its.name)}” ${PLAYFUL}. A post you start here does not use it.</p>` : ""}${choose("kind", kindOptions(i), chosen.kind, "Format")}${choose("look", LOOKS, chosen.look, "Pictures")}`;
+    const gets = its && its.tone !== "playful" ? { told: kept! } : {}, format = "told" in gets ? startsWith(ctx.memory, !!post) : `${its ? `<p>“${safe(its.name)}” ${PLAYFUL}. A post you start here does not use it.</p>` : ""}${choose("kind", kindOptions(i, key), chosen.kind, "Format")}${choose("look", LOOKS, chosen.look, "Pictures")}`;
     const skip = more("Skip the outline", group(`<p>${"told" in gets ? "" : "You choose the format here. "}The next step is ${STEP.words}, where the text is written.</p>${format}${languages(ctx, i, "language", chosen.language)}
 <div class="acts">${post ? act(here ? "Start again with these choices" : "Use this idea", "directions/change", { ...start, ...gets }, { look: "tint", ...(here ? { ask: "Start again with these choices? Jauntcut keeps a copy of the old version." } : {}) }) : act("Start without an outline", "directions/start", { ...start, ...gets }, { look: "tint" })}</div>`, `format-${k.id}`), !!off && !got);
     return {
@@ -174,10 +184,11 @@ ${made && !other ? `<section class="direction"><div class="oh"><div><h2 class="s
 ${ctxOf(toLink(`/create${post ? `?post=${post}` : ""}`, "Choose another idea", { look: "text", icon: "back" }))}
 ${again ? note(`You already made ${k.posts.map((p) => toPost(ctx.root, p)).join(", ")} from this idea. This starts a new post and does not change ${k.posts.length === 1 ? "that one" : "those"}.`) : ""}
 ${post ? `<div class="note"><p>If you ${here ? "change this" : "use this idea"}, ${toPost(ctx.root, post)} starts again from the beginning. Its text is not written yet, so nothing is lost.${was && !picked ? ` It was made from the outline “${safe(was.plan.name)}”.` : ""}</p>${here && !picked ? `<div class="acts">${toLink(`/create/${post}`, "Keep the post as it is", { look: "tint" })}</div>` : ""}</div>` : ""}
+${key ? "" : note(`${NO_KEY}. You can make a carousel without one. ${toLink(ADD_KEY.go, ADD_KEY.label, { look: "text", icon: "key" })}`, "warn")}
 ${coveredNote(ctx, warned)}${warned.length ? `<div class="acts">${act("Find a different idea on this topic", "directions/angle", { idea: k.id, post: warned[0].post }, { look: "tint", icon: "ideas", off })}</div>` : ""}${oldNotes(i, dayOf(ctx.now))}
 ${going ? `${jobBox(going)}${askedWith(going)}<p class="soft">Jauntcut looks for photos first, so this takes a few minutes. You can leave this page${got ? ", or choose one of the outlines below" : ""}.</p>` : broke ? `${note(safe(broke), "warn")}${last.state === "failed" && raw ? more("Show details", `<p>${safe(raw)}</p>`) : ""}` : ""}
 ${unfit ? `${note(`<b>${safe(unfit.name)} doesn’t suit this subject.</b> ${safe(unfit.why)}`, "warn")}${other_ ? `<div class="acts">${act(`Use the style ${other_.style.name} instead`, "directions/make", { idea: k.id, tongue: language, told: other_.id }, { look: got ? "tint" : "main", off })}</div>` : ""}` : ""}
-${elsewhere}${got ? `${strips({ id: k.id, root: ctx.root, idea: i, got, pick: start, says: here ? "Use this outline instead" : "Use this outline", picked, go: post && `/create/${post}`, off, busy })}
+${elsewhere}${got ? `${strips({ id: k.id, root: ctx.root, idea: i, got, pick: start, says: here ? "Use this outline instead" : "Use this outline", picked, go: post && `/create/${post}`, off, busy, ...(key ? {} : { voiceless: "Needs your ElevenLabs key" }) })}
 <section class="tint fits"><h2>None of these fits?</h2>${group(`<div class="op"><div>${field("wrong", "What is wrong with them? (optional)", { rows: 2, hint: "Example: too loud, too much like an advert, I have seen this before" })}<p class="soft fine">What you write is also remembered for later posts.</p>${builtOn(notedOf(got, i), i, true)}</div><div>${told}${tongue}</div></div><div class="acts">${act("Make three new outlines", "directions/others", { idea: k.id, job: got.job }, { look: "tint", icon: "same", off: off ?? busy })}</div>`, `others-${k.id}`)}${skip}</section>`
     : going ? skip : `<section class="tint fits">${group(`<div class="op even"><div>${told}</div><div>${tongue}</div></div>${builtOn(studiedFor(ctx.memory, i), i, false)}<div class="acts">${act("Show me three outlines", "directions/make", { idea: k.id }, { look: unfit && other_ ? "tint" : "main", icon: "outline", off })}</div>${off ? "" : workNote()}`, `make-${k.id}`)}${skip}</section>`}`,
     };
@@ -192,17 +203,18 @@ ${elsewhere}${got ? `${strips({ id: k.id, root: ctx.root, idea: i, got, pick: st
     async pick(ctx, body) {
       const slug = body.slug === undefined ? undefined : theSlug(ctx, text(body, "slug")), k = theIdea(ctx, number(body, "idea")), { got, job, n, plan } = theOne(ctx, k, body);
       const f: Format = { kind: plan.kind, look: plan.look, language: got.language, ...(plan.style === undefined ? {} : { style: { id: plan.style, style: got.styles![plan.style] } }), ...(seriesOf(ctx, got) === undefined ? {} : { series: got.series }) }, picked: Picked = { job, n, language: got.language, care: got.care, plan };
+      voiced(ctx, plan.kind);
       if (slug === undefined) notMeanwhile(k, body);
       const go = `/create/${slug === undefined ? await startPost(ctx, k, f, picked) : await restartPost(ctx, slug, k, f, picked)}/words`;
       return { go, ...(got.series !== undefined && f.series === undefined ? { say: "The series was removed, so this post is not part of a series" } : {}) };
     },
     async make(ctx, body) {
-      const k = theIdea(ctx, number(body, "idea")), done = think(ctx, k, `Making three outlines for “${k.idea.title}”`, { language: oneOf(body, "tongue", NAMES, "Choose a language"), ...styleIn(ctx, body.told) });
+      const k = theIdea(ctx, number(body, "idea")), done = think(ctx, k, `Making three outlines for “${k.idea.title}”`, { language: oneOf(body, "tongue", NAMES, "Choose a language"), ...toldIn(ctx, body.told) });
       chosenHere(ctx, body.told);
       return done;
     },
     async others(ctx, body) {
-      const k = theIdea(ctx, number(body, "idea")), { job } = theThree(ctx, k, body), wrong = short(body, "wrong"), done = think(ctx, k, `Making three new outlines for “${k.idea.title}”`, { language: oneOf(body, "tongue", NAMES, "Choose a language"), ...styleIn(ctx, body.told), from: job, ...(wrong ? { wrong } : {}) });
+      const k = theIdea(ctx, number(body, "idea")), { job } = theThree(ctx, k, body), wrong = short(body, "wrong"), done = think(ctx, k, `Making three new outlines for “${k.idea.title}”`, { language: oneOf(body, "tongue", NAMES, "Choose a language"), ...toldIn(ctx, body.told), from: job, ...(wrong ? { wrong } : {}) });
       chosenHere(ctx, body.told);
       return done;
     },
@@ -213,12 +225,14 @@ ${elsewhere}${got ? `${strips({ id: k.id, root: ctx.root, idea: i, got, pick: st
     },
     async start(ctx, body) {
       const k = theIdea(ctx, number(body, "idea")), f = byHand(ctx, body);
+      voiced(ctx, f.kind);
       notMeanwhile(k, body);
       return { go: `/create/${await startPost(ctx, k, f)}/words` };
     },
     async change(ctx, body) {
-      const slug = theSlug(ctx, text(body, "slug"));
-      return { go: `/create/${await restartPost(ctx, slug, theIdea(ctx, number(body, "idea")), byHand(ctx, body))}/words` };
+      const slug = theSlug(ctx, text(body, "slug")), k = theIdea(ctx, number(body, "idea")), f = byHand(ctx, body);
+      voiced(ctx, f.kind);
+      return { go: `/create/${await restartPost(ctx, slug, k, f)}/words` };
     },
     async look(ctx, body) {
       const slug = theSlug(ctx, text(body, "slug")), look = oneOf(body, "look", LOOK, "Choose drawings or real photos"), was = ctx.memory.post(slug);

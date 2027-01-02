@@ -20,9 +20,13 @@ import { keepStyle, styleOf } from "./wizard/style-keep";
 import { mannerOf, mannerText } from "./wizard/style-look";
 import { postOf } from "./wizard/look-keep";
 import { startPost } from "./wizard/start-post";
-import { setUp } from "./wizard/testing";
+import { saveVoiceKey } from "./env-file";
+import { setUp as keyless } from "./wizard/testing";
 import type { Body, JobRecord } from "./wizard/types";
 import { wordsJobs } from "./wizard/words-jobs";
+
+// With a key for the voice service, as a video is begun only once there is one (directions_step_test.ts).
+const setUp = (given?: Parameters<typeof keyless>[0]) => { const u = keyless(given); saveVoiceKey(u.root, "sk_0123456789abcdef0123456789abcdef"); return u; };
 
 const TODAY = "2026-12-30", STYLES: Record<string, Style> = Object.fromEntries(FIRST.map((f) => [f.id, f.style]));
 const shrimp = {

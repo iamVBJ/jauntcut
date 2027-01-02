@@ -33,10 +33,11 @@ const made = ({ assistant = "ready" as Connected, ...services }: Partial<Service
     voices: async () => (asked.push("voices"), voicesIn({ voices: [
       { voice_id: ID, name: "<b>Asha</b>", labels: { gender: "female", accent: "Indian" }, preview_url: "https://api.elevenlabs.io/a.mp3", verified_languages: [{ language: "hi", preview_url: "https://api.elevenlabs.io/hi.mp3" }] },
       { voice_id: "faraway1234567890abc", name: "Far", preview_url: "https://evil.example/a.mp3" },
+      { voice_id: "english1234567890abc", name: "Only English", preview_url: "https://api.elevenlabs.io/e.mp3", labels: { language: "en" }, verified_languages: [{ language: "en" }] },
     ] })),
     library: async (_key, { language, search, page }) => (asked.push(`library ${language} ${page} ${search}`), page
-      ? { voices: [{ id: "ravi1234567890abcdef", name: "Ravi", about: "", samples: {} }, { id: "mina1234567890abcdef", name: "Mina", about: "", samples: {} }], more: false }
-      : { voices: search === "Talia" ? [] : [{ id: "ravi1234567890abcdef", name: "Ravi", about: "male", samples: { any: "https://api.elevenlabs.io/ravi.mp3" } }], more: true }),
+      ? { voices: [{ id: "ravi1234567890abcdef", name: "Ravi", about: "", samples: {} }, { id: "mina1234567890abcdef", name: "Mina", about: "", samples: { any: "https://api.elevenlabs.io/m.mp3" } }], more: false }
+      : { voices: search ? [] : [{ id: "ravi1234567890abcdef", name: "Ravi", about: "male", samples: { any: "https://api.elevenlabs.io/ravi.mp3" } }], more: true }),
     sample: async (url) => (asked.push(url), { data: Buffer.from("sound"), type: "audio/mpeg" }),
     plan: async () => (asked.push("plan"), PAID), signIn: async () => void asked.push("signIn"), sizeOf: async () => (asked.push("size"), 2_345_000_000),
     copy: async (_m, root, to) => (asked.push(`copy ${root === w.root} ${to}`), { dir: join(to, "jauntcut-copy"), copied: [], bytes: 2_345_000_000, left: ["topics/tide/<b>.env</b>: it can hold keys"] }), ...services,
@@ -117,7 +118,7 @@ test("the key is in no page, answer, log or error", async (t) => {
       const r = await fetch(`${at}/do/settings/${does}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Jauntcut": secret, Origin: at }, body: JSON.stringify(body) });
       return `${r.status} ${await r.text()}`;
     };
-    const answers = [await send("key", { key: KEY }), await get("/settings?part=elevenlabs"), await send("voices", { language: "en" }), await send("key", { key: `${KEY}\nA=1` }), await send("key", { key: `${KEY}!` }), await get("/"), await get("/settings/.env"), await get("/.env"), await send("key", { key: OTHER }), await send("size", { to: root }), await get("/settings?part=elevenlabs")];
+    const answers = [await send("key", { key: KEY }), await get("/settings?part=voice"), await send("voices", { language: "en" }), await send("key", { key: `${KEY}\nA=1` }), await send("key", { key: `${KEY}!` }), await get("/"), await get("/settings/.env"), await get("/.env"), await send("key", { key: OTHER }), await send("size", { to: root }), await get("/settings?part=voice")];
     assert.equal(answers[0], '200 {"say":"Key saved. Your plan is paid: Creator, active"}');
     assert.match(answers[2], /^500 .*The list broke/);
     assert.equal(said.length, 1); // the one that was not expected
@@ -126,7 +127,7 @@ test("the key is in no page, answer, log or error", async (t) => {
     assert.match(answers[1], /Key saved/);
     for (const text of [...answers, ...said, JSON.stringify(memory.choices())]) for (const k of [KEY, OTHER]) assert.ok(!text.includes(k) && !text.includes(k.slice(0, 12)), text.slice(0, 80));
     assert.match(await send("key-off", {}), /^200/);
-    assert.match(await get("/settings?part=elevenlabs"), /Save the key/);
+    assert.match(await get("/settings?part=voice"), /Add your key/);
   } finally {
     server.closeAllConnections();
     server.close();
@@ -134,7 +135,7 @@ test("the key is in no page, answer, log or error", async (t) => {
 });
 
 test("one part at a time, each at its own address, with the menu of all beside it", async () => {
-  const { page, memory, root } = made(), parts = ["assistant", "elevenlabs", "voices", "new", "ideas", "rules", "backup"];
+  const { page, root } = made(), parts = ["assistant", "voice", "ideas", "backup"];
   const menu = (html: string) => /<nav class="smenu" aria-label="Settings">.*?<\/nav>/s.exec(html)![0];
   for (const part of parts) {
     const html = await page(part);
@@ -142,13 +143,11 @@ test("one part at a time, each at its own address, with the menu of all beside i
     assert.deepEqual([...menu(html).matchAll(/href="\/settings\?part=(\w+)"( aria-current="page")?/g)].map((m) => m[1] + (m[2] ? "*" : "")), parts.map((p) => (p === part ? `${p}*` : p)));
     assert.equal(html.match(/<h1>/g)!.length, 1);
   }
-  for (const odd of ["", "none", "__proto__", "<b>"]) assert.match(await page(odd), /id="part-assistant"/);
+  for (const odd of ["", "none", "__proto__", "<b>", "new", "rules"]) assert.match(await page(odd), /id="part-assistant"/);
   const said = async () => [...menu(await page()).matchAll(/<small>([^<]*)<\/small>/g)].map((m) => m[1]);
   assert.deepEqual(await said(), ["Connected", "No key"]);
   saveVoiceKey(root, KEY);
-  memory.addPreference("One");
-  memory.addPreference("Two");
-  assert.deepEqual(await said(), ["Connected", "Key saved", "2"]);
+  assert.deepEqual(await said(), ["Connected", "Key saved"]);
 });
 
 test("the assistant: each of its three states says what to do next", async () => {
@@ -164,21 +163,23 @@ test("the assistant: each of its three states says what to do next", async () =>
   assert.deepEqual(asked, ["signIn"]);
 });
 
-test("the plan is read when a key is saved and when asked, and no date is typed", async () => {
+test("the plan is read when a key is saved and when Settings is opened, and no date is typed", async () => {
   let plan: Plan = PAID;
-  const { memory, page, does, refused, root, ctx } = made({ plan: async (key) => { assert.equal(key, voiceKey(root)); return plan; } }), here = () => page("elevenlabs"), choices = () => memory.choices(), menu = async () => /ElevenLabs<\/span><small>([^<]*)/.exec(await here())?.[1];
+  const { memory, page, does, refused, root, ctx } = made({ plan: async (key) => { assert.equal(key, voiceKey(root)); return plan; } }), here = () => page("voice"), choices = () => memory.choices(), menu = async () => />Voice<\/span><small>([^<]*)/.exec(await here())?.[1];
   await refused("plan", {}, /^Save your ElevenLabs key first$/);
-  assert.doesNotMatch(await here(), /Check the plan/); // no key, no plan
+  assert.doesNotMatch(await here(), /data-plan|data-asks-plan/); // no key, no plan
   assert.deepEqual(await does("key", { key: KEY }), { say: "Key saved. Your plan is paid: Creator, active" });
   assert.deepEqual([choices().voicePlan, choices().paidVoiceSince], [{ ...PAID, day: "2026-12-30" }, "2026-12-30"]);
-  assert.match(await here(), /<h3>Creator, active<\/h3><p class="soft">Checked on 30 December 2026\./);
+  assert.match(await here(), /<h3>Creator, active<\/h3><p class="soft">Checked on 30 December 2026\.</);
   assert.doesNotMatch(await here(), /type="date"|settings\/paid|since/);
   assert.equal(await menu(), "Connected");
+  for (const part of ["", "assistant", "voice", "ideas", "backup"]) assert.match(await page(part), /<section class="setting" id="part-[a-z]+" data-asks-plan>/, "each part asks by itself");
+  assert.doesNotMatch(await here(), /settings\/plan|Check again|Check the plan/);
+  assert.deepEqual(await does("plan"), { say: "Your plan is paid: Creator, active", changed: false });
 
   plan = { tier: "free", status: "free" };
-  assert.deepEqual(await does("plan"), { say: "Your plan is not a paid one: Free" });
-  assert.match(await here(), /<h3>Free<\/h3><p class="soft">This is not a paid plan, so Jauntcut makes no recordings with it\./);
-  assert.match(await here(), /A recording made before that can’t be used, also not later\./);
+  assert.deepEqual(await does("plan"), { say: "Your plan is not a paid one: Free", changed: true });
+  assert.match(await here(), /<h3>Free plan<\/h3><p class="soft">Recordings need a paid ElevenLabs plan\. Checked on 30 December 2026\.</);
   assert.doesNotMatch(await here(), /settings\/paid/); // where they say it is free, nobody can say otherwise
   await refused("paid", { paid: true }, /./);
   assert.equal(await menu(), "Free plan");
@@ -187,7 +188,7 @@ test("the plan is read when a key is saved and when asked, and no date is typed"
   await does("plan");
   assert.doesNotMatch(await here(), /<b>gold|<b><b>/i);
   plan = { tier: "", status: "" };
-  assert.deepEqual(await does("plan"), { say: "ElevenLabs does not say whether your plan is paid" });
+  assert.deepEqual(await does("plan"), { say: "ElevenLabs does not say whether your plan is paid", changed: true });
   assert.match(await here(), /ElevenLabs did not say which plan you have\. The key may not be allowed to read your account\./);
   assert.match(await here(), /<b>I have a paid ElevenLabs plan<\/b><small>Jauntcut asks you because ElevenLabs did not tell\./);
   assert.equal(await menu(), "Check plan");
@@ -206,8 +207,8 @@ test("what is kept of the plan and makes no sense breaks no page, and counts for
     const { memory, page, root } = made();
     saveVoiceKey(root, KEY);
     memory.choose({ voicePlan: odd as never, voicePaid: odd as never });
-    assert.match(await page("elevenlabs"), /Jauntcut has not looked at your plan yet\./);
-    assert.match(await page(), /ElevenLabs<\/span><small>Key saved</);
+    assert.match(await page("voice"), /Checking your plan/);
+    assert.match(await page(), />Voice<\/span><small>Key saved</);
   }
 });
 
@@ -222,7 +223,7 @@ test("a key is saved also when its plan can't be read, and another key begins wi
   assert.equal(memory.choices().voicePlan!.tier, "creator"); // the same key
   await does("key", { key: OTHER });
   assert.deepEqual([voiceKey(root), memory.choices().voicePlan], [OTHER, undefined]);
-  assert.match(await page("elevenlabs"), /Jauntcut has not looked at your plan yet\./);
+  assert.match(await page("voice"), /Checking your plan/);
   away = false;
   await does("plan");
   await does("key-off");
@@ -232,110 +233,161 @@ test("a key is saved also when its plan can't be read, and another key begins wi
   await assert.rejects(broken.does("key", { key: KEY }), /odd/); // what nobody expected is not said as if all was well
 });
 
-const boxOf = (html: string, l: string) => new RegExp(`<section class="speaks[^"]*" id="voice-${l}">(.*?)</section>`, "s").exec(html)![1];
+const cardOf = (html: string, l: string) => new RegExp(`<section class="speaks" id="voice-${l}"[^>]*>(.*?)</section>`, "s").exec(html)![1];
+const popOf = (html: string) => /<dialog class="voices-pop".*?<\/dialog>/s.exec(html)?.[0] ?? "";
+// The names in the window, in their order. The chosen one has a star.
+const listed = (html: string) => [...popOf(html).matchAll(/<li data-voice>.*?<b>([^<]*)<\/b>.*?<input type="radio"[^>]*?( checked autofocus)?><\/label><\/li>/gs)].map((m) => m[1] + (m[2] ? "*" : ""));
+
+test("the account comes first, and there is no voice to choose before its key is saved", async () => {
+  const { root, page, refused } = made(), bare = await page("voice");
+  assert.match(bare, /<h3 class="sect">ElevenLabs account<\/h3>.*Add your key.*name="key" type="password"/s);
+  assert.doesNotMatch(bare, /Change voice|>Voices<|class="speaks"|voices-pop|settings\/plan/);
+  for (const [does, body] of [["voices", {}], ["library", {}], ["pick", { id: FIRST_VOICES.hi.id }], ["narrator", { name: "Asha", id: ID }]] as const) await refused(does, { language: "hi", ...body }, /^Save your ElevenLabs key first$/);
+  saveVoiceKey(root, KEY);
+  const html = await page("voice");
+  assert.ok(html.indexOf("ElevenLabs account") < html.indexOf(">Voices<") && html.indexOf(">Voices<") < html.indexOf('id="voice-en"'));
+  for (const old of ["elevenlabs", "voices"]) assert.equal(await page(old), html, "a link to one of the two parts it was before");
+});
+
+test("the key: what it may do stands behind the sign beside its name, with the way to get one, and Save waits for it", async () => {
+  const { root, page } = made();
+  const has = async () => {
+    const html = await page("voice");
+    assert.match(html, /<label for="voice-key">ElevenLabs API key<\/label><details class="menu keytip" data-menu><summary aria-label="About the API key">.*?<div class="pop"><p>Make a key there and copy it\. If you limit what the key may do, it must still be allowed to make speech and to read your voices and your account\.<\/p><a class="b q text" href="https:\/\/elevenlabs\.io\/app\/developers\/api-keys"[^>]*>.*?<span>Get your API key<\/span><\/a><\/div><\/details>/s);
+    assert.match(html, /<span data-needs><span class="act"><button type="button" class="b" data-do="settings\/key"[^>]*>Save<\/button>/);
+    return html;
+  };
+  assert.doesNotMatch(await has(), /settings\/key-off|data-folds/);
+  saveVoiceKey(root, KEY);
+  assert.match(await has(), /data-folds="key-form" aria-expanded="false" aria-controls="key-form">Change<.*<div class="key-in" id="key-form" hidden>.*settings\/key-off/s);
+});
 
 test("voices: every language starts with one, keeps its own, and can go back to the first", async () => {
-  const { memory, page, does, refused } = made(), FIRST = Object.fromEntries(Object.entries(FIRST_VOICES).map(([l, { id, name }]) => [l, { id, name }]));
+  const { root, memory, page, does, refused } = made(), FIRST = Object.fromEntries(Object.entries(FIRST_VOICES).map(([l, { id, name }]) => [l, { id, name }]));
+  saveVoiceKey(root, KEY);
   assert.deepEqual([memory.choices().narrators, Object.keys(FIRST)], [FIRST, ["en", "hi", "mr"]]);
-  const first = await page("voices");
+  const first = await page("voice");
   for (const [l, name] of [["en", "English"], ["hi", "Hindi"], ["mr", "Marathi"]] as const) {
-    assert.match(boxOf(first, l), new RegExp(`<h3>${name}</h3><p class="who">${FIRST_VOICES[l].name}</p><p class="soft">${FIRST_VOICES[l].about}</p>`));
-    assert.match(boxOf(first, l), new RegExp(`href="/settings\\?part=voices&amp;language=${l}#voice-${l}"[^>]*aria-label="Change voice: ${name}"`));
+    assert.match(cardOf(first, l), new RegExp(`<h4>${name}</h4><p class="who">${FIRST_VOICES[l].name}</p><p class="soft">${FIRST_VOICES[l].about}</p>`));
+    assert.match(cardOf(first, l), new RegExp(`data-do="settings/voices" data-with="{&quot;language&quot;:&quot;${l}&quot;}" aria-label="Change voice: ${name}"`));
   }
-  assert.doesNotMatch(first, /No voice|no voice|data-panel|settings\/narrator-off|Use for/); // all three at once, with nothing to choose first
   for (const id of ["", "../v1", "abc", "a b c d e f g", `${ID}/x`, `${ID}?a=1`, "é".repeat(20), undefined, 5]) await refused("narrator", { language: "hi", name: "Asha", id }, /^This is not a voice ID\. A voice ID has about 20 letters and numbers$/);
   await refused("narrator", { language: "hi", name: " ", id: ID }, /^Enter a name for the voice first$/);
   await refused("narrator", { language: "hi", name: "x".repeat(81), id: ID }, /^Use 80 characters or fewer$/);
-  for (const language of ["fr", "__proto__", "EN"]) await refused("narrator", { language, name: "Asha", id: ID }, /language/);
-  for (const language of [undefined, ""]) await refused("narrator", { language, name: "Asha", id: ID }, /^Choose the language this voice will speak$/);
+  for (const language of ["fr", "__proto__", "EN"]) for (const does of ["narrator", "pick", "voices", "library"]) await refused(does, { language, name: "Asha", id: ID }, /language/);
   assert.deepEqual(memory.choices().narrators, FIRST);
-  assert.deepEqual(await does("narrator", { language: "hi", name: "<i>Asha</i>", id: ID }), { say: "<i>Asha</i> is now the voice for Hindi", go: "/settings?part=voices" });
+  assert.deepEqual(await does("narrator", { language: "hi", name: "<i>Asha</i>", id: ID }), { say: "<i>Asha</i> is now the voice for Hindi", go: "/settings?part=voice" });
   await does("narrator", { language: "mr", name: "Ila", id: `${ID}2` });
   assert.deepEqual(memory.choices().narrators, { ...FIRST, hi: { id: ID, name: "<i>Asha</i>" }, mr: { id: `${ID}2`, name: "Ila" } });
-  assert.doesNotMatch(await page("voices"), /<i>Asha/);
-  assert.match(boxOf(await page("voices", { language: "hi" }), "hi"), /settings\/narrator-off.*<span>Go back to Pratham<\/span>/s);
-  await does("narrator-off", { language: "hi" });
-  assert.deepEqual(memory.choices().narrators, { ...FIRST, mr: { id: `${ID}2`, name: "Ila" } });
-  assert.doesNotMatch(boxOf(await page("voices", { language: "hi" }), "hi"), /narrator-off/);
-});
-
-test("a voice is added with its ID in one place, for the language that is chosen there", async () => {
-  const { page } = made(), html = await page("voices"), form = /<section class="by-id">(.*?)<\/section>/s.exec(html)![1];
-  assert.equal(html.match(/name="id"/g)!.length, 1);
-  assert.deepEqual([...form.matchAll(/name="language" value="(\w+)"( checked)?/g)].map((m) => [m[1], !!m[2]]), [["en", false], ["hi", false], ["mr", false]], "nobody replaces a voice without having said which");
-  assert.match(form, /<span>Add and use voice<\/span>/);
-  assert.match(form, /<h4>Where do I find a voice ID\?<\/h4><ol class="steps"><li>Open My Voices in ElevenLabs\.<\/li><li>Press the three dots \(More actions\) at the voice you want\.<\/li><li>Press <b>Copy voice ID<\/b>\.<\/li><li>Come back and paste it here/);
-  assert.match(form, /<a class="b q" href="https:\/\/elevenlabs\.io\/app\/voice-lab" target="_blank" rel="noreferrer">.*?Open My Voices/);
-  assert.match(form, /Only for you, so you know the voice in Jauntcut\. For example Asha\./);
-  assert.match(form, /The code ElevenLabs gives each voice\. About 20 letters and numbers, for example <span class="code">21m00Tcm4TlvDq8ikWAM</);
-  for (const language of ["fr", "", "__proto__"]) assert.doesNotMatch(await page("voices", { language }), /class="speaks open"/);
-  assert.match(await page("elevenlabs"), /href="https:\/\/elevenlabs\.io\/app\/developers\/api-keys"[^>]*>.*?Get your API key/);
-});
-
-test("voices are listed only when asked for, and only their own site's samples are played", async () => {
-  const { root, ctx, s, page, does, refused, asked } = made(), hindi = async () => boxOf(await page("voices", { language: "hi" }), "hi");
-  await refused("voices", { language: "hi" }, /^Save your ElevenLabs key first$/);
-  await refused("library", { language: "hi" }, /^Save your ElevenLabs key first$/);
-  assert.match(await hindi(), /href="\/settings\?part=elevenlabs".*href="https:\/\/elevenlabs\.io\/app\/voice-library"/s);
-  saveVoiceKey(root, KEY);
-  assert.match(await hindi(), /<span>Show Hindi voices<\/span>/);
-  assert.deepEqual(asked, []); // looking at the page asks nobody
-  assert.equal(await s.sample(ctx, "en", ID), undefined); // not listed yet
+  assert.doesNotMatch(await page("voice"), /<i>Asha/);
+  // The one it started with is the second in its list, so the way back is there.
   await does("voices", { language: "hi" });
+  assert.deepEqual(listed(await page("voice", { language: "hi" })).slice(0, 2), ["&lt;i&gt;Asha&lt;/i&gt;*", "Pratham"]);
+  assert.deepEqual(await does("pick", { language: "hi", id: FIRST_VOICES.hi.id }), { say: "Pratham is now the voice for Hindi", go: "/settings?part=voice" });
+  assert.deepEqual(memory.choices().narrators, { ...FIRST, mr: { id: `${ID}2`, name: "Ila" } });
+});
+
+test("Change voice lists the voices of that language alone, and only their own site's samples are played", async () => {
+  const { root, ctx, s, page, does, asked, memory, refused } = made(), hindi = () => page("voice", { language: "hi" });
+  saveVoiceKey(root, KEY);
+  assert.equal(popOf(await hindi()), "", "nothing was listed yet");
+  assert.deepEqual(asked, []); // looking at the page asks nobody
+  assert.equal(await s.sample(ctx, "en", ID), undefined);
+  assert.deepEqual(await does("voices", { language: "hi" }), { go: "/settings?part=voice&language=hi" });
   assert.deepEqual(asked, ["voices", "library hi 0 "]);
-  const html = await hindi();
-  assert.doesNotMatch(html, /<b>Asha|evil\.example|api\.elevenlabs/);
-  assert.match(html, /In your account.*&lt;b&gt;Asha.*In ElevenLabs’ Voice Library.*Ravi/s);
-  assert.match(html, new RegExp(`src="/settings/sample/hi/${ID}"`));
-  assert.doesNotMatch(html, /sample\/hi\/faraway/);
-  assert.equal(html.match(/>Use this voice</g)!.length, 3);
+  const html = await hindi(), pop = popOf(html);
+  assert.match(pop, /<h2 id="voices-h">Hindi voices<\/h2>/);
+  assert.deepEqual(listed(html), ["Pratham*", "&lt;b&gt;Asha&lt;/b&gt;", "Ravi"], "the one in use, those of the account that speak it, then the library's. Far has no sample that may be played");
+  assert.doesNotMatch(html, /Only English|<b>Asha|evil\.example|api\.elevenlabs/);
+  assert.match(pop, new RegExp(`src="/settings/sample/hi/${ID}"`));
+  assert.doesNotMatch(pop, /sample\/hi\/faraway/);
+  assert.doesNotMatch(pop, /type="search"|name="search"|name="language"|Show Hindi voices/);
+  assert.equal(popOf(await page("voice")), "", "only where its language is asked for");
+  for (const language of ["fr", "", "__proto__", "mr"]) assert.equal(popOf(await page("voice", { language })), "");
   await s.sample(ctx, "hi", ID);
   await s.sample(ctx, "mr", ID);
   assert.deepEqual(asked.slice(2), ["https://api.elevenlabs.io/hi.mp3", "https://api.elevenlabs.io/a.mp3"]);
   await assert.rejects(s.sample(ctx, "en", "faraway1234567890abc"), /own site/);
   for (const [l, id] of [["fr", ID], ["any", ID], ["hi", "none"]]) assert.equal(await s.sample(ctx, l, id), undefined);
   assert.equal(asked.length, 4);
+  // Only what the list has can be picked from it, and its name comes from there.
+  for (const id of [undefined, "", "english1234567890abc", "none"]) await refused("pick", { language: "hi", id }, /^This list is out of date\. Close it and press Change voice again$/);
+  await does("pick", { language: "hi", id: "ravi1234567890abcdef", name: "Another" });
+  assert.deepEqual(memory.choices().narrators.hi, { id: "ravi1234567890abcdef", name: "Ravi" });
+  assert.match(cardOf(await page("voice"), "hi"), /<p class="who">Ravi<\/p><p class="soft">male<\/p>/);
+  await does("voices", { language: "en" });
+  assert.deepEqual(listed(await page("voice", { language: "en" })), ["Talia*", "Only English", "Ravi"]);
 });
 
-test("the library is searched, more of it is added below, and a voice is never there twice", async () => {
-  const { root, page, does, asked } = made(), names = async () => [...boxOf(await page("voices", { language: "hi" }), "hi").matchAll(/<b>(Ravi|Mina|Tara)[^<]*<\/b>/g)].map((m) => m[1]);
+test("a voice with no sample is not listed, nor is one whose sample turned out to be none, and being offline hides nobody", async () => {
+  let why = AWAY;
+  const at = (n: string) => ({ any: `https://api.elevenlabs.io/${n}.mp3` }), voices = [{ id: "ravi1234567890abcdef", name: "Ravi", about: "", samples: at("ravi") }, { id: "mute1234567890abcdef", name: "Mute", about: "", samples: {} }, { id: "mina1234567890abcdef", name: "Mina", about: "", samples: at("mina") }];
+  const { root, ctx, s, page, does, memory } = made({ voices: async () => [], library: async () => ({ voices, more: false }), sample: async () => { throw new Refused(why); } }), now = async () => listed(await page("voice", { language: "hi" }));
   saveVoiceKey(root, KEY);
+  await does("voices", { language: "hi" });
+  assert.deepEqual(await now(), ["Pratham*", "Ravi", "Mina"]);
+  await assert.rejects(s.sample(ctx, "hi", voices[0].id), /could not be reached/);
+  assert.deepEqual(await now(), ["Pratham*", "Ravi", "Mina"]);
+  why = "ElevenLabs could not send this sample (503). Try again later";
+  await assert.rejects(s.sample(ctx, "hi", voices[0].id), /503/);
+  assert.deepEqual(await now(), ["Pratham*", "Ravi", "Mina"], "what may pass hides nobody");
+  why = "ElevenLabs has no sample to play for this voice";
+  await assert.rejects(s.sample(ctx, "hi", voices[0].id), /no sample/);
+  assert.deepEqual(await now(), ["Pratham*", "Mina"]);
+  await does("voices", { language: "hi" });
+  assert.deepEqual(await now(), ["Pratham*", "Mina"], "also when the list is asked for anew");
+  // Whoever had it ticked in a window that was open can still take it.
+  await does("pick", { language: "hi", id: voices[0].id });
+  assert.equal(memory.choices().narrators.hi.name, "Ravi");
+});
+
+test("a voice is added with its ID in the window of its language, folded away until it is needed", async () => {
+  const { root, page, does } = made();
+  saveVoiceKey(root, KEY);
+  await does("voices", { language: "mr" });
+  const html = popOf(await page("voice", { language: "mr" })), form = /<details class="more"><summary>Use a voice ID<\/summary>(.*?)<\/details>/s.exec(html)![1];
+  assert.match(form, /name="name".*name="id" type="text".*<span data-needs>.*data-do="settings\/narrator" data-with="{&quot;language&quot;:&quot;mr&quot;}"[^>]*>Add</s);
+  assert.match(html, /<button type="button" class="b q text" data-shut>Cancel<\/button>.*data-do="settings\/pick"[^>]*>Use voice</s);
+});
+
+test("more of the library is added below, a voice is never there twice, and each language has its own", async () => {
+  const { root, page, does, asked, refused } = made(), names = async (l = "hi") => listed(await page("voice", { language: l })).filter((n) => /Ravi|Mina/.test(n));
+  saveVoiceKey(root, KEY);
+  await refused("library", { language: "hi" }, /out of date/);
   await does("voices", { language: "hi" });
   assert.deepEqual(await names(), ["Ravi"]);
-  assert.match(await page("voices", { language: "hi" }), /<span>Show more voices<\/span>/);
-  await does("library", { language: "hi", more: true });
+  assert.match(await page("voice", { language: "hi" }), />Show more</);
+  await does("library", { language: "hi" });
   assert.deepEqual(await names(), ["Ravi", "Mina"]);
-  assert.doesNotMatch(await page("voices", { language: "hi" }), /<span>Show more voices<\/span>/);
-  await does("library", { language: "hi", search: "  calm   teacher " });
-  assert.match(await page("voices", { language: "hi" }), /name="search"[^>]* value="calm teacher"/);
-  assert.deepEqual(asked, ["voices", "library hi 0 ", "library hi 1 ", "library hi 0 calm teacher"]);
-  assert.doesNotMatch(boxOf(await page("voices", { language: "mr" }), "mr"), /Ravi/); // each language its own
+  assert.doesNotMatch(await page("voice", { language: "hi" }), />Show more</);
+  assert.deepEqual(asked, ["voices", "library hi 0 ", "library hi 1 "]);
+  assert.deepEqual(await names("mr"), []);
 });
 
-test("each language is asked for by itself, the lists can be asked for again, and a page of dear voices only is no end", async () => {
-  let mine: object[] = [], dear = false, broken = true;
-  const { root, page, does, refused, s, ctx, memory } = made({ voices: async () => voicesIn({ voices: mine }), library: async (_key, { language }) => { if (broken) throw new Refused("ElevenLabs could not list the voices (500). Try again later"); return dear ? { voices: [], more: true } : { voices: [{ id: `${language}voice12345678`, name: `One for ${language}`, about: "", samples: {} }], more: false }; } });
-  const box = async (l: string) => boxOf(await page("voices", { language: l }), l);
+test("what ElevenLabs can't list is said in the window, where a voice ID still works, and it is asked anew each time", async () => {
+  let mine: object[] = [], dear = false, broken = true, shut = false;
+  const no = (is: boolean, why: string) => { if (is) throw new Refused(why); };
+  const { root, page, does, s, ctx, memory } = made({ voices: async () => (no(shut, "ElevenLabs rejected this key. Check the key, or enter a voice ID yourself"), voicesIn({ voices: mine })), library: async (_key, { language }) => (no(broken, "ElevenLabs could not list the voices (500). Try again later"), dear ? { voices: [], more: true } : { voices: [{ id: `${language}voice12345678`, name: `One for ${language}`, about: "", samples: { any: "https://api.elevenlabs.io/one.mp3" } }], more: false }) });
+  const pop = async (l: string) => { await does("voices", { language: l }); return popOf(await page("voice", { language: l })); };
   saveVoiceKey(root, KEY);
-  await refused("voices", { language: "hi" }, /could not list the voices/);
-  assert.match(await box("hi"), /In your account.*In ElevenLabs’ Voice Library.*Show Hindi voices/s, "the library did not answer, and can be asked again");
+  mine = [{ voice_id: ID, name: "Asha", preview_url: "https://api.elevenlabs.io/a.mp3" }];
+  const failed = await pop("hi");
+  assert.match(failed, />Asha<.*<p class="soft">ElevenLabs could not list the voices \(500\)\. Try again later\.<\/p>.*<details class="more" open><summary>Use a voice ID/s, "what did come is shown");
   broken = false;
-  await does("voices", { language: "hi" });
-  assert.match(await box("hi"), /One for hi/);
-  for (const [l, name] of [["en", "English"], ["mr", "Marathi"]]) assert.match(await box(l), new RegExp(`Show ${name} voices`), "nobody has to guess that an empty search shows them");
-  assert.match(await box("hi"), /has no voices yet\./);
-  mine = [{ voice_id: ID, name: "Asha" }];
-  assert.match(await box("hi"), /data-do="settings\/voices"[^>]*aria-label="Refresh: your ElevenLabs account"/);
-  await does("voices", { language: "hi" });
-  assert.match(await box("hi"), /<b>Asha<\/b>/);
+  shut = true;
+  assert.match(await pop("hi"), /One for hi.*ElevenLabs rejected this key\..*<details class="more" open>/s);
+  shut = false;
+  mine = [];
+  const well = await pop("hi");
+  assert.ok(/One for hi/.test(well) && !/>Asha<|could not|rejected/.test(well));
   dear = true;
-  await does("library", { language: "hi", search: "x" });
-  assert.match(await box("hi"), /The voices found so far cost extra credits\..*Show more voices/s);
+  assert.match(await pop("hi"), /The voices found so far cost extra credits\..*Show more/s);
   assert.equal(await s.sample(ctx, "en", memory.choices().narrators.en.id), undefined);
 });
 
 test("Sarah, whom ElevenLabs has ended, is nobody's choice any more, and can't be chosen again", async () => {
-  const { memory, refused } = made(), SARAH = { id: "EXAVITQu4vr4xnSDxMaL", name: "Sarah" };
+  const { root, memory, refused } = made(), SARAH = { id: "EXAVITQu4vr4xnSDxMaL", name: "Sarah" };
+  saveVoiceKey(root, KEY);
   memory.choose({ narrators: { en: SARAH, hi: { id: ID, name: "Asha" } } }); // as the version before kept it
   assert.deepEqual([memory.choices().narrators.en.name, memory.choices().narrators.hi.name], ["Talia", "Asha"]);
   await refused("narrator", { language: "en", ...SARAH }, /^ElevenLabs ended this voice on 31 December 2026\. Choose another one$/);
@@ -343,44 +395,70 @@ test("Sarah, whom ElevenLabs has ended, is nobody's choice any more, and can't b
 
 test("being offline takes no sample away", async () => {
   let away = true;
-  const { ctx, s, page } = made({ sample: async () => { if (away) throw new Refused(AWAY); return { data: Buffer.from("x"), type: "audio/mpeg" }; } }), { id } = FIRST_VOICES.hi;
+  const { root, ctx, s, page } = made({ sample: async () => { if (away) throw new Refused(AWAY); return { data: Buffer.from("x"), type: "audio/mpeg" }; } }), { id } = FIRST_VOICES.hi;
+  saveVoiceKey(root, KEY);
   await assert.rejects(s.sample(ctx, "hi", id), /could not be reached/);
-  assert.match(boxOf(await page("voices"), "hi"), /<audio/);
+  assert.match(cardOf(await page("voice"), "hi"), /<audio/);
   away = false;
   assert.ok(await s.sample(ctx, "hi", id));
 });
 
-test("the voice in use can be heard before any list was asked for, the first ones also without a key", async () => {
-  const { root, ctx, s, does, page, asked } = made(), bare = await page("voices");
+test("the voice in use can be heard before any list was asked for", async () => {
+  const { root, ctx, s, does, page, asked } = made();
+  saveVoiceKey(root, KEY);
+  const first = await page("voice");
   for (const l of ["hi", "mr"] as const) {
-    assert.match(boxOf(bare, l), new RegExp(`src="/settings/sample/${l}/${FIRST_VOICES[l].id}"`));
+    assert.match(cardOf(first, l), new RegExp(`data-play aria-pressed="false" aria-label="Play a sample of ${FIRST_VOICES[l].name}".*<audio preload="none" src="/settings/sample/${l}/${FIRST_VOICES[l].id}">`, "s"));
     assert.ok(await s.sample(ctx, l, FIRST_VOICES[l].id));
   }
   assert.deepEqual(asked.splice(0), [FIRST_VOICES.hi.sample, FIRST_VOICES.mr.sample]);
-  assert.doesNotMatch(boxOf(bare, "en"), /<audio/);
-  assert.match(boxOf(bare, "en"), new RegExp(`href="https://elevenlabs\\.io/app/voice-library\\?voiceId=${FIRST_VOICES.en.id}"[^>]*>.*Listen on ElevenLabs`, "s"));
   await does("narrator", { language: "hi", name: "Asha", id: ID });
-  assert.doesNotMatch(boxOf(await page("voices"), "hi"), /<audio/); // no key, and nothing known of it
-  assert.equal(await s.sample(ctx, "hi", ID), undefined);
-  assert.deepEqual(asked, []);
-  saveVoiceKey(root, KEY);
-  assert.match(boxOf(await page("voices"), "hi"), new RegExp(`src="/settings/sample/hi/${ID}"`));
+  assert.match(cardOf(await page("voice"), "hi"), new RegExp(`src="/settings/sample/hi/${ID}"`));
   assert.ok(await s.sample(ctx, "hi", ID));
   assert.deepEqual(asked.splice(0), ["voices", "https://api.elevenlabs.io/hi.mp3"]);
-  // Not in the account: it is looked for in the library by its name, and what is not there either is said once.
-  assert.match(boxOf(await page("voices"), "en"), /<audio/);
+  // Not in the account: it is looked for in the library by its ID, and what is not there either has no button any more.
+  assert.match(cardOf(await page("voice"), "en"), /<audio/);
   assert.equal(await s.sample(ctx, "en", FIRST_VOICES.en.id), undefined);
-  assert.deepEqual(asked, [`library en 0 ${FIRST_VOICES.en.name}`]);
-  assert.match(boxOf(await page("voices"), "en"), /Jauntcut found no sample of this voice\./);
+  assert.deepEqual(asked, [`library en 0 ${FIRST_VOICES.en.id}`]);
+  assert.doesNotMatch(cardOf(await page("voice"), "en"), /<audio|data-play/);
 });
 
-test("a kept sample that is gone is asked for anew with a key, and without one leads to ElevenLabs", async () => {
+test("the first voice of a language can be heard after another one was chosen, and has no button where no sample is found", async () => {
+  const sound = "https://api.elevenlabs.io/talia.mp3", { id } = FIRST_VOICES.en;
+  for (const there of [true, false]) {
+    const played: string[] = [], { root, ctx, s, does, page } = made({ voices: async () => [], library: async (_key, { search }) => ({ voices: there && search === id ? [{ id, name: "Talia", about: "", samples: { en: sound } }] : [], more: false }), sample: async (url) => (played.push(url), { data: Buffer.from("x"), type: "audio/mpeg" }) });
+    saveVoiceKey(root, KEY);
+    await does("narrator", { language: "en", name: "Asha", id: ID });
+    await does("voices", { language: "en" });
+    const has = async () => popOf(await page("voice", { language: "en" })).includes(`/settings/sample/en/${id}`);
+    assert.equal(await has(), true);
+    assert.equal((await s.sample(ctx, "en", id))?.type, there ? "audio/mpeg" : undefined);
+    assert.deepEqual([played, await has()], [there ? [sound] : [], there]);
+  }
+});
+
+test("a plan that was read with a key that is no longer the one saved counts for nothing", async () => {
+  let then = () => {};
+  const { root, memory, refused, does } = made({ plan: async () => (then(), PAID) });
+  saveVoiceKey(root, KEY);
+  then = () => saveVoiceKey(root, OTHER);
+  await refused("plan", {}, /^The key was changed meanwhile\. Reload the page$/);
+  assert.equal(memory.choices().voicePlan, undefined);
+  then = () => dropVoiceKey(root);
+  await refused("plan", {}, /^The key was changed meanwhile/);
+  assert.equal(memory.choices().voicePlan, undefined);
+  then = () => {};
+  saveVoiceKey(root, KEY);
+  await does("plan");
+  assert.equal(memory.choices().voicePlan!.tier, "creator");
+});
+
+test("a kept sample that is gone is asked for anew", async () => {
   const { root, ctx, s, page } = made({ sample: async (url) => { if (url === FIRST_VOICES.hi.sample) throw new Refused("gone"); return { data: Buffer.from("new"), type: "audio/mpeg" }; }, library: async () => ({ voices: [{ id: FIRST_VOICES.hi.id, name: "Pratham", about: "", samples: { hi: "https://api.elevenlabs.io/new.mp3" } }], more: false }) });
   await assert.rejects(s.sample(ctx, "hi", FIRST_VOICES.hi.id), /gone/);
-  assert.match(boxOf(await page("voices"), "hi"), /Listen on ElevenLabs/);
   saveVoiceKey(root, KEY);
   assert.equal((await s.sample(ctx, "hi", FIRST_VOICES.hi.id))!.data.toString(), "new");
-  assert.match(boxOf(await page("voices"), "hi"), /<audio/);
+  assert.match(cardOf(await page("voice"), "hi"), /<audio/);
 });
 
 test("a sample is handed on through this screen, in parts, and never as a page", async () => {
@@ -414,7 +492,7 @@ test("the library: what it is asked, what is taken from its answer, and that voi
   const asked: string[] = [], v = (more: object) => ({ voice_id: ID, name: "Asha", gender: "female", age: "young", accent: "standard", descriptive: "calm", use_case: "informative_educational", language: "hi", preview_url: "https://api.elevenlabs.io/a.mp3", rate: 1, fiat_rate: null, verified_languages: [{ language: "hi", preview_url: "https://api.elevenlabs.io/hi.mp3" }], ...more });
   let answer: unknown = { voices: [v({}), v({ voice_id: "dear1234567890abcdef", rate: 2 }), v({ voice_id: "fiat1234567890abcdef", fiat_rate: 0.1 }), v({ voice_id: "../x" }), null], has_more: true };
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => (asked.push(url), assert.equal(init.redirect, "error"), new Response(JSON.stringify(answer))));
-  assert.deepEqual(await SERVICES.library(KEY, { language: "hi", search: "calm & kind", page: 2 }), { voices: [{ id: ID, name: "Asha", about: "female, young, calm, informative educational", samples: { any: "https://api.elevenlabs.io/a.mp3", hi: "https://api.elevenlabs.io/hi.mp3" } }], more: true });
+  assert.deepEqual(await SERVICES.library(KEY, { language: "hi", search: "calm & kind", page: 2 }), { voices: [{ id: ID, name: "Asha", about: "Young woman, calm, informative educational", samples: { any: "https://api.elevenlabs.io/a.mp3", hi: "https://api.elevenlabs.io/hi.mp3" } }], more: true });
   const { origin, pathname, searchParams } = new URL(asked[0]);
   assert.deepEqual([origin + pathname, Object.fromEntries(searchParams)], ["https://api.elevenlabs.io/v1/shared-voices", { language: "hi", page_size: "30", page: "2", search: "calm & kind" }]);
   await SERVICES.library(KEY, { language: "en", search: "", page: 0 });
@@ -439,20 +517,31 @@ test("the voice service: what it is asked, and answers that are not what they sh
   await assert.rejects(SERVICES.voices(KEY), /not a list of voices/);
   await assert.rejects(SERVICES.sample("https://api.elevenlabs.io/a.mp3"), /no sample/); // a page, not a sound
   assert.equal((asked.at(-1)!.init.headers as Record<string, string>)["xi-api-key"], undefined); // the key goes only where it is needed
-  answer = async () => new Response("sound", { headers: { "content-type": "audio/mpeg; x=1" } });
-  assert.deepEqual(await SERVICES.sample("https://api.elevenlabs.io/a.mp3"), { data: Buffer.from("sound"), type: "audio/mpeg" });
+  // Half of their MP3 samples are called text/plain: a sound is known by how it begins, whatever it is called.
+  for (const [begins, type] of [[[0x49, 0x44, 0x33, 4], "audio/mpeg"], [[0xff, 0xfb, 0x90, 0], "audio/mpeg"], [[...Buffer.from("RIFF1234WAVE")], "audio/wav"], [[...Buffer.from("OggS")], "audio/ogg"]] as const) for (const called of ["text/plain", "audio/mpeg; x=1", "application/octet-stream"]) {
+    answer = async () => new Response(Buffer.from(begins), { headers: { "content-type": called } });
+    assert.deepEqual(await SERVICES.sample("https://api.elevenlabs.io/a.mp3"), { data: Buffer.from(begins), type });
+  }
+  for (const none of ["", "sound", "<html>", "RIFF1234AVI ", "\ufffe"]) {
+    answer = async () => new Response(none, { headers: { "content-type": "audio/mpeg" } });
+    await assert.rejects(SERVICES.sample("https://api.elevenlabs.io/a.mp3"), /no sample/, none);
+  }
+  answer = async () => new Response(Buffer.from([0xff, 0xfe, 0x41, 0]), { headers: { "content-type": "text/plain" } }); // words, as some editors begin them
+  await assert.rejects(SERVICES.sample("https://api.elevenlabs.io/a.mp3"), /no sample/);
+  for (const status of [408, 429, 500, 503]) {
+    answer = async () => new Response("ID3", { status });
+    await assert.rejects(SERVICES.sample("https://api.elevenlabs.io/a.mp3"), new RegExp(`could not send this sample \\(${status}\\)`));
+  }
+  answer = async () => new Response("ID3", { status: 404 });
+  await assert.rejects(SERVICES.sample("https://api.elevenlabs.io/a.mp3"), /no sample/);
 
   for (const odd of [null, [], {}, { voices: "x" }]) assert.throws(() => voicesIn(odd), Refused);
-  assert.deepEqual(voicesIn({ voices: [null, 5, {}, { voice_id: "../x", name: "A" }, { voice_id: ID }, { voice_id: ID, name: "Asha", labels: null, preview_url: 5, verified_languages: [null, { language: "xx", preview_url: "x" }, { language: "mr" }] }] }), [{ id: ID, name: "Asha", about: "", samples: {} }]);
-});
-
-test("what a new post starts with", async () => {
-  const { memory, does, refused } = made();
-  await does("start", { language: "mr", look: "photos" });
-  assert.deepEqual([memory.choices().language, memory.choices().look], ["mr", "photos"]);
-  await refused("start", { language: "fr", look: "drawn" }, /language/);
-  await refused("start", { language: "hi", look: "both" }, /^Choose drawings or real photos$/);
-  assert.deepEqual([memory.choices().language, memory.choices().look], ["mr", "photos"]);
+  assert.deepEqual(voicesIn({ voices: [null, 5, {}, { voice_id: "../x", name: "A" }, { voice_id: ID }, { voice_id: ID, name: "Asha", labels: null, preview_url: 5, verified_languages: [null, { language: "xx", preview_url: "x" }, { language: "mr" }] }] }), [{ id: ID, name: "Asha", about: "", samples: {}, speaks: ["xx", "mr"] }]);
+  // A name and what is said of it, the person in plain words, and none of those that ended with the year.
+  const said = { gender: "male", age: "middle_aged", accent: "indian", language: "hi" };
+  assert.deepEqual(voicesIn({ voices: [{ voice_id: ID, name: "Rajan - Deep, Warm Storyteller", labels: said }, { voice_id: `${ID}2`, name: "Anna-Maria", labels: { gender: "neutral", age: "old" } }, { voice_id: `${ID}3`, name: "Roger - Casual", category: "premade", labels: said }, { voice_id: `${ID}4`, name: "Mine", category: "cloned" }] }), [
+    { id: ID, name: "Rajan", about: "Deep, Warm Storyteller. Middle-aged man, Indian", samples: {}, speaks: ["hi"] }, { id: `${ID}2`, name: "Anna-Maria", about: "", samples: {} }, { id: `${ID}4`, name: "Mine", about: "", samples: {} },
+  ]);
 });
 
 test("who the ideas are for: what the commands accept, and their own words for what they don't", async () => {
@@ -474,25 +563,6 @@ test("who the ideas are for: what the commands accept, and their own words for w
   assert.match(await page("ideas"), /value="Anywhere"/);
   const n = KINDS.length;
   assert.match(await page("ideas"), new RegExp(`data-count>${n} of ${n}<`));
-});
-
-test("rules are added, changed and deleted, and never twice", async () => {
-  const { memory, page, does, refused } = made(), all = () => memory.preferences().map((p) => p.text);
-  await does("preference-new", { text: "  Shorter\nopening   lines " });
-  await does("preference-new", { text: "<script>x</script>" });
-  assert.deepEqual(all(), ["Shorter opening lines", "<script>x</script>"]);
-  assert.doesNotMatch(await page("rules"), /<script>/);
-  const [one, two] = memory.preferences();
-  await refused("preference-new", { text: "Shorter opening lines" }, /already/);
-  await refused("preference", { id: two.id, text: "Shorter opening lines" }, /already/);
-  await refused("preference-new", { text: " " }, /^Enter a rule first$/);
-  await refused("preference-new", { text: "x".repeat(301) }, /^Use 300 characters or fewer$/);
-  await refused("preference", { id: 99, text: "x" }, /^This rule was already deleted\. Reload the page$/);
-  await refused("preference-off", { id: 99 }, /^This rule was already deleted\. Reload the page$/);
-  await does("preference", { id: one.id, text: one.text }); // the same words are no second one
-  await does("preference", { id: String(one.id), text: "छोटी शुरुआत" });
-  await does("preference-off", { id: two.id });
-  assert.deepEqual(all(), ["छोटी शुरुआत"]);
 });
 
 test("a copy shows its size first, and goes only to a folder that is there and outside Jauntcut's own", async () => {

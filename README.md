@@ -335,11 +335,11 @@ The steps at the top lead back, also to the idea and the outline. Only a real pr
 
 **Claude** does the research, writing and design through Claude Code on your Mac, signed in as you: it uses your own
 plan's limit, and there is no Claude key to get. If the limit is reached, the job waits and says until when. Without Claude,
-the commands below still work. **ElevenLabs** records the voice and needs its key, saved under **Settings**: it goes
-into `.env`, and no page shows it again. It uses credits, so nothing is recorded without your press.
+the commands below still work. **ElevenLabs** records the voice and needs its key, saved under **Settings, Voice**: it goes
+into `.env`, and no page shows it again. In the app a video can be started only once there is a key. A carousel needs none. It uses credits, so nothing is recorded without your press.
 
-**A voice from ElevenLabs' free plan may not be used in posts,** also not after you pay. So Jauntcut looks at your plan when you save the key, when you press
-**Check the plan** in Settings, and right before each recording, and records nothing on a free plan or a trial. No date is typed any more. If you limit what the
+**A voice from ElevenLabs' free plan may not be used in posts,** also not after you pay. So Jauntcut looks at your plan when you save the key, each time you open
+**Settings**, and right before each recording, and records nothing on a free plan or a trial. No date is typed any more. If you limit what the
 key may do, it must still be allowed to make speech, and to read your voices and your account. If ElevenLabs doesn't say which plan you have, Jauntcut asks
 you, and your answer counts for that day only. For a recording made before Jauntcut looked, the Voice step asks whether you had a paid plan on that day.
 
@@ -366,9 +366,10 @@ The other pages:
 - **Ideas** is the same screen as the first step: the topics, the list with a search, and the idea you chose. Most ideas are good on any day. Only one that goes out of date
   says until when, and one that is too late stands at the end.
 - **Series** and **Styles**, [below](#styles).
-- **Settings** has a part each for Claude, ElevenLabs, the voices, new posts, the ideas you get, your rules, and the backup.
-  Under **Voices** each language starts with a voice of ElevenLabs' Voice Library, with a sample to play. **Change voice** lists the
-  voices of your account and of the library for that language, once your key is saved. The first ones are in `scripts/first-voices.ts`.
+- **Settings** has a part each for Claude, the voice, the ideas you get, and the backup. Under **Voice** your ElevenLabs account comes first.
+  Once its key is saved, the voices stand below it, one for each language with a sample to play. Each language starts with a voice of
+  ElevenLabs' Voice Library, from `scripts/first-voices.ts`. **Change voice** opens a list of the voices for that language alone, from your
+  account and from the library. ElevenLabs' own default voices are left out, because it ended them on 31 December 2026.
 
 How posts did, with their views, has a page too. It is put away for now, with `views` in `scripts/later.ts`. The numbers, the command and the ranking of ideas stay.
 
@@ -427,7 +428,7 @@ led to the other page.
 
 ### What it remembers, and keeping a copy
 
-Ideas, what you covered, your choices, your rules, styles, series, carousels it learned from, approvals and results are in `jauntcut.db`. The first time you run this version,
+Ideas, what you covered, your choices, styles, series, carousels it learned from, approvals and results are in `jauntcut.db`. The first time you run this version,
 what was in `ideas/` and `results.json` is read into it, and those files are kept in `ideas/before-database/`.
 
 **Settings, Backup** copies it with your posts, photos, sounds, packed files and the pictures of your styles to a folder you choose, on another disk if you can.

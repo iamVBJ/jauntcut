@@ -238,11 +238,12 @@ const jobActions: Record<string, Action> = {
 };
 // A line can be heard while its text is still being worked on, and which voice reads a post is asked there too.
 const EARLY = ["line", "use-voice", "keep-voice"];
-const actionFor = (path: string, { modules, settings, styles, series, study }: Parts): { step: string; run: Action; early: boolean } => {
+// aside: asked by Settings itself when it is opened. It holds up no press, and says nothing new of the assistant.
+const actionFor = (path: string, { modules, settings, styles, series, study }: Parts): { step: string; run: Action; early: boolean; aside: boolean } => {
   const [, step = "", name = "", ...more] = path.split("/").slice(1);
   const actions = more.length ? undefined : step === "job" ? jobActions : step === "settings" ? settings.actions : step === "styles" ? styles.actions : step === "series" ? series.actions : step === "study" ? study.actions : step === "learn" ? learnActions : step === "post" ? putAway.actions : isStep(step) ? modules[step].actions : undefined;
   if (!actions || !Object.hasOwn(actions, name)) throw new No(404, "This does not work. Reload the page");
-  return { step, run: actions[name], early: step === "voice" && EARLY.includes(name) };
+  return { step, run: actions[name], early: step === "voice" && EARLY.includes(name), aside: step === "settings" && name === "plan" };
 };
 // What is asked of a post that is there, at a step that is open.
 const checkStep = async (ctx: Ctx, step: string, slug: unknown): Promise<string> => {
@@ -258,9 +259,9 @@ const answer = async (ctx: Ctx, step: string, run: Action, body: Body, early = f
     const wrong = styleWrong(ctx.root, body.slug as string);
     if (wrong) throw new Refused(wrong); // nothing goes on in a style nobody can read
   }
-  const { go, job, say, ask } = await run(ctx, body);
+  const { go, job, say, ask, changed } = await run(ctx, body);
   if (go !== undefined && !/^\/(?![/\\])/.test(go)) throw new Error(`${step} leads away from this screen`);
-  return { go, job, say, ask };
+  return { go, job, say, ask, changed };
 };
 
 const PLAIN = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cross-Origin-Resource-Policy": "same-origin", "Cache-Control": "no-cache", "Content-Security-Policy": "frame-ancestors 'none'" };
@@ -329,10 +330,10 @@ export const appServer = (root: string, clock = () => new Date(), given: AppOpti
   const act = async (req: IncomingMessage, res: ServerResponse) => {
     try {
       mayAsk(req, secret);
-      const { step, run, early } = actionFor(new URL(req.url!, "http://localhost").pathname, parts), body = await bodyOf(req), ctx = await context(step === "settings");
+      const { step, run, early, aside } = actionFor(new URL(req.url!, "http://localhost").pathname, parts), body = await bodyOf(req), ctx = await context(step === "settings" && !aside);
       const who = await checkStep(ctx, step, body.slug);
-      const reply = await (step === "job" ? answer(ctx, step, run, body) : inLine(who, async () => answer({ ...ctx, now: clock() }, step, run, body, early)));
-      if (step === "settings") known = undefined;
+      const reply = await (step === "job" || aside ? answer(ctx, step, run, body) : inLine(who, async () => answer({ ...ctx, now: clock() }, step, run, body, early)));
+      if (step === "settings" && !aside) known = undefined;
       sendJson(res, 200, reply);
     } catch (e) {
       const status = e instanceof No ? e.status : e instanceof Refused ? 400 : 500;

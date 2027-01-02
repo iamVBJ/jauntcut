@@ -194,7 +194,7 @@ export type LineJob = { job: JobRecord; older: number[] } & ({ is: "writing" | "
 export type Entry = { n: number; name: string; points: Point[]; problems: string[]; agreed: number; checked?: boolean; line?: LineJob };
 export type Off = { ask?: string; agree?: string; change?: string }; // why the assistant can't be asked, nothing be agreed to, nothing be saved
 // sources: those a question is about, as links. beside: all that belong to a line, or that there is none.
-export type Shown = { w: Words; off: Off; sources: (n: number, from: { url: string; claim?: string }[]) => string; told: Told[]; swept: Swept[]; after?: { n: number; html: string }; beside: (e: Entry) => string };
+export type Shown = { w: Words; off: Off; sources: (n: number, from: { url: string; claim?: string }[]) => string; told: Told[]; swept: Swept[]; beside: (e: Entry) => string };
 // What the fact check doubts is said in place of a question about the same words, and one yes answers both.
 const doubted = (points: Point[], d: Doubt | undefined): Point[] => {
   if (!d) return points;
@@ -281,7 +281,7 @@ export const entryHtml = (s: Shown, e: Entry) => {
   const open = askedIn(e), first = open[0], single = first && (first.sort === "doubt" || first.sort === "wide" || (first.items.length === 1 && !/^This /.test(first.ask))) ? first : undefined;
   // A line that waits for nothing: the browser opens its text in the box at once.
   const calm = e.problems.length || e.points.length ? undefined : view("calm", textHtml(w, n)), points = e.problems.length ? [] : e.points.map((p, k) => pointHtml(s, e, p, k));
-  const inside = `${shut}${e.problems.length ? problemHtml(s, e) : calm ?? points.map((p) => p.text).join("")}${jobHtml(s, e)}${s.after?.n === n && !open.length && !e.line && !e.problems.length ? `<div data-rs-after>${s.after.html}</div>` : ""}`; // one question at a time
+  const inside = `${shut}${e.problems.length ? problemHtml(s, e) : calm ?? points.map((p) => p.text).join("")}${jobHtml(s, e)}`; // one question at a time
   const offer = e.line?.is === "offer" ? { job: e.line.job.id, text: e.line.text, ...(e.line.alt === undefined ? {} : { alt: e.line.alt }), before: e.line.before, fixed: e.line.fixed, voice: e.line.voice, ...(e.line.found ? { found: true } : {}) } : undefined, draft = e.line?.job.input.draft;
   const also = [...extrasOf(w, n), ...(pictureOf(w, n) ? [`Picture: ${pictureOf(w, n)}`] : [])]; // what nothing can be typed in, read below the box
   const data = { n, print: printOf(w, n), unit: restOf(w, n), fields: fieldsOf(w, n), ...(sweptIn(w, n).length ? { wide: true } : {}), ...(also.length ? { also } : {}), ...(pictureOf(w, n) ? { alt: pictureOf(w, n) } : {}), ...(l ? { voice: voiceOf(l) } : {}), ...(w.it.language ? { lang: w.it.language } : {}), ...(offer ? { offer } : {}), ...(draft ? { draft } : {}), ...(e.line ? { is: e.line.is, job: e.line.job.id, asked: e.line.job.input.print, older: e.line.older } : {}) };

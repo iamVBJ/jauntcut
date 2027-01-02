@@ -339,7 +339,7 @@ test("all of it: the new script is seen beside the old, and one made from older 
   assert.equal((await loadStory(kit.root, S)).title, "The wave with no earthquake");
   assert.match(await page(kit), /The title is “The trees that kept a date”/);
   const go = (await press(kit, "use", { job })).go!;
-  assert.equal(go, `/create/${S}/words?remember=${job}`);
+  assert.equal(go, `/create/${S}/words`);
   assert.equal((await loadStory(kit.root, S)).title, "The trees that kept a date");
   const second = (await press(kit, "all", { how: "own", wish: "Warmer" })).job!;
   await hand(kit, second, "save_words", script({ title: "Again" }));
@@ -348,24 +348,16 @@ test("all of it: the new script is seen beside the old, and one made from older 
   await refused(press(kit, "use", { job: second }), /The text has changed since then/);
 });
 
-test("a wish is remembered only when the person says so, and only after it was used", async () => {
+test("a wish is for the one post it was asked for, and nothing is offered to keep for all", async () => {
   const kit = begin();
   saveStory(kit.root, S, story());
   const job = await ask(kit, 14, "own", { wish: "End on a quieter note" }), caption = "America kept the drowned trees, and Japan kept the date.";
-  await refused(press(kit, "remember", { job, text: "x" }), /This change could not be found/);
   await hand(kit, job, "propose_line", { caption, noSource: [{ text: caption, why: "It sums up" }] });
   done(kit, job);
-  const { go } = await press(kit, "use", { job });
+  assert.deepEqual(await press(kit, "use", { job }), { go: `/create/${S}/words` });
+  assert.doesNotMatch(await page(kit, `remember=${job}`), /every post|words\/remember/);
+  assert.ok(!("remember" in wordsStep.actions));
   assert.deepEqual(kit.memory.preferences(), []);
-  const offer = await page(kit, go!.split("?")[1]);
-  assert.match(offer, /Do this in every post\?/);
-  assert.match(offer, /End on a quieter note/);
-  assert.doesNotMatch(await page(kit), /Do this in every post\?/);
-  await press(kit, "remember", { job, text: "End on a quiet note" });
-  assert.deepEqual(kit.memory.preferences().map((p) => p.text), ["End on a quiet note"]);
-  const plain = await ask(kit, 14, "simpler");
-  kit.memory.changeJob(plain, { state: "done" });
-  assert.doesNotMatch(await page(kit, `remember=${plain}`), /Do this in every post\?/);
 });
 
 test("words are approved only when the check passes, and every line without a source was agreed to", async () => {
@@ -969,7 +961,6 @@ test("say less: the word has to be gone, or the assistant says in which words th
   assert.match(await hand(kit, job, "propose_line", { caption: EVERY.replace("on every", "along every") }), /it still says "every"/);
   assert.match(await hand(kit, job, "propose_line", { caption: EVERY.replace("on every coast", "on one coast") }), /^Taken/);
   done(kit, job);
-  assert.doesNotMatch(await page(kit, ""), /Do you want this in every post/);
   await press(kit, "use", { job });
   assert.deepEqual(judge({ kind: "story", it: await loadStory(kit.root, S) }, TODAY).sweeping.map((s) => s.n), [3, 13]);
 });

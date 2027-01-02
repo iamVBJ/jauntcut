@@ -390,13 +390,11 @@ ${RESEARCH_TEXT}
       if (li) {
         const views = all("[data-rs-view]", li), names = [...views.map((v) => v.dataset.rsView), ...all("[data-rs-check]", li).map((x) => x.dataset.rsCheck)], at = d.is === "offer" ? "found" : d.is ? "job" : names.includes("err") ? "err" : names.includes(view) ? view : names.includes("p0") ? "p0" : "calm";
         // Its text opens in the box at once, also where something is asked about it: the question stands beside it. A slide without texts shows what it has.
-        if (d.fields && !eds[open] && (at === "calm" ? !one("[data-rs-after]", li) : /^p\\d/.test(at) && d.fields.length)) eds[open] = begun(d, views.find((v) => v.dataset.rsView === at));
+        if (d.fields && !eds[open] && (at === "calm" || (/^p\\d/.test(at) && d.fields.length))) eds[open] = begun(d, views.find((v) => v.dataset.rsView === at));
         const m = eds[open], src = one("[data-rs-beside]", li);
         shows = at;
         one(".rs-in", li).hidden = !!m;
         for (const v of views) v.hidden = v.dataset.rsView !== at;
-        const after = one("[data-rs-after]", li);
-        if (after) after.hidden = at !== "calm";
         if (m) paintBox(); else mine().replaceChildren();
         // What to check and the sources, where there is no panel. That there is no source is said only where nothing else is.
         const on = sees(src);
@@ -922,7 +920,7 @@ ${RESEARCH_TEXT}
         for (const job of d.older ?? []) await send("words/keep", { slug, job }).catch(() => undefined);
         if (reply.say) { word = reply.say; sayLeft(); }
         await fresh(to);
-        if (open === k) { const now = liOf(k); if (pic) toPics(now); else if (!shuts && (waits(now) || one("[data-rs-after]", now))) arrive(); else shutIt(); }
+        if (open === k) { const now = liOf(k); if (pic) toPics(now); else if (!shuts && waits(now)) arrive(); else shutIt(); }
         speak("Saved");
       } catch (e) {
         const late = /out of date/.test(e.message);
@@ -941,18 +939,17 @@ ${RESEARCH_TEXT}
       if (!yes) focusOn(b);
       return (sureOf = yes);
     };
-    // What is asked in the open line now, brought into view with the focus: the wish, once nothing else is asked.
+    // What is asked in the open line now, brought into view with the focus.
     const arrive = () => {
-      const li = liOf(open), wish = !waits(li) && one("[data-rs-after]", li);
       paint();
-      show(wish || li);
-      if (wish) focusOn(one("input", wish)); else head();
+      show(liOf(open));
+      head();
     };
-    // Where the person goes after an answer: the next question of this line, the wish that is asked about once nothing else is, or the next line.
+    // Where the person goes after an answer: the next question of this line, or the next line.
     const onward = (from) => {
       if (open !== from) return;
       const li = liOf(open);
-      if (!li || (!waits(li) && !one("[data-rs-after]", li))) return next(open);
+      if (!li || !waits(li)) return next(open);
       arrive();
     };
     const again_ = (li) => { if (li.dataset.rsLine === open) { paint(); show(); head(); } };
@@ -1011,7 +1008,6 @@ ${RESEARCH_TEXT}
       close: async () => { const li = liOf(open); await close(li, dataOf(li).is === "stopped"); after_(li); },
       pop: (_, id) => pop(id),
       unpop: (b) => b.closest("dialog").close(),
-      forget: async () => { await fresh(location.pathname); const li = open !== null && liOf(open); if (li) after_(li); },
     };
     const written = async (li, d, m, how, wish) => {
       try { await ask(li, rsAsk(d, m, how, wish)); } catch (e) {
@@ -1053,7 +1049,7 @@ ${RESEARCH_TEXT}
     // What answers something, or is sent, is only pressed once it could be read.
     const ANSWERS = ["yes", "take", "refuse", "number"];
     document.addEventListener("click", (e) => {
-      const b = e.target.closest("button, a, [role=button]"), d = e.target.closest("dialog.rs-dialog"), answers = !!b && (ANSWERS.includes(b.dataset.rsDo) || !!b.closest(".rs-bar, [data-rs-after], [data-rs-top], [data-group=fix]"));
+      const b = e.target.closest("button, a, [role=button]"), d = e.target.closest("dialog.rs-dialog"), answers = !!b && (ANSWERS.includes(b.dataset.rsDo) || !!b.closest(".rs-bar, [data-rs-top], [data-group=fix]"));
       // The second press of a double one lands on what was under the pop-up: a row, the bar, or the menu of the app. It is swallowed, and so is the next.
       if (e.detail && !d && gone_ && Date.now() - gone_.at < 500 && Math.hypot(e.clientX - gone_.x, e.clientY - gone_.y) < 40) { gone_.at = Date.now(); e.stopImmediatePropagation(); e.preventDefault(); return; }
       if (e.detail && d) hit = { x: e.clientX, y: e.clientY };

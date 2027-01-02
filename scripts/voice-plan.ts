@@ -4,7 +4,7 @@
 //   voicePlan        what ElevenLabs last said, and when. `said`: the day its owner said it is paid, where ElevenLabs can't be asked
 //   voicePaid        the days that count, from and to, both included. Two looks that both find it paid, by one key, count the days between
 //   paidVoiceSince   the first of them. On its own it is a date that was typed by hand before the plan could be read, and counts from there on
-// The plan is read when a key is saved, by a button in Settings, and right before anything is recorded (voice.ts, wizard/voice.ts).
+// The plan is read when a key is saved, each time Settings is opened, and right before anything is recorded (voice.ts, wizard/voice.ts).
 import { day } from "../src/carousel/words";
 import { type Choices, Refused } from "./wizard/types";
 
@@ -78,8 +78,8 @@ export const seen = (c: PlanChoices, { tier, status }: Plan, today: string): Pla
 // Its owner says it is paid today, or takes that back. Only where ElevenLabs did not say what it is.
 export const sayPaid = (c: PlanChoices, today: string, on = true): PlanChoices => {
   const was = planOf(c);
-  if (!was) throw new Refused("Press Check the plan first");
-  if (planIs(was) !== "unsure") throw new Refused(planIs(was) === "free" ? "ElevenLabs says that your plan is not a paid one. After you upgrade, press Check the plan" : "ElevenLabs says already that your plan is paid. Reload the page");
+  if (!was) throw new Refused("Your plan was not checked yet. Reload the page");
+  if (planIs(was) !== "unsure") throw new Refused(planIs(was) === "free" ? "ElevenLabs says that your plan is not a paid one. After you upgrade, reload the page" : "ElevenLabs says already that your plan is paid. Reload the page");
   const { said, ...plan } = was;
   return on ? kept(withDay(spansOf(c), today), { ...plan, said: today }) : kept([said, today].filter(isDay).reduce(without, spansOf(c)), plan);
 };

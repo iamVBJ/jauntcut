@@ -354,11 +354,11 @@ const sideHtml = (questions: { n: number; html: string } | undefined, sources: {
 const sends = (label: string, does: string, given: Record<string, unknown>, off: string | undefined, sign?: IconName) => (off ? `${whyOff(off)}<button type="button" class="b" disabled title="${safe(off)}" aria-describedby="rs-off">${sign ? icon(sign) : ""}<span>${safe(label)}</span></button>` : act(label, does, given, { icon: sign }));
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 // ready: one of the offers can be used, so there are two versions to compare. ended: a job of the whole text gave none, and says why.
-export type Around = { top: string; offers: string[]; never: boolean; ready: boolean; ended: boolean; show: string | null; remember?: { n: number; html: string } };
-export const wordsHtml = (seen: Seen, { top, offers, never, ready, ended, show, remember }: Around): string => {
+export type Around = { top: string; offers: string[]; never: boolean; ready: boolean; ended: boolean; show: string | null };
+export const wordsHtml = (seen: Seen, { top, offers, never, ready, ended, show }: Around): string => {
   const { ctx, slug, s, w, j, told, swept, busy, off: cannotAsk } = seen, approved = s.approved.includes("words"), pictures = told.filter((t) => describes(w, t)), texts = told.filter((t) => !pictures.includes(t));
   const off: Off = { ask: cannotAsk, agree: busy, change: busy }, entries = entriesOf(w, j.problems, texts, swept, seen.lines ?? new Map(), seen.check), differ = w.it.differ?.length ?? 0, cues = w.kind === "story" ? cueProblems(w.it) : [];
-  const shown: Shown = { w, off, sources: (n, from) => askedHtml(seen, n, from), told: texts, swept, ...(remember ? { after: remember } : {}), beside: (e) => besideHtml(seen, e) }, voices = voicesOf(ctx, slug, w), heard = heardHtml(voices);
+  const shown: Shown = { w, off, sources: (n, from) => askedHtml(seen, n, from), told: texts, swept, beside: (e) => besideHtml(seen, e) }, voices = voicesOf(ctx, slug, w), heard = heardHtml(voices);
   const questions = j.answered.length + j.open.length, hasAsks = questions > 0, link_ = (label: string, id: string) => tap(label, "pop", id, { look: "b text q" });
   const title = `<div class="rs-top"><div><h1>${STEP.words}</h1><span class="soft">${longOf(w, j)}</span></div><div>${hasAsks ? link_("Viewer questions", "questions") : ""}${link_("Sources", "sources")}</div></div>`;
   const yellow = entries.filter((e) => e.points.length).length, unit = w.kind === "story" ? "line" : "slide";

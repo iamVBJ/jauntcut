@@ -1,5 +1,5 @@
-// Settings: the assistant, the voice service's key and plan, a voice for each language, what a new post starts with, who
-// the ideas are for, your rules, and a copy of everything. One part is shown at a time (?part=voices), beside a menu of all.
+// Settings: the assistant, the voice service's key and plan with a voice for each language, who the ideas are for, and a copy of
+// everything. One part is shown at a time (?part=voice), beside a menu of all.
 // The key goes into .env and is never shown again. Which plan it belongs to is read, never typed (../voice-plan.ts).
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -16,16 +16,15 @@ import { icon, type IconName } from "../look/icons";
 import { dayOf } from "../next-step";
 import { AWAY, dropped, planIs, planOf, planSays, readPlan, sayPaid, seen } from "../voice-plan";
 import { inDays } from "./stands";
-import { type Body, type Ctx, type Narrator, number, Refused, type StepModule, text } from "./types";
-import { act, field, group, more, moreMenu, note, safe, segments, sided, sideMenu, tick, toggle } from "./ui";
-import { accountVoices, type Asked, type Found, isTheirs, libraryVoices, sampleAt, type Sound, SPOKEN, type Voice, VOICE_ID } from "./voice-list";
-import { away, Heard, voicesPage } from "./voices-part";
+import { type Body, type Ctx, type Narrator, Refused, type StepModule, text } from "./types";
+import { act, field, group, more, note, safe, sided, sideMenu, tick, toggle } from "./ui";
+import { accountVoices, type Asked, type Found, isTheirs, libraryVoices, NO_SAMPLE, sampleAt, type Sound, SPOKEN, type Voice, VOICE_ID } from "./voice-list";
+import { away, Heard, listFor, voicesPage } from "./voices-part";
 
 // What reaches outside this Mac, or opens something on it. The tests put their own here.
 export type Services = { voices(key: string): Promise<Voice[]>; library(key: string, asked: Asked): Promise<Found>; plan: typeof readPlan; sample(url: string): Promise<Sound>; signIn(): Promise<void>; sizeOf: typeof backupSize; copy: typeof backUp };
 export type SettingsStep = StepModule & { sample(ctx: Ctx, language: string, id: string): Promise<Sound | undefined> };
 
-const LONGEST = 300;
 const big = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export const SERVICES: Services = { voices: accountVoices, library: libraryVoices, sample: sampleAt, plan: readPlan, signIn: openSignIn, sizeOf: backupSize, copy: backUp };
@@ -70,7 +69,7 @@ const status = (drawn: IconName, name: string, says: string, does: string) => `<
 // Says what was changed and not saved yet. Pressing it with nothing changed does no harm (../look/client-settings.ts).
 const saveBar = (does: string, about: string) => `<div class="save"><p class="soft" data-unsaved></p>${act("Save", does, {}, { about })}</div>`;
 const KEYS = "https://elevenlabs.io/app/developers/api-keys", PLANS = "https://elevenlabs.io/pricing";
-const LOOKS = [{ value: "drawn", label: "Drawings", icon: "drawings" }, { value: "photos", label: "Real photos", icon: "photos" }] as const;
+const VOICE = "/settings?part=voice", PAID_ONLY = "Recordings need a paid ElevenLabs plan.";
 
 export const settingsWith = (outside: Services): SettingsStep => {
   // Asked for by a press, and kept until the screen is closed: by folder, as the tests have several.
@@ -81,20 +80,24 @@ export const settingsWith = (outside: Services): SettingsStep => {
     const all = Object.entries({ ...memory.choices().narrators, [l]: n }) as [Spoken, Narrator][];
     memory.choose({ narrators: Object.fromEntries(all.filter(([x, v]) => !(isFirst(x, v.id) && v.name === FIRST_VOICES[x].name))) });
   };
+  const OPEN_AGAIN = "This list is out of date. Close it and press Change voice again";
+  const use = (ctx: Ctx, l: Spoken, { id, name }: Narrator) => {
+    if (id === ENDED) throw new Refused("ElevenLabs ended this voice on 31 December 2026. Choose another one");
+    setNarrator(ctx, l, { id, name });
+    return { say: `${name} is now the voice for ${NAMES[l]}`, go: VOICE };
+  };
   const keyFor = (root: string) => {
     const key = voiceKey(root);
     if (!key) throw new Refused("Save your ElevenLabs key first");
     return key;
   };
-  const askLibrary = async (root: string, asked: Asked) => {
-    const h = heardIn(root), was = asked.page ? (h.library.get(asked.language)?.voices ?? []) : [], got = await outside.library(keyFor(root), asked);
-    h.library.set(asked.language, { ...asked, more: got.more, voices: [...was, ...got.voices.filter((v) => !was.some((w) => w.id === v.id))] });
-  };
+  // What could not be listed is said in the window, where a voice can still be added with its ID.
+  const orWhy = async <T,>(asked: Promise<T>): Promise<{ got?: T; why?: string }> => asked.then((got) => ({ got }), (e) => { if (e instanceof Refused) return { why: `${e.message.replace(/\.$/, "")}.` }; throw e; });
   const lookAtPlan = async ({ root, memory, now }: Ctx) => {
     const key = voiceKey(root);
     if (!key) throw new Refused("Save your ElevenLabs key first");
     const plan = await outside.plan(key);
-    if (voiceKey(root) !== key) throw new Refused("The key was changed meanwhile. Check your plan again");
+    if (voiceKey(root) !== key) throw new Refused("The key was changed meanwhile. Reload the page");
     memory.choose(seen(memory.choices(), plan, dayOf(now)));
     const says = planSays(plan);
     return { paid: "Your plan is paid", free: "Your plan is not a paid one", unsure: "ElevenLabs does not say whether your plan is paid" }[planIs(plan)] + (says ? `: ${says}` : "");
@@ -110,33 +113,29 @@ export const settingsWith = (outside: Services): SettingsStep => {
 
   // ---- the voice service ----
   const keyRow = (ctx: Ctx) => {
-    const put = (label: string, quiet: boolean) => group(`<div class="pair">${field("key", "ElevenLabs API key", { type: "password", hint: "Paste the key here" })}${act(label, "settings/key", {}, { quiet })}</div>`, "key");
-    const get = `<div class="acts">${away(KEYS, "Get your API key")}</div><p class="soft">Make a key there and copy it. If you limit what the key may do, it must still be allowed to make speech and to read your voices and your account.</p>`;
-    if (hasVoiceKey(ctx.root)) return `${status("tick", "Key saved", "It is saved only on this Mac and is not shown again.", moreMenu("the ElevenLabs key", [{ label: "Remove the key", icon: "bin", bad: true, does: "settings/key-off", ask: "Remove the ElevenLabs key? You can’t make recordings until you add one again." }]))}${more("Use another key", `${put("Save the new key", true)}${get}`)}`;
-    return row("API key", "A long code that lets Jauntcut use your ElevenLabs account. It is saved only on this Mac and is not shown again.", `${put("Save the key", false)}${get}`);
+    const about = `<details class="menu keytip" data-menu><summary aria-label="About the API key">${icon("info")}</summary><div class="pop"><p>Make a key there and copy it. If you limit what the key may do, it must still be allowed to make speech and to read your voices and your account.</p>${away(KEYS, "Get your API key", "b q text")}</div></details>`;
+    const form = (remove = "") => group(`<div class="keylab"><label for="voice-key">ElevenLabs API key</label>${about}</div><div class="keyed"><input id="voice-key" name="key" type="password" placeholder="Paste the key here" autocomplete="new-password" spellcheck="false"><span data-needs>${act("Save", "settings/key", {}, { about: "the ElevenLabs API key" })}</span></div>${remove}`, "key");
+    if (!hasVoiceKey(ctx.root)) return `${status("key", "Add your key", "It is saved only on this Mac and is not shown again.", "")}<div class="key-in">${form()}</div>`;
+    const remove = act("Remove the key", "settings/key-off", {}, { look: "text", icon: "bin", bad: true, ask: "Remove the ElevenLabs key? You can’t make recordings until you add one again." });
+    return `${status("tick", "Key saved", "It is saved only on this Mac and is not shown again.", '<button type="button" class="b q text" data-folds="key-form" aria-expanded="false" aria-controls="key-form">Change</button>')}<div class="key-in" id="key-form" hidden>${form(remove)}</div>`;
   };
+  // Asked anew by the page itself each time it is opened (data-asks-plan, ../look/client-settings.ts), so it has no button.
   const planRow = (ctx: Ctx) => {
-    if (!hasVoiceKey(ctx.root)) return "";
-    const c = ctx.memory.choices(), p = planOf(c), check = (label = "Check again", quiet = true) => act(label, "settings/plan", {}, { quiet, icon: "same", about: "your ElevenLabs plan" });
-    const why = "Voices from the free ElevenLabs plan are not allowed in posts. So Jauntcut looks at your plan here, and again before every recording.";
-    if (!p) return status("question", "Plan not checked yet", `Jauntcut has not looked at your plan yet. ${why}`, check("Check the plan", false));
+    const c = ctx.memory.choices(), p = planOf(c);
+    if (!p) return status("question", "<span data-checking>Checking your plan</span>", PAID_ONLY, "");
     const is = planIs(p), says = safe(planSays(p)), on = `Checked on ${inDays(p.day)}.`;
-    if (is === "paid") return status("tick", says, `${on} ${why}`, check());
-    if (is === "free") return status("warn", says, `This is not a paid plan, so Jauntcut makes no recordings with it. ${on} After you upgrade, press Check again. A recording made before that can’t be used, also not later.`, `${check("Check again", false)}${away(PLANS, "See ElevenLabs’ plans", "b q text")}`);
-    return `${status("question", says || "Plan not known", `${says ? "Jauntcut can’t tell from this whether your plan is paid." : "ElevenLabs did not say which plan you have. The key may not be allowed to read your account."} ${on}`, check())}
+    if (is === "paid") return status("tick", says, on, "");
+    if (is === "free") return status("warn", says === "Free" ? "Free plan" : says, `${PAID_ONLY} ${on}`, away(PLANS, "See plans", "b q text"));
+    return `${status("question", says || "Plan not known", `${says ? "Jauntcut can’t tell from this whether your plan is paid." : "ElevenLabs did not say which plan you have. The key may not be allowed to read your account."} ${on}`, "")}
 <div class="own-word">${toggle("paid", "I have a paid ElevenLabs plan", !!p.said, "settings/paid", {}, { note: p.said ? `You said so on ${inDays(p.said)}. Before a recording on another day you are asked again.` : "Jauntcut asks you because ElevenLabs did not tell. Turn this on only if you pay for your plan now. It is saved with today’s date." })}</div>`;
   };
-  const servicePart = (ctx: Ctx) => keyRow(ctx) + planRow(ctx);
-
-  // ---- voices ----
-  const voicesPart = (ctx: Ctx, query: URLSearchParams) => voicesPage({ narrators: ctx.memory.choices().narrators, key: hasVoiceKey(ctx.root), heard: heardIn(ctx.root), open: SPOKEN.find((l) => l === query.get("language")) });
+  // The account comes first: until its key is saved there is no voice to choose.
+  const voicePart = (ctx: Ctx, query: URLSearchParams) => {
+    const key = hasVoiceKey(ctx.root), account = `<h3 class="sect">ElevenLabs account</h3><div class="account">${keyRow(ctx)}</div>${key ? `<div class="plan" data-plan>${planRow(ctx)}</div>` : ""}`;
+    return key ? `${account}<h3 class="sect">Voices</h3><p class="soft">One voice for each language. Videos you already recorded do not change.</p>${voicesPage({ narrators: ctx.memory.choices().narrators, heard: heardIn(ctx.root), open: SPOKEN.find((l) => l === query.get("language")) })}` : account;
+  };
 
   // ---- the rest ----
-  const startPart = ({ memory }: Ctx) => {
-    const c = memory.choices();
-    return group(`${row("Language", "What the text is written in, and what the voice speaks.", segments("Language", SPOKEN.map((l) => ({ value: l, label: NAMES[l], on: l === c.language })), { name: "language" }))}
-${row("Pictures", "Drawings are made by Jauntcut. Real photos are found on the web, with their photographers named.", segments("Pictures", LOOKS.map((o) => ({ ...o, on: o.value === c.look })), { name: "look" }))}${saveBar("settings/start", "new posts")}`, "start");
-  };
   type Box = { value: string; label: string };
   // `groups`: the same boxes under names of their own, where there are many.
   const all = (name: string, title: string, options: Box[], on: string[], groups?: { name: string; options: Box[] }[]) =>
@@ -146,11 +145,6 @@ ${row("Pictures", "Drawings are made by Jauntcut. Real photos are found on the w
     return group(`${row("Where your viewers live", "Countries, with commas between them", field("for", "Where your viewers live", { value: c.for.map(nameOf).join(", "), hint: "For example: India, United Kingdom" }))}
 ${row("Countries the ideas are about", "Countries, with commas between them. Or write Anywhere", field("about", "Countries the ideas are about", { value: c.about.length ? c.about.map(nameOf).join(", ") : "Anywhere", hint: "For example: Japan, Sri Lanka" }))}
 ${all("kinds", "Topics", KINDS.map(box), kindsOf(c).map(nameOfKind), KIND_GROUPS.map((g) => ({ name: g.name, options: g.kinds.map(box) })))}${all("languages", "Languages to search in", SPOKEN.map((l) => ({ value: NAMES[l], label: NAMES[l] })), languagesOf(c).map((l) => NAMES[l]))}${saveBar("settings/ideas", "ideas you get")}`, "ideas");
-  };
-  const rulesPart = ({ memory }: Ctx) => {
-    const rules = memory.preferences();
-    return `${group(`<div class="pair">${field("text", "New rule", { hint: "For example: use short opening lines" })}${act("Add", "settings/preference-new", {}, { about: "new rule", icon: "plus" })}</div>`, "preference-new")}
-${rules.length ? `<ul class="rows rules">${rules.map((p) => `<li>${group(`${field("text", "Rule", { value: p.text })}<span data-when-changed>${act("Save", "settings/preference", { id: p.id }, { quiet: true, about: p.text })}</span>${moreMenu(p.text, [{ label: "Delete this rule", icon: "bin", bad: true, does: "settings/preference-off", given: { id: p.id }, ask: `Delete this rule?\n\n${p.text}` }])}`, `preference-${p.id}`)}</li>`).join("")}</ul>` : '<p class="soft">No rules yet. If you often ask for the same change, write it here once.</p>'}`;
   };
   const backupPart = ({ root }: Ctx) => {
     const w = weighed.get(root), drives = existsSync("/Volumes") ? readdirSync("/Volumes").map((v) => join("/Volumes", v)) : [];
@@ -164,30 +158,20 @@ ${rules.length ? `<ul class="rows rules">${rules.map((p) => `<li>${group(`${fiel
   type Part = { id: string; name: string; icon: IconName; lead: string; html(ctx: Ctx, query: URLSearchParams): string; note?(ctx: Ctx): string | number | undefined };
   const PARTS: Part[] = [
     { id: "assistant", name: ASSISTANT.name, icon: "assistant", lead: `${ASSISTANT.name} finds ideas, writes the text and makes the design.`, html: assistantPart, note: ({ assistant }) => ({ ready: "Connected", signedout: "Not signed in", missing: "Not installed" })[assistant] },
-    { id: "elevenlabs", name: "ElevenLabs", icon: "speaker", lead: "ElevenLabs makes the voice for your videos.", html: servicePart, note: ({ root, memory }) => {
+    { id: "voice", name: "Voice", icon: "voice", lead: "ElevenLabs makes the voice for your videos.", html: voicePart, note: ({ root, memory }) => {
       const p = planOf(memory.choices());
       return !hasVoiceKey(root) ? "No key" : !p ? "Key saved" : { paid: "Connected", free: "Free plan", unsure: p.said ? "Connected" : "Check plan" }[planIs(p)];
     } },
-    { id: "voices", name: "Voices", icon: "voice", lead: "One voice for each language. A new video uses the voice of its language. Videos you already recorded do not change.", html: voicesPart },
-    { id: "new", name: "New posts", icon: "design", lead: "What a new post starts with. You can change both for each post.", html: startPart },
     { id: "ideas", name: "Ideas you get", icon: "ideas", lead: "Used the next time you press Find new ideas.", html: ideasPart },
-    { id: "rules", name: "Your rules", icon: "rule", lead: `${ASSISTANT.name} gets these with every text and design it makes. Write one short sentence for each.`, html: rulesPart, note: ({ memory }) => memory.preferences().length || undefined },
     { id: "backup", name: "Backup", icon: "folder", lead: "Saves a copy of your posts, ideas, photos, sounds and settings. Your ElevenLabs key is not in it.", html: backupPart },
   ];
-  const has = ({ memory }: Ctx, id: number) => {
-    if (!memory.preferences().some((p) => p.id === id)) throw new Refused("This rule was already deleted. Reload the page");
-    return id;
-  };
-  const isNew = ({ memory }: Ctx, said: string, id?: number) => {
-    if (memory.preferences().some((p) => p.text === said && p.id !== id)) throw new Refused("You already have this rule");
-    return said;
-  };
+  const BEFORE: Record<string, string> = { elevenlabs: "voice", voices: "voice" }; // two parts that became one, where links still lead to them
 
   return {
     page: async (ctx, { query }) => {
-      const on = PARTS.find((p) => p.id === query.get("part")) ?? PARTS[0];
+      const asked = query.get("part") ?? "", on = PARTS.find((p) => p.id === (Object.hasOwn(BEFORE, asked) ? BEFORE[asked] : asked)) ?? PARTS[0];
       const menu = sideMenu("Settings", [{ items: PARTS.map((p) => ({ label: p.name, icon: p.icon, to: `/settings?part=${p.id}`, on: p === on, note: p.note?.(ctx) })) }], { title: "Settings" });
-      return { title: on.name, body: sided(menu, `<section class="setting" id="part-${on.id}"><h2>${safe(on.name)}</h2><p class="lead">${safe(on.lead)}</p>${on.html(ctx, query)}</section>`) };
+      return { title: on.name, body: sided(menu, `<section class="setting" id="part-${on.id}"${hasVoiceKey(ctx.root) ? " data-asks-plan" : ""}><h2>${safe(on.name)}</h2><p class="lead">${safe(on.lead)}</p>${on.html(ctx, query)}</section>`) };
     },
     actions: {
       check: async ({ assistant }) => ({ say: assistant === "ready" ? `${ASSISTANT.name} is ready` : assistant === "signedout" ? "You are not signed in yet" : `${ASSISTANT.program} is not installed` }),
@@ -209,42 +193,42 @@ ${rules.length ? `<ul class="rows rules">${rules.map((p) => `<li>${group(`${fiel
         memory.choose(dropped(memory.choices(), dayOf(now)));
         return { say: "Key removed" };
       },
-      plan: async (ctx) => ({ say: await lookAtPlan(ctx) }),
+      plan: async (ctx) => {
+        const had = JSON.stringify(planOf(ctx.memory.choices())), say = await lookAtPlan(ctx);
+        return { say, changed: JSON.stringify(planOf(ctx.memory.choices())) !== had };
+      },
       paid: async ({ root, memory, now }, b) => {
         if (typeof b.paid !== "boolean") throw new Refused("Something is missing. Reload the page and try again");
         if (!hasVoiceKey(root)) throw new Refused("Save your ElevenLabs key first");
         memory.choose(sayPaid(memory.choices(), dayOf(now), b.paid));
         return { say: b.paid ? `Saved for today, ${inDays(dayOf(now))}` : "Saved. Jauntcut makes no recordings until this is on" };
       },
+      // Asked anew at every press, so that a voice that was just added there is in it.
       voices: async ({ root }, b) => {
-        const l = language(b), key = keyFor(root);
-        heardIn(root).account = await outside.voices(key);
-        await askLibrary(root, { language: l, search: "", page: 0 });
-        return {};
+        const l = language(b), key = keyFor(root), h = heardIn(root);
+        const [mine, its] = await Promise.all([orWhy(outside.voices(key)), orWhy(outside.library(key, { language: l, search: "", page: 0 }))]), why = its.why ?? mine.why;
+        h.account = mine.got ?? h.account;
+        h.library.set(l, { voices: [], more: false, ...its.got, page: 0, ...(why ? { why } : {}) });
+        return { go: `${VOICE}&language=${l}` };
       },
       library: async ({ root }, b) => {
-        const l = language(b), was = heardIn(root).library.get(l), search = typeof b.search === "string" ? b.search.replace(/\s+/g, " ").trim().slice(0, 80) : "";
-        await askLibrary(root, b.more === true && was ? { language: l, search: was.search, page: was.page + 1 } : { language: l, search, page: 0 });
+        const l = language(b), key = keyFor(root), h = heardIn(root), was = h.library.get(l);
+        if (!was) throw new Refused(OPEN_AGAIN);
+        const page = was.page + 1, got = await outside.library(key, { language: l, search: "", page });
+        h.library.set(l, { page, more: got.more, voices: [...was.voices, ...got.voices.filter((v) => !was.voices.some((w) => w.id === v.id))] });
         return {};
       },
+      pick: async (ctx, b) => {
+        const l = language(b), v = listFor(l, ctx.memory.choices().narrators[l], heardIn(ctx.root), true).find((x) => x.id === b.id);
+        keyFor(ctx.root);
+        if (!v) throw new Refused(OPEN_AGAIN);
+        return use(ctx, l, v);
+      },
       narrator: async (ctx, b) => {
-        if (!b.language) throw new Refused("Choose the language this voice will speak");
         const l = language(b), name = inOneLine(b, "name", "a name for the voice", 80), id = typeof b.id === "string" ? b.id.trim() : "";
+        keyFor(ctx.root);
         if (!VOICE_ID.test(id)) throw new Refused("This is not a voice ID. A voice ID has about 20 letters and numbers");
-        if (id === ENDED) throw new Refused("ElevenLabs ended this voice on 31 December 2026. Choose another one");
-        setNarrator(ctx, l, { id, name });
-        return { say: `${name} is now the voice for ${NAMES[l]}`, go: "/settings?part=voices" };
-      },
-      "narrator-off": async (ctx, b) => {
-        const l = language(b), { id, name } = FIRST_VOICES[l];
-        setNarrator(ctx, l, { id, name });
-        return { say: `${name} is now the voice for ${NAMES[l]}`, go: "/settings?part=voices" };
-      },
-      start: async ({ memory }, b) => {
-        const l = language(b), look = text(b, "look");
-        if (look !== "drawn" && look !== "photos") throw new Refused("Choose drawings or real photos");
-        memory.choose({ language: l, look });
-        return { say: "Saved" };
+        return use(ctx, l, { id, name });
       },
       ideas: async ({ memory }, b) => {
         const said = (name: string) => (typeof b[name] === "string" ? (b[name] as string) : "");
@@ -256,19 +240,6 @@ ${rules.length ? `<ul class="rows rules">${rules.map((p) => `<li>${group(`${fiel
         if (!isChoice(ideas)) throw new Refused("Check the fields and try again");
         memory.choose({ ideas });
         return { say: "Saved" };
-      },
-      "preference-new": async (ctx, b) => {
-        ctx.memory.addPreference(isNew(ctx, inOneLine(b, "text", "a rule", LONGEST)));
-        return { say: "Added" };
-      },
-      preference: async (ctx, b) => {
-        const id = has(ctx, number(b, "id"));
-        ctx.memory.changePreference(id, isNew(ctx, inOneLine(b, "text", "a rule", LONGEST), id));
-        return { say: "Saved" };
-      },
-      "preference-off": async (ctx, b) => {
-        ctx.memory.dropPreference(has(ctx, number(b, "id")));
-        return { say: "Deleted" };
       },
       size: async ({ root }, b) => {
         const to = folderFrom(b, root);
@@ -287,18 +258,18 @@ ${rules.length ? `<ul class="rows rules">${rules.map((p) => `<li>${group(`${fiel
     async sample({ root, memory }, spoken, id) {
       const l = SPOKEN.find((x) => x === spoken), h = heardIn(root), key = voiceKey(root);
       if (!l) return undefined;
-      // A voice in use has a player before any list was asked for. Pressing it looks for it: in the account, then in the library by its name.
+      // A voice in use, and the first of its language, have a player before any list was asked for. Pressing it looks for it: in the account, then in the library by its ID.
       const n = memory.choices().narrators[l], look = async () => {
-        if (n.id !== id || !key || h.gone.has(id)) return undefined;
+        if ((n.id !== id && !isFirst(l, id)) || !key || h.gone.has(id)) return undefined;
         h.account ??= await outside.voices(key);
-        if (!h.sample(l, id)) h.apart.push(...(await outside.library(key, { language: l, search: n.name, page: 0 })).voices.filter((v) => v.id === id));
+        if (!h.sample(l, id)) h.apart.push(...(await outside.library(key, { language: l, search: id, page: 0 })).voices.filter((v) => v.id === id));
         if (!h.sample(l, id)) h.gone.add(id);
         return h.sample(l, id);
       };
       const play = async (url: string) => {
         if (!isTheirs(url)) throw new Refused("This sample is not on ElevenLabs’ own site"); // whoever fetches it
         const { data, type } = await outside.sample(url);
-        if (!/^audio\/[\w.-]+$/.test(type)) throw new Refused("ElevenLabs has no sample to play for this voice");
+        if (!/^audio\/[\w.-]+$/.test(type)) throw new Refused(NO_SAMPLE);
         return { data, type };
       };
       const kept = h.sample(l, id);
@@ -313,7 +284,8 @@ ${rules.length ? `<ul class="rows rules">${rules.map((p) => `<li>${group(`${fiel
         }
       }
       const url = h.sample(l, id) ?? (await look());
-      return url ? play(url) : undefined;
+      // One with no sound at its address is not listed again.
+      return url ? play(url).catch((e) => { if (e instanceof Refused && e.message === NO_SAMPLE) h.mute.add(url); throw e; }) : undefined;
     },
   };
 };

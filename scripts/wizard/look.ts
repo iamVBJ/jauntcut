@@ -221,15 +221,6 @@ export const lookStep: StepModule = {
       ctx.memory.changeJob(jobIn(ctx, text(b, "slug"), b).id, { settled: true });
       return {};
     },
-    async remember(ctx, b) {
-      const j = jobIn(ctx, text(b, "slug"), b), wish = typeof j.input.wish === "string" ? j.input.wish.trim() : "";
-      if (!wish) throw new Refused("There is no request to save");
-      ctx.memory.together(() => {
-        ctx.memory.addPreference(wish);
-        ctx.memory.changeJob(j.id, { settled: true });
-      });
-      return { say: "Saved for every post. You can change it in Settings" };
-    },
   },
 
   async file({ root }, slug, name) {
