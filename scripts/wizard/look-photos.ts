@@ -12,7 +12,7 @@ import { ASSISTANT } from "../assistant";
 import { type Found, type Photo, shownOf, titlesFor } from "../photo-rules";
 import { readJson } from "../topic-files";
 import { topicDir } from "./files";
-import { type Searches, searchesOf } from "./searches";
+import { keepSearches, type Searches, searchesOf } from "./searches";
 import { Refused } from "./types";
 
 export const NAME = /^[a-z0-9][a-z0-9-]*$/;
@@ -59,6 +59,18 @@ export const addSearch = (root: string, slug: string, n: number, words: string) 
   writeFileSync(`${file}.new`, JSON.stringify(all));
   renameSync(`${file}.new`, file);
 };
+// Slides that change places take their searches along: what was typed for each, as what came with the words. Both are read at once, so that
+// a list that can't be read stops it before anything has moved. What comes back writes them.
+export const moveSearches = (root: string, slug: string, to: (n: number) => number) => {
+  const typed = readOwn(root, slug), given = searchesOf(root, slug), moved = (s: Searches): Searches => Object.fromEntries(Object.entries(s).map(([n, words]) => [Number(n) ? to(Number(n)) : 0, words])), file = ownSearches(root, slug);
+  return () => {
+    if (existsSync(file)) {
+      writeFileSync(`${file}.new`, JSON.stringify(moved(typed)));
+      renameSync(`${file}.new`, file);
+    }
+    if (Object.keys(given).length) keepSearches(root, slug, moved(given));
+  };
+};
 // The finds of a line or slide alone that have a small picture here, those of the first search first. 0: those for the whole post.
 export const ownFinds = (root: string, slug: string, n: number, stops: string[] = [], finds = findsOf(root, slug)): Found[] => {
   const titles = [...searchesFor(root, slug, n).flatMap((w) => titlesFor(w, n === 0)), ...stops.map((s) => `Near ${s}`)];
@@ -72,28 +84,34 @@ export const findsFor = (root: string, slug: string, n: number, stops: string[] 
 // ---- what was taken ----
 export type Unit = "line" | "slide";
 const PLACED = /^(line|slide)-(\d+(?:-\d+)*)([a-z]*)$/;
-export const placesOf = (name: string, unit: Unit): number[] => {
+const numbersIn = (name: string, unit: Unit): number[] => {
   const m = PLACED.exec(name);
   return m && m[1] === unit ? m[2].split("-").map(Number) : [];
 };
+// A name goes by the number a slide has in the design (`arts`), which it keeps when it changes places. Everything else goes by places.
+export type Placed = { unit: Unit; arts: number[] };
+const partsAt = (name: string, { unit, arts }: Placed): number[] => numbersIn(name, unit).flatMap((a) => (arts.includes(a) ? [arts.indexOf(a) + 1] : []));
+export const placesOf = (name: string, p: Placed): number[] => partsAt(name, p).sort((a, b) => a - b);
+// Photos that run on from one slide into the next, and do not with the slides as they stand: apart, or the wrong way round. at: part by part.
+export const tornIn = (root: string, slug: string, p: Placed): { name: string; at: number[] }[] =>
+  Object.keys(photosOf(root, slug)).map((name) => ({ name, at: partsAt(name, p) })).filter(({ at }) => at.some((n, i) => i > 0 && n !== at[i - 1] + 1));
 // Never one that was used before, also by a photo that was taken off again: an older design still goes by it.
-export const nameFor = (root: string, slug: string, unit: Unit, at: number[]) => {
-  const base = `${unit}-${[...new Set(at)].sort((a, b) => a - b).join("-")}`, on = photosOf(root, slug);
+export const nameFor = (root: string, slug: string, { unit, arts }: Placed, at: number[]) => {
+  const base = `${unit}-${[...new Set(at.map((n) => arts[n - 1]))].sort((a, b) => a - b).join("-")}`, on = photosOf(root, slug);
   for (let i = 0; ; i++) {
     const name = base + (i ? String.fromCharCode(97 + (i % 26)).repeat(Math.floor(i / 26) + 1) : "");
     if (!Object.hasOwn(on, name) && !existsSync(photoFile(root, slug, name))) return name;
   }
 };
 export type Taken = { name: string; photo: Photo; at: number[] }; // at: none for one that was named by hand
-export const takenOf = (root: string, slug: string, unit: Unit, count: number): Taken[] =>
-  Object.entries(photosOf(root, slug)).map(([name, photo]) => ({ name, photo, at: placesOf(name, unit).filter((n) => n >= 1 && n <= count) }));
+export const takenOf = (root: string, slug: string, p: Placed): Taken[] => Object.entries(photosOf(root, slug)).map(([name, photo]) => ({ name, photo, at: placesOf(name, p) }));
 // Which lines or slides are to have a photo: all of them, but in a video with photos and drawings only those that say so.
 export const forPhoto = (p: { kind: "story"; it: { lines: { photo?: true }[] }; count: number } | { kind: "carousel"; count: number }): number[] => {
   const all = Array.from({ length: p.count }, (_, i) => i + 1), said = p.kind === "story" ? all.filter((n) => p.it.lines[n - 1].photo) : [];
   return said.length ? said : all;
 };
-export const photosStand = (root: string, slug: string, unit: Unit, count: number, need = Array.from({ length: count }, (_, i) => i + 1)) => {
-  const taken = takenOf(root, slug, unit, count);
+export const photosStand = (root: string, slug: string, p: Placed, need = p.arts.map((_, i) => i + 1)) => {
+  const taken = takenOf(root, slug, p);
   return {
     // spare: only for lines that are drawn now, as after a change of the words.
     taken, loose: taken.filter((t) => !t.at.length), spare: taken.filter((t) => t.at.length && !t.at.some((n) => need.includes(n))), without: need.filter((n) => !taken.some((t) => t.at.includes(n))),
@@ -157,7 +175,7 @@ export const textOfDesign = (root: string, slug: string, file: string) => {
 export const renamed = (root: string, slug: string, unit: Unit, design: string): { was: string; now: string }[] => {
   const on = Object.keys(photosOf(root, slug)), used = [...new Set([...design.matchAll(/"((?:line|slide)-\d+(?:-\d+)*[a-z]*)"/g)].map((m) => m[1]))];
   return used.filter((u) => !on.includes(u)).flatMap((was) => {
-    const at = placesOf(was, unit).join("-"), now = on.filter((o) => at && placesOf(o, unit).join("-") === at);
+    const at = numbersIn(was, unit).join("-"), now = on.filter((o) => at && numbersIn(o, unit).join("-") === at);
     return now.length === 1 ? [{ was, now: now[0] }] : [];
   });
 };

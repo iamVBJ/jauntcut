@@ -6,7 +6,7 @@ import { icon } from "../look/icons";
 import { safe } from "../post-page";
 import { shownPlace } from "../result-rules";
 import { act, empty, facts, more, only, tag, toLink } from "../wizard/ui";
-import { awayMenu, face, factsOf, isWrong, nextButton, nextFor, sureOf, track } from "./cards";
+import { awayMenu, face, factsOf, isWrong, nextFor, sureOf, track } from "./cards";
 import { page } from "./frame";
 import { date, plainly } from "./words";
 
@@ -16,10 +16,10 @@ type Group = keyof typeof GROUPS;
 
 // How it stands, with a sign where something is to be put right.
 const standing = (stands: string) => `<p class="st${isWrong(stands) ? " bad" : ""}">${icon(isWrong(stands) ? "warn" : "info", "s")}<span>${safe(stands)}</span></p>`;
-// All of a card leads to the post, and its button to what comes next. That button looks the same on every card, finished or not.
+// All of a card is one link: a post in progress goes on where it stopped, and a finished one opens its own page.
 const card = (c: Card, all: Card[]) => {
-  const next = nextFor(c);
-  return `<article class="m">${face(c)}<div class="says"><a class="card" href="/post/${c.slug}"><h3>${safe(c.title)}</h3></a>${factsOf(c, all)}${c.phase === "making" ? `${standing(next?.stands ?? plainly(c.stage))}${track(c)}` : ""}</div>${next ? `<p class="does">${nextButton(next, c.title)}</p>` : ""}${awayMenu(c)}</article>`;
+  const next = c.phase === "making" ? nextFor(c) : undefined;
+  return `<article class="m">${face(c)}<div class="says"><a class="card" href="${next?.to ?? `/post/${c.slug}`}"><h3>${safe(c.title)}</h3></a>${factsOf(c, all)}${c.phase === "making" ? `${standing(next?.stands ?? plainly(c.stage))}${track(c)}` : ""}</div>${awayMenu(c)}</article>`;
 };
 const lastDay = (c: Card) => c.out?.at(-1)?.day ?? "";
 export const dayOut = (d: string, today: string) => date(d, { day: "numeric", month: "long", ...(d.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }) });

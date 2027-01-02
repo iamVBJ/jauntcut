@@ -11,6 +11,8 @@ export const STEPS = ["idea", "directions", "words", "look", "voice", "preview",
 export type StepName = (typeof STEPS)[number];
 // What each step is called on the screen. Its code name and its address stay as they are.
 export const STEP: Record<StepName, string> = { idea: "Idea", directions: "Outline", words: "Research", look: "Design", voice: "Voice", preview: "Preview", finish: "Final files" };
+// A carousel is looked at, changed and approved on one page, so that step has a name of its own.
+export const stepName = (s: StepName, kind?: string) => (s === "look" && kind === "carousel" ? "Slides" : STEP[s]);
 export type Approvable = "words" | "photos" | "look" | "voice"; // photos: only for a post with real ones
 export type Look = "drawn" | "photos" | "both"; // both: only a video, and only in a style that asks for it
 export const withPhotos = (l: Look | undefined) => l === "photos" || l === "both";
@@ -137,7 +139,7 @@ export type Ctx = { root: string; now: Date; memory: Memory; runner: Runner; ass
 export type Body = Record<string, unknown>;
 // What a person is asked before a line is recorded: the post still uses the voice `was`, and `about` is the one chosen in Settings.
 export type Ask = { sort: "voice"; was: string; about: string };
-export type Reply = { go?: string; job?: number; say?: string; ask?: Ask[]; changed?: boolean }; // go: the page to open next. With none, the page loads again. ask: nothing was recorded yet. changed: whether a page that asked by itself now shows something else
+export type Reply = { go?: string; job?: number; say?: string; ask?: Ask[]; changed?: boolean; stay?: boolean }; // go: the page to open next. With none, the page loads again. ask: nothing was recorded yet. changed: whether a page that asked by itself now shows something else. stay: `go` is the same page with another thing chosen, so it stays where it was scrolled to
 export type Action = (ctx: Ctx, body: Body) => Promise<Reply>;
 export type At = { slug?: string; idea?: number; query: URLSearchParams; name?: string }; // name: what the page is called where it stands outside the steps
 export type StepPage = { title: string; body: string };

@@ -7,15 +7,18 @@ import { lookedFile } from "../looked-at";
 import { Files } from "../mcp-files";
 import { dayOf } from "../next-step";
 import { plainProblem } from "../plain-words";
-import { topicDir, versionIn } from "./files";
+import { topicDir, versionIn, wizardKind } from "./files";
 import { LOOK_KINDS, stopsOf } from "./look-jobs";
 import { APPROVED, bringBack, captionRoom, coverFor, drawSteps, FILE, jobsBehind, keepDesign, keepTold, lookFaults, postOf, type Post, sheetFile, standing, toldOf, versionPicture } from "./look-keep";
 import { addSearch, FIND, findsFor, forPhoto, keptPicture, NAME, nameFor, ownPicture, photoFile, photosOf, photosStand, placesOf, renamed, searchesFor, searchWords, smallOf, textOfDesign } from "./look-photos";
+import { LATE, putInOrder } from "./look-order";
 import { and, asked, cap, designBody, photosBody, WHAT } from "./look-view";
+import { offeredOrder, ORDER } from "./order-job";
 import { changeNumber } from "./series-number";
+import { slidesBody } from "./slides-view";
 import { free, notApproved, refuseFor, working } from "./stands";
 import { approve, stateOf } from "./state";
-import { type Action, type Body, type Ctx, type JobRecord, number, Refused, STEP, type StepModule, text, withPhotos } from "./types";
+import { type Action, type Body, type Ctx, type JobRecord, number, Refused, STEP, stepName, type StepModule, text, withPhotos } from "./types";
 
 const read = async (ctx: Ctx, slug: string) => ({ st: await stateOf(ctx.memory, ctx.root, slug), p: await postOf(ctx.root, slug) });
 const LONGEST = 2000, CHANGED = "The photos have changed. Reload the page";
@@ -30,6 +33,7 @@ const needsHelp = (ctx: Ctx) => {
 const which = (b: Body, p: Post, name = "n") => {
   const n = number(b, name);
   if (n < 1 || n > p.count) throw new Refused(`${p.unit === "line" ? "Line" : "Slide"} ${n} does not exist. Reload the page`);
+  if (b.art !== undefined && b.art !== p.arts[n - 1]) throw new Refused(LATE); // the page is from before the slides changed places
   return n;
 };
 // The photo steps only take part in a post that has photos, and only once the words are approved.
@@ -56,13 +60,13 @@ const whichPhoto = (b: Body, p: Post) => {
 const oldOf = (ctx: Ctx, slug: string, p: Post, n: number, b: Body) => {
   if (b.old === undefined) return undefined;
   const old = text(b, "old");
-  if (!NAME.test(old) || !Object.hasOwn(photosOf(ctx.root, slug), old) || !placesOf(old, p.unit).includes(n)) throw new Refused(CHANGED);
+  if (!NAME.test(old) || !Object.hasOwn(photosOf(ctx.root, slug), old) || !placesOf(old, p).includes(n)) throw new Refused(CHANGED);
   return old;
 };
 const swapIn = (ctx: Ctx, slug: string, p: Post, n: number, old: string | undefined, take: (name: string) => string[]) => {
-  const at = old ? placesOf(old, p.unit).filter((x) => x <= p.count) : [n];
+  const at = old ? placesOf(old, p) : [n];
   free(ctx, slug);
-  return { job: ctx.runner.run([["photos", slug, ...take(nameFor(ctx.root, slug, p.unit, at))], ...(old ? [["photos", slug, "drop", old]] : [])], { slug, what: WHAT.taking, heavy: false }) };
+  return { job: ctx.runner.run([["photos", slug, ...take(nameFor(ctx.root, slug, p, at))], ...(old ? [["photos", slug, "drop", old]] : [])], { slug, what: WHAT.taking, heavy: false }) };
 };
 const ofLook = (j: JobRecord) => (LOOK_KINDS as readonly string[]).includes(j.kind);
 // What came of it is kept. A wholly new design takes the place of all that was asked of the one before, but only now that there is one: asked for
@@ -81,7 +85,7 @@ const wentBack = (ctx: Ctx, slug: string, n: number) => {
 };
 // What was broken off would go on with a design that is decided.
 const closeLeft = (ctx: Ctx, slug: string) => {
-  for (const j of ctx.memory.jobs({ slug, states: ["paused", "stopped", "failed"] })) if (!j.settled && (LOOK_KINDS as readonly string[]).includes(j.kind)) ctx.memory.changeJob(j.id, { state: "stopped", settled: true, until: undefined, why: `Closed, because you approved the design. To change it, ask for a change in the ${STEP.look} step` });
+  for (const j of ctx.memory.jobs({ slug, states: ["paused", "stopped", "failed"] })) if (!j.settled && (LOOK_KINDS as readonly string[]).includes(j.kind)) ctx.memory.changeJob(j.id, { state: "stopped", settled: true, until: undefined, why: `Closed, because you approved the design. To change it, ask for a change in the ${stepName("look", wizardKind(ctx.root, slug))} step` });
 };
 const think = (ctx: Ctx, slug: string, kind: (typeof LOOK_KINDS)[number], what: string, p: Post, input: Record<string, unknown>) => {
   free(ctx, slug);
@@ -103,8 +107,9 @@ const jobIn = (ctx: Ctx, slug: string, b: Body) => {
 export const lookStep: StepModule = {
   async page(ctx, { slug = "", query }) {
     const { st, p } = await read(ctx, slug), seen = { ctx, slug, st, p, busy: working(ctx, slug) };
-    const photos = withPhotos(st.look) && (query.get("show") === "photos" || !st.approved.includes("photos"));
-    return { title: STEP.look, body: photos ? photosBody(seen) : await designBody(seen) };
+    // The slides of a carousel are all on one page, from when they are designed. Until then it is as with a video: the photos, then the design.
+    const made = p.kind === "carousel" && textOfDesign(ctx.root, slug, FILE[p.kind]) !== undefined, photos = withPhotos(st.look) && (query.get("show") === "photos" || (!made && !st.approved.includes("photos")));
+    return { title: stepName("look", p.kind), body: photos ? photosBody(seen) : made ? await slidesBody(seen, query) : await designBody(seen) };
   },
 
   actions: {
@@ -112,12 +117,12 @@ export const lookStep: StepModule = {
     async find(ctx, b) {
       const { slug, p } = await forPhotos(ctx, b), all = forPhoto(p), whole = searchesFor(ctx.root, slug, 0), words = [...new Set(all.flatMap((n) => searchesFor(ctx.root, slug, n)))].filter((w) => !whole.includes(w)), stops = all.some((n) => stopsOf(p, n).length);
       if (!words.length && !whole.length && !stops) throw new Refused(`There are no search words yet. Open a ${p.unit} and type your own`);
-      const without = photosStand(ctx.root, slug, p.unit, p.count, forPhoto(p)).without;
+      const without = photosStand(ctx.root, slug, p, forPhoto(p)).without;
       free(ctx, slug);
       return { job: ctx.runner.run([["photos", slug, "gather", ...(stops ? ["--stops"] : []), ...whole.flatMap((w) => ["--whole", w]), ...words]], { slug, what: WHAT.finding, heavy: false, evenIfFailed: true, ...(without.length && !asked(ctx) ? { then: { kind: "pick-photos", what: WHAT.picking, input: { ns: without } } } : {}) }) };
     },
     async pick(ctx, b) {
-      const { slug, p } = await forPhotos(ctx, b), ns = photosStand(ctx.root, slug, p.unit, p.count, forPhoto(p)).without;
+      const { slug, p } = await forPhotos(ctx, b), ns = photosStand(ctx.root, slug, p, forPhoto(p)).without;
       needsHelp(ctx);
       if (!ns.length) throw new Refused(`Every ${p.unit} already has a photo`);
       if (!ns.some((n) => findsFor(ctx.root, slug, n, stopsOf(p, n)).length)) throw new Refused(`No photos were found for these ${p.unit}s yet. Search first`);
@@ -141,6 +146,15 @@ export const lookStep: StepModule = {
       const path = ownPicture(b.picture === undefined ? text(b, "path") : keptPicture(ctx.root, slug, text(b, "picture")));
       return swapIn(ctx, slug, p, n, old, (name) => ["own", path, name]);
     },
+    // Another photo for one slide, which the assistant chooses. Not the one there is, nor one that was there before and was not liked.
+    async another(ctx, b) {
+      const { slug, p } = await forPhotos(ctx, b), n = whichPhoto(b, p), old = oldOf(ctx, slug, p, n, b), ns = old ? placesOf(old, p) : [n], art = p.arts[n - 1];
+      if (old && photosOf(ctx.root, slug)[old].from === "own") throw new Refused("This is your own photo. Choose another one with Replace the photo");
+      needsHelp(ctx);
+      const before = ctx.memory.jobs({ slug, kind: "pick-photos" }).filter((j) => j.input.art === art).flatMap((j) => (Array.isArray(j.input.not) ? j.input.not : []));
+      free(ctx, slug);
+      return { job: ctx.runner.think("pick-photos", { slug, what: WHAT.another, input: { ns, art, not: [...new Set([...before, ...(old ? [photosOf(ctx.root, slug)[old].id] : [])])] } }) };
+    },
     async drop(ctx, b) {
       const { slug } = await forPhotos(ctx, b), name = text(b, "name");
       if (!NAME.test(name) || !Object.hasOwn(photosOf(ctx.root, slug), name)) throw new Refused("This photo is already removed");
@@ -148,7 +162,7 @@ export const lookStep: StepModule = {
       return { job: ctx.runner.run([["photos", slug, "drop", name]], { slug, what: WHAT.removing, heavy: false }) };
     },
     async "approve-photos"(ctx, b) {
-      const { slug, p } = await forPhotos(ctx, b), stand = photosStand(ctx.root, slug, p.unit, p.count, forPhoto(p));
+      const { slug, p } = await forPhotos(ctx, b), stand = photosStand(ctx.root, slug, p, forPhoto(p));
       if (!stand.taken.length) throw new Refused("Choose at least one photo first");
       if (stand.wrong.length) throw new Refused(stand.wrong.join(". "));
       const { fault } = captionRoom(ctx.root, slug, p);
@@ -159,6 +173,35 @@ export const lookStep: StepModule = {
     },
 
     // ---- the design ----
+    // New photos are approved with the press that puts them in: the person chose each of them a moment ago.
+    async put(ctx, b) {
+      const slug = text(b, "slug"), { st } = await read(ctx, slug);
+      if (!withPhotos(st.look)) throw new Refused("This post uses drawings, so it has no photos");
+      if (st.next === "photos") await lookStep.actions["approve-photos"](ctx, { slug, print: text(b, "print") });
+      return { ...(await lookStep.actions.draw(ctx, { slug })), go: undefined };
+    },
+    // ---- the order of the slides ----
+    async order(ctx, b) {
+      const slug = text(b, "slug"), n = Number(b.n), version = text(b, "version"), offer = b.job === undefined ? undefined : offeredOrder(ctx.memory.jobs({ slug }), version);
+      if (b.job !== undefined && offer?.job.id !== b.job) throw new Refused("This order is for slides that changed since. Reload the page");
+      const { say } = await putInOrder(ctx, slug, b.order, version), to = Array.isArray(b.order) ? b.order.indexOf(n) + 1 : 0;
+      if (offer) ctx.memory.changeJob(offer.job.id, { settled: true, outcome: "used" });
+      if (versionIn(ctx.root, slug, "carousel.ts") !== version) settle(ctx, slug); // what the last change says of slides goes by their old places
+      return { ...(to ? { go: `/create/${slug}/look?slide=${to}`, stay: true } : {}), ...(say ? { say } : {}) };
+    },
+    async arrange(ctx, b) {
+      const slug = text(b, "slug"), { p } = await read(ctx, slug);
+      if (p.kind !== "carousel" || p.count < 4) throw new Refused("There are not enough slides to put in another order");
+      needsHelp(ctx);
+      free(ctx, slug);
+      return { job: ctx.runner.think(ORDER, { slug, what: WHAT.ordering, input: { version: versionIn(ctx.root, slug, "carousel.ts") } }) };
+    },
+    async unarrange(ctx, b) {
+      const slug = text(b, "slug"), j = ctx.memory.job(number(b, "job"));
+      if (!j || j.slug !== slug || j.kind !== ORDER || j.state !== "done" || j.settled) throw new Refused("You already answered this. Reload the page");
+      ctx.memory.changeJob(j.id, { settled: true, outcome: "refused" });
+      return {};
+    },
     async number(ctx, b) {
       const { slug } = await forDesign(ctx, b);
       free(ctx, slug);
@@ -227,7 +270,7 @@ export const lookStep: StepModule = {
       settle(ctx, slug);
       closeLeft(ctx, slug);
       await keepDesign(ctx.root, slug, { why: APPROVED, now: ctx.now, approved: true, picture: coverFor(ctx.root, slug, stand) });
-      return { go: `/create/${slug}/${p.kind === "story" ? "voice" : "preview"}` };
+      return { go: `/create/${slug}/${p.kind === "story" ? "voice" : "finish"}` };
     },
     async keep(ctx, b) {
       const slug = text(b, "slug"), j = jobIn(ctx, slug, b);

@@ -3,7 +3,7 @@ import type { Card, FiledPost, Picture } from "../app-data";
 import type { IconName } from "../look/icons";
 import { dayOf } from "../next-step";
 import { safe } from "../post-page";
-import { STEP, STEPS, type StepName } from "../wizard/types";
+import { stepName, STEPS, type StepName } from "../wizard/types";
 import { nameWords, POST } from "../wizard/style-form";
 import { facts, moreMenu, toLink } from "../wizard/ui";
 import { big, date, KIND, plainly } from "./words";
@@ -44,7 +44,7 @@ const AT: Record<string, StepName> = { words: "words", photos: "look", look: "lo
 // The step where the next thing is done, which is not always the first that is not approved. None: it was not made in steps.
 export const wayOf = (c: Card): { steps: StepName[]; at: number } | undefined => {
   if (!inWizard(c) || (!c.todo && c.phase !== "out")) return undefined;
-  const steps = STEPS.filter((s) => s !== "voice" || c.kind === "story");
+  const steps = STEPS.filter((s) => (s !== "voice" && s !== "preview") || c.kind === "story");
   if (c.phase === "out") return { steps, at: steps.length };
   if (/^packed/.test(c.stage)) return { steps, at: steps.length - 1 }; // everything is made, whether or not each step was approved
   const leads = nextFor(c)?.to.split("/")[3] as StepName; // /create/<slug>/<step>
@@ -53,7 +53,7 @@ export const wayOf = (c: Card): { steps: StepName[]; at: number } | undefined =>
 const stateAt = (i: number, at: number) => (i < at ? "done" : i === at ? "here" : "");
 export const track = (c: Card) => {
   const way = wayOf(c);
-  return way ? `<div class="way7"><p class="bars" aria-hidden="true">${way.steps.map((_, i) => `<i${stateAt(i, way.at) && ` class="${stateAt(i, way.at)}"`}></i>`).join("")}</p><small>Step ${way.at + 1} of ${way.steps.length}, ${STEP[way.steps[way.at]]}</small></div>` : "";
+  return way ? `<div class="way7"><p class="bars" aria-hidden="true">${way.steps.map((_, i) => `<i${stateAt(i, way.at) && ` class="${stateAt(i, way.at)}"`}></i>`).join("")}</p><small>Step ${way.at + 1} of ${way.steps.length}, ${stepName(way.steps[way.at], c.kind)}</small></div>` : "";
 };
 // The same with the name of every step, on the page of the post. One that is open leads there.
 export const namedTrack = (c: Card) => {
@@ -61,56 +61,49 @@ export const namedTrack = (c: Card) => {
   if (!way) return "";
   const open = c.phase === "out" || !c.todo ? -1 : way.steps.indexOf(AT[c.todo]);
   const one = (s: StepName, i: number) => {
-    const state = stateAt(i, way.at), name = `<span>${STEP[s]}</span><span class="hid">${state === "done" ? ", done" : state ? "" : ", not open yet"}</span>`;
+    const state = stateAt(i, way.at), name = `<span>${stepName(s, c.kind)}</span><span class="hid">${state === "done" ? ", done" : state ? "" : ", not open yet"}</span>`;
     return `<li${state ? ` class="${state}"` : ""}${state === "here" ? ' aria-current="step"' : ""}>${i > 1 && i <= open ? `<a href="/create/${c.slug}/${s}">${name}</a>` : `<span class="at">${name}</span>`}</li>`;
   };
-  return `<nav class="along" aria-label="Steps"><ol class="track7">${way.steps.map(one).join("")}</ol><p class="soft">${way.at < way.steps.length ? `Step ${way.at + 1} of ${way.steps.length}, ${STEP[way.steps[way.at]]}` : "All steps done"}</p></nav>`;
+  return `<nav class="along" aria-label="Steps"><ol class="track7">${way.steps.map(one).join("")}</ol><p class="soft">${way.at < way.steps.length ? `Step ${way.at + 1} of ${way.steps.length}, ${stepName(way.steps[way.at], c.kind)}` : "All steps done"}</p></nav>`;
 };
 
-// ---- what to do next ----
-// In words, and where that is done: on a card, and on the page of the post. `stands`: how the post stands, wherever the line of its stage
-// is about something else than this next step, so that the two never disagree.
-// `says` is a button, so it is two or three words: buttons of one list stand under each other and have one width.
-export type Next = { says: string; to: string; stands?: string };
+// ---- where it goes on ----
+// Where the next thing is done. `stands`: how the post stands, wherever the line of its stage is about something else than that, so
+// that the two never disagree.
+export type Next = { to: string; stands?: string };
 const FAULTY = /^\d+ problems? in the (script|words)/, TOO_MANY = /^can't be packed: \d+ slides/, NO_DESIGN = /^the (words are|script is) ready$/;
 const UNCHECKED = /^(designed, (not looked at|no stills) yet|its stills have not passed|its voice is recorded, so the times)/;
-const FOLDER = "save files", CHECK = "check pictures";
 export const nextFor = (c: Card): Next | undefined => {
   const post = `/post/${c.slug}`, make = `/create/${c.slug}`, [text, look, voice, finish] = (["words", "look", "voice", "finish"] as const).map((s) => `${make}/${s}`), at = (stage: RegExp) => stage.test(c.stage);
   if (c.phase === "out") return undefined;
-  if (c.phase === "unread") return { says: "see problem", to: post };
-  if (at(/^packed/)) return { says: "post on Instagram", to: post };
-  if (c.phase === "ready") return !inWizard(c) ? { says: FOLDER, to: post } : c.todo === "files" ? { says: FOLDER, to: finish } : { says: "review post", to: make };
-  if (!c.todo) return { says: "open post", to: post };
+  if (c.phase === "unread" || at(/^packed/)) return { to: post };
+  if (c.phase === "ready") return { to: !inWizard(c) ? post : c.todo === "files" ? finish : make };
+  if (!c.todo) return { to: post };
   // The text and the photos: until those are approved, how the rest stands is not what counts.
   // One line or slide is the opening that a new post brings from its idea.
-  if ((c.count ?? 0) < 2) return { says: "write text", to: text, stands: "No text yet" };
-  if (at(TOO_MANY)) return { says: "fix slide count", to: text };
-  if (at(FAULTY)) return { says: "fix text", to: text };
+  if ((c.count ?? 0) < 2) return { to: text, stands: "No text yet" };
+  if (at(TOO_MANY) || at(FAULTY)) return { to: text };
   const faults = c.notes.map((n) => FAULTY.exec(n)?.[0]).find((n) => n); // its voice is recorded, so its stage is about something else
-  if (faults) return { says: "fix text", to: text, stands: plainly(faults) };
-  if (c.todo === "words") return { says: "review text", to: make, stands: "Text written, not approved yet" };
-  if (c.todo === "photos") return { says: "choose photos", to: make, stands: "Photos not approved yet" };
+  if (faults) return { to: text, stands: plainly(faults) };
+  if (c.todo === "words") return { to: make, stands: "Text written, not approved yet" };
+  if (c.todo === "photos") return { to: make, stands: "Photos not approved yet" };
   if (c.todo !== "voice") {
-    if (at(NO_DESIGN)) return { says: "make design", to: make };
-    if (at(/^it needs its map$|^designed, not looked at yet$/)) return { says: "review design", to: look };
-    if ((at(UNCHECKED) || c.unchecked) && c.failed) return { says: "fix pictures", to: look, stands: "The pictures have problems" }; // another check would only say so again
-    if (at(UNCHECKED) || c.unchecked) return { says: c.pictures.length ? CHECK : "make pictures", to: look, ...(at(UNCHECKED) ? {} : { stands: "The pictures need the automatic check" }) }; // never a video of pictures nobody checked
-    if (c.todo === "look") return { says: "review design", to: make, stands: "Design not approved yet" };
+    if (at(NO_DESIGN)) return { to: make };
+    if (at(/^it needs its map$|^designed, not looked at yet$/)) return { to: look };
+    if ((at(UNCHECKED) || c.unchecked) && c.failed) return { to: look, stands: "The pictures have problems" }; // another check would only say so again
+    if (at(UNCHECKED) || c.unchecked) return { to: look, ...(at(UNCHECKED) ? {} : { stands: "The pictures need the automatic check" }) }; // never a video of pictures nobody checked
+    if (c.todo === "look") return { to: make, stands: c.kind === "carousel" ? "Slides not approved yet" : "Design not approved yet" };
   }
-  if (at(/^its stills passed, with estimated times$/)) return { says: "record voice", to: voice };
-  if (at(/^its stills passed, and its voice is for other words/)) return { says: "record again", to: voice };
-  if (at(/^its voice is recorded, so the times/)) return { says: CHECK, to: voice };
-  if (at(/^the sounds it asks for/)) return { says: "add sounds", to: voice };
-  if (c.todo === "voice" && c.silent) return { says: "record voice", to: voice, stands: "No recording yet" };
-  if (c.todo === "voice") return { says: "review voice", to: voice, stands: "Voice not approved yet" };
-  if (at(/^its video is made, and it has no caption/)) return { says: "write caption", to: finish };
-  if (at(/^can't be packed/)) return { says: "see problem", to: finish };
-  return { says: `make ${c.kind === "carousel" ? "slides" : "video"}${at(/ changed after the |^its video has not passed/) ? " again" : ""}`, to: make };
+  if (at(/^its stills passed, (with estimated times$|and its voice is for other words)|^its voice is recorded, so the times|^the sounds it asks for/)) return { to: voice };
+  if (c.todo === "voice") return { to: voice, stands: c.silent ? "No recording yet" : "Voice not approved yet" };
+  if (at(/^its video is made, and it has no caption|^can't be packed/)) return { to: finish };
+  return { to: make };
 };
-const ICONS_FOR: [RegExp, IconName][] = [[/^(fix|write)/, "edit"], [/^review text/, "research"], [/^see/, "warn"], [/^check/, "tick"], [/photos$|pictures$/, "photos"], [/design$/, "design"], [/^record/, "voice"], [/voice$/, "speaker"], [/^add sounds/, "wave"], [/files$/, "folder"], [/^post on/, "sent"], [/slides/, "carousel"], [/video/, "video"], [/^(open|review)/, "eye"]];
-const iconFor = (says: string): IconName => ICONS_FOR.find(([about]) => about.test(says))?.[1] ?? "right";
-export const nextButton = (next: Next, about?: string) => toLink(next.to, big(next.says), { icon: iconFor(next.says), about });
+// Its button, on the page of the post: one word for going on, whatever is next. How it stands is said beside it.
+export const nextButton = (c: Card, next: Next) => {
+  const [says, sign]: [string, IconName] = c.phase !== "ready" ? ["Resume", "next"] : c.todo === "files" ? ["Save files", "folder"] : ["Review post", "eye"];
+  return toLink(next.to, says, { icon: sign });
+};
 // Whether how it stands is something to put right.
 export const isWrong = (stands: string) => /to fix|problem|can’t be|not ready|out of date|has not passed|missing/i.test(stands);
 

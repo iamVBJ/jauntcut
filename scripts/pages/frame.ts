@@ -11,7 +11,7 @@ import { icon, type IconName } from "../look/icons";
 import { safe } from "../post-page";
 import { whole } from "../wizard/stands";
 import type { State } from "../wizard/state";
-import { type JobRecord, STEP, STEPS, type StepName } from "../wizard/types";
+import { type JobRecord, stepName, STEPS, type StepName } from "../wizard/types";
 import { COLLECT } from "../wizard/leads-ahead";
 import { AHEAD } from "../wizard/research-ahead";
 import { jobBox } from "../wizard/ui";
@@ -59,7 +59,7 @@ const wayTo = (at: StepName, post?: Post) => {
     const past = post ? s === "idea" || s === "directions" || (post.state.open.includes(s) && post.state.steps.indexOf(s) < post.state.steps.indexOf(post.state.at)) : i < here;
     const to = post ? (s === "idea" || s === "directions" || post.state.open.includes(s) ? `/create/${post.state.slug}/${s}` : undefined) : s === "idea" ? "/create" : undefined;
     const said = s === at ? "" : past ? ", done" : post?.state.open.includes(s) ? "" : ", not open yet";
-    const words = `${icon(past && s !== at ? "tick" : STEP_ICON[s])}<span>${STEP[s]}</span>`;
+    const words = `${icon(past && s !== at ? "tick" : s === "look" && post?.state.kind === "carousel" ? "carousel" : STEP_ICON[s])}<span>${stepName(s, post?.state.kind)}</span>`;
     return `<li class="${past ? "done" : ""}"${s === at ? ' aria-current="step"' : ""}>${s === at ? PLAYHEAD : ""}${to && s !== at ? `<a href="${to}">${words}</a>` : `<span class="at">${words}</span>`}<span class="hid">${said}</span></li>`;
   };
   return `<nav aria-label="Steps"><ol class="way">${names.map(one).join("")}</ol></nav>`;
@@ -67,9 +67,9 @@ const wayTo = (at: StepName, post?: Post) => {
 const headOf = (title: string, body: string) => (/<h1[\s>]/.test(body) ? "" : `<h1>${safe(title)}</h1>`); // a body may bring its own
 // The name of the post leads to its page. On a phone the band is thin, and one line under the name says which step this is.
 const bandOf = (at: StepName, post?: Post) =>
-  `<div class="band"><p class="of"><a href="${post ? `/post/${post.state.slug}` : "/"}">${icon("back")}<span>${post ? safe(post.title) : "New post"}</span></a><span class="count"><b>${STEP[at]}</b> Step ${stepsOf(post).indexOf(at) + 1} of ${stepsOf(post).length}</span></p>${wayTo(at, post)}</div>`;
+  `<div class="band"><p class="of"><a href="${post ? `/post/${post.state.slug}` : "/"}">${icon("back")}<span>${post ? safe(post.title) : "New post"}</span></a><span class="count"><b>${stepName(at, post?.state.kind)}</b> Step ${stepsOf(post).indexOf(at) + 1} of ${stepsOf(post).length}</span></p>${wayTo(at, post)}</div>`;
 export const wizardPage = (at: StepName, { title, body }: { title: string; body: string }, post?: Post) =>
-  page(post ? `${STEP[at]}: ${post.title}` : title, "Posts", `<div class="step">${headOf(title, body)}${body}</div>`, post?.state.slug, bandOf(at, post));
+  page(post ? `${stepName(at, post.state.kind)}: ${post.title}` : title, "Posts", `<div class="step">${headOf(title, body)}${body}</div>`, post?.state.slug, bandOf(at, post));
 export const stylesPage = ({ title, body }: { title: string; body: string }) => page(title, "Styles", `${headOf(title, body)}<div class="step">${body}</div>`);
 // Those with what was learned from posts, or on the way to it.
 export const learnPage = ({ title, body }: { title: string; body: string }) => page(title, "Styles", `${headOf(title, body)}<div class="step study">${body}</div>`);

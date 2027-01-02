@@ -255,7 +255,7 @@ test("directions made while the archive was busy may have empty places, and the 
   const got = directionsFor(u.memory, idea, place)!;
   assert.deepEqual(got.directions.map((p) => p.busy), [TIRED, TIRED, undefined], "a drawn one misses nothing");
   const html = await page(u.ctx, idea);
-  assert.match(html, /9 slides have no photo yet\. The photo site is busy\. Jauntcut searches again in the Design step\./);
+  assert.match(html, /9 slides have no photo yet\. The photo site is busy\. Jauntcut searches again in the Slides step\./);
   assert.match(html, /6 slides have no photo yet\./);
   assert.equal(html.match(/<b>No photo yet<\/b>/g)?.length, 15);
   assert.equal(html.match(/<span class="hid">Drawing: <\/span>/g)?.length, list().parts.length, "a tile without a photo says that it is a drawing");

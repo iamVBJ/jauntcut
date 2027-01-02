@@ -14,7 +14,7 @@ import { madeSince } from "./drawn-from";
 import { byHand } from "./files";
 import type { State } from "./state";
 import { daysOf, inPlace, isHalfWay, joinedOf, recordingNow, waiting } from "./takes";
-import { type Approvable, BUSY, type Ctx, ELSEWHERE, isLineVoice, type JobRecord, Refused, STEP, type StepName } from "./types";
+import { type Approvable, BUSY, type Ctx, ELSEWHERE, isLineVoice, type JobRecord, Refused, STEP, stepName, type StepName } from "./types";
 import { more, note, safe } from "./ui";
 import { isCheck } from "./words-check";
 import { lineOf } from "./words-shape";
@@ -82,7 +82,7 @@ const NAMED: Record<Approvable, [what: string, page: StepName]> = { words: ["tex
 export const notApproved = (st: State, ...needs: Approvable[]): Why[] => {
   if (!st.next || (needs.length && !needs.some((n) => !st.approved.includes(n)))) return [];
   const [what, page] = NAMED[st.next];
-  return [{ says: `Approve the ${what} first`, to: `/create/${st.slug}/${page}`, label: `Open ${STEP[page]}` }];
+  return [{ says: `Approve the ${page === "look" && what === "design" && st.kind === "carousel" ? "slides" : what} first`, to: `/create/${st.slug}/${page}`, label: `Open ${stepName(page, st.kind)}` }];
 };
 export const working = (ctx: Ctx, slug: string) => ctx.memory.jobs({ slug, states: ["going", "waiting"] })[0] as JobRecord | undefined;
 // Asked again right before anything is started or written, with nothing waited for in between, so two presses are one.

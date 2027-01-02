@@ -113,7 +113,8 @@ const declared = (code: string) => [...code.matchAll(/^(?:export\s+)?(?:const|le
 const HOLDS = { story: { all: "SCENES", one: "Scene", props: "SceneProps", from: "../../src/story/StoryReel", which: "props.scene" }, carousel: { all: "SLIDES", one: "Slide", props: "SlideProps", from: "../../src/carousel/schema", which: "props.n - 1" } } as const;
 // One ordinary design file: the imports of all of them, what they share, each scene, and the part that chooses one.
 // A piece that is not there draws nothing, so that the others can be read by the compiler before it is.
-export const assemble = (kind: Post["kind"], count: number, codes: Record<number, string>): { text: string; where: (line: number) => { n?: number; said: string } } => {
+// `arts`: slides that were moved go by the number of the design before, so the pieces, which are by place, are looked up by it.
+export const assemble = (kind: Post["kind"], count: number, codes: Record<number, string>, arts: number[] = []): { text: string; where: (line: number) => { n?: number; said: string } } => {
   const { all, one, props, from, which } = HOLDS[kind], numbers = Array.from({ length: count }, (_, i) => i + 1);
   const taken = [0, ...numbers].flatMap((n) => (codes[n] === undefined ? [] : [{ n, ...importsIn(codes[n]) }]));
   const modules = new Map<string, { whole: Set<string>; names: Map<string, { name: string; as: string; type: boolean }> }>();
@@ -136,7 +137,7 @@ export const assemble = (kind: Post["kind"], count: number, codes: Record<number
       return t ? [...t.lines.map((l) => ({ ...l, n })), blank] : n ? [{ text: `const ${one}${n}: ${one} = () => null;` }] : [];
     }),
     { text: `const ${all}: ${one}[] = [${numbers.map((n) => `${one}${n}`).join(", ")}];` },
-    { text: `export const ${one}: ${one} = (props) => React.createElement(${all}[${which}], props);` }, blank,
+    { text: arts.every((a, i) => a === i + 1) ? `export const ${one}: ${one} = (props) => React.createElement(${all}[${which}], props);` : `export const ${one}: ${one} = (props) => { const n = [${Array.from({ length: Math.max(...arts) }, (_, i) => arts.indexOf(i + 1) + 1).join(", ")}][${which}]; return React.createElement(${all}[n - 1], { ...props, n }); };` }, blank,
   ];
   return {
     text: lines.map((l) => l.text).join("\n"),
@@ -175,7 +176,7 @@ export const pieceFaults = (d: Draft, p: Post, n: number, code: string): string[
 };
 // The pieces given here, with nothing drawn for the others.
 export const readPieces = async (slug: string, p: Post, codes: Record<number, string>, more: Extra[] = []) => {
-  const { text, where } = assemble(p.kind, piecesOf(p), codes);
+  const { text, where } = assemble(p.kind, piecesOf(p), codes, p.kind === "carousel" ? p.arts : []);
   return { text, where, wrong: placed(await checkDesign(text, FILE[p.kind], slug, more), where) };
 };
 export const keepPiece = (d: Draft, p: Post, n: number, code: string): Draft => {

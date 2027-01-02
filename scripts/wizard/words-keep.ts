@@ -47,6 +47,9 @@ const rowOf = ({ text, why, agreed }: NoSource): Denied | undefined => {
 };
 const whyOf = ({ said, at }: Denied) => `${said ? DENIED : BESIDE}${at.size ? ` (${[...at].map(([n, yes]) => `${n} ${yes ? "yes" : "no"}`).join(", ")})` : ""}`;
 export const openOf = (memory: Memory, slug: string): Denied[] => memory.noSource(slug).flatMap((l) => rowOf(l) ?? []);
+// Slides that change places take along what was said of words on them. `to`: from the old place to the new one. All else that is kept is by its words.
+export const moveOpen = (memory: Memory, slug: string, to: (n: number) => number) =>
+  memory.keepNoSource(slug, memory.noSource(slug).map((l) => { const r = rowOf(l); return { text: l.text, why: r ? whyOf({ ...r, at: new Map([...r.at].map(([n, yes]) => [to(n), yes])) }) : l.why }; }));
 const unitsOf = (w: Words) => [...(w.kind === "story" ? w.it.lines : w.it.slides).map((_, i) => i + 1), ...(w.kind === "carousel" ? [0] : [])];
 // All texts of a line or slide, with what only the voice says of it, and what of some words is open in them.
 const allTexts = (w: Words, n: number): string[] => behindIn(w, n).map((t) => t.text);

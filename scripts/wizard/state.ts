@@ -63,10 +63,10 @@ export const stateOf = async (memory: Memory, root: string, slug: string): Promi
   const order: Approvable[] = ["words", ...(withPhotos(look) ? ["photos" as const] : []), "look", ...(kind === "story" ? ["voice" as const] : [])];
   const missing = order.findIndex((a) => memory.approval(slug, a)?.print !== now[a]);
   const approved = missing < 0 ? order : order.slice(0, missing), next = missing < 0 ? undefined : order[missing];
-  const steps: StepName[] = ["words", "look", ...(kind === "story" ? ["voice" as const] : []), "preview", "finish"], at = next ? STEP_OF[next] : "finish";
-  // Preview approves nothing by being looked at. So it is open as soon as there is a design to play, whatever is approved.
+  const steps: StepName[] = ["words", "look", ...(kind === "story" ? ["voice" as const, "preview" as const] : []), "finish"], at = next ? STEP_OF[next] : "finish";
+  // Where a post plays nothing is approved by looking. So that page is open as soon as there is a design, whatever is approved.
   const plays = isFile(join(topicDir(root, slug), kind === "story" ? "scenes.tsx" : "slides.tsx"));
-  return { slug, kind, look, order, approved, next, prints: now, steps, at, open: steps.filter((s, i) => (s === "preview" ? plays : i <= steps.indexOf(at))) };
+  return { slug, kind, look, order, approved, next, prints: now, steps, at, open: steps.filter((s, i) => i <= steps.indexOf(at) && s !== "preview" || (plays && s === (kind === "story" ? "preview" : "look"))) };
 };
 // Approves the step as it was shown. `print` comes from the page, so a change made since is not approved unseen.
 export const approve = async (memory: Memory, root: string, slug: string, step: Approvable, print: string, now: Date) => {

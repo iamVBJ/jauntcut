@@ -440,6 +440,8 @@ export class Memory {
 
   // ---- what a person typed ----
   edits = (slug: string): Edit[] => this.all("select n, print, how, at from edits where slug = ? order by id desc", slug).map((r) => ({ n: r.n as number, print: r.print as string, how: r.how as Edit["how"], at: r.at as string }));
+  // For slides that change places: `to` gives the new place of each.
+  moveEdits = (slug: string, to: (n: number) => number) => this.together(() => { for (const r of this.all("select id, n from edits where slug = ?", slug)) this.do("update edits set n = ? where id = ?", to(r.n as number), r.id as number); });
   // The newest of a line counts, so those before it go.
   addEdit = (slug: string, e: Omit<Edit, "at">, now: Date) => this.together(() => {
     this.do("delete from edits where slug = ? and n = ?", slug, e.n);

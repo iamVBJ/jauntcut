@@ -42,7 +42,7 @@ const notes = (c: Card) => c.notes.filter((n) => !/^(no caption yet|\d+ problems
 const nextPart = (d: Detail) => {
   const { card: c } = d, next = nextFor(c), stands = next?.stands ?? plainly(c.stage), byHand = !inWizard(c) || c.phase === "unread" || !c.todo, leads = next && next.to !== `/post/${c.slug}`;
   return `<h2>What to do next</h2><p class="st${isWrong(stands) ? " bad" : ""}">${icon(isWrong(stands) ? "warn" : "info", "s")}<span>${safe(stands.replace(/[\s.:]+$/, ""))}.</span></p>${notes(c)}
-${leads ? `<p class="does">${nextButton(next)}</p>` : ""}${byHand ? `<p class="does">${copy(`Copy the instructions for ${ASSISTANT.name}`, requestFor(d), { quiet: !!leads, icon: "copy" })}</p><p class="soft">Paste it into ${safe(ASSISTANT.program)}. This page updates when ${safe(ASSISTANT.name)} is done.</p>` : ""}`;
+${leads ? `<p class="does">${nextButton(c, next)}</p>` : ""}${byHand ? `<p class="does">${copy(`Copy the instructions for ${ASSISTANT.name}`, requestFor(d), { quiet: !!leads, icon: "copy" })}</p><p class="soft">Paste it into ${safe(ASSISTANT.program)}. This page updates when ${safe(ASSISTANT.name)} is done.</p>` : ""}`;
 };
 
 const fixPart = ({ card: c, fixes }: Detail) => (["Text", "Pictures", "Slides"] as const).map((about) => {
@@ -65,8 +65,8 @@ const handPart = (d: Detail, posted: string, views: boolean) => {
     ? `<h3>Send the ${what} to your phone</h3><p class="soft">${slides ? "The slides are in one folder, already in order." : "The video is in one folder."} Send ${slides ? "them" : "it"} with AirDrop, for example.</p><div class="acts">${act("Show in Finder", "finish/show", { slug: c.slug }, { icon: "folder" })}${howTo(c.slug)}</div>`
     : !inWizard(c)
       ? `<h3>Save all files in one folder</h3>${holds}${copy(`Copy the instructions for ${ASSISTANT.name}`, `Pack the post "${c.title}" for posting by hand: npm run pack ${c.slug}`, { icon: "copy" })}`
-      : c.todo === "files" ? `<h3>Save all files in one folder</h3>${holds}<p>${nextButton(next)}</p>`
-        : `<h3>Review the post and approve it</h3><p class="soft">${c.outside ? "This post was made outside Create post. Approve its steps once, then its files can go in one folder." : "Approve all its steps, then its files can go in one folder."}</p><p>${nextButton(next)}</p>`;
+      : c.todo === "files" ? `<h3>Save all files in one folder</h3>${holds}<p>${nextButton(c, next)}</p>`
+        : `<h3>Review the post and approve it</h3><p class="soft">${c.outside ? "This post was made outside Create post. Approve its steps once, then its files can go in one folder." : "Approve all its steps, then its files can go in one folder."}</p><p>${nextButton(c, next)}</p>`;
   const steps: { html: string; id?: string }[] = [
     { html: files },
     { html: `<h3>${slides ? "Select all slides in Instagram and paste the caption" : "Select the video in the app and paste the caption"}</h3>${shortened(h.caption, "the whole caption")}${copy("Copy the caption", h.caption, { quiet: true, icon: "copy" })}` },

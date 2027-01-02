@@ -199,7 +199,7 @@ const findInWizard = async (ctx: Ctx, url: URL, { modules, settings, styles, ser
     const real = file && MEDIA.test(file.type) ? really(root, file.file, ...OWN.map((f) => join(f, a))) : undefined;
     return real ? { file: real, type: file!.type } : undefined;
   }
-  if (!state.open.includes(b)) return { to: at };
+  if (!state.open.includes(b)) return { to: b === "preview" && state.open.includes("look") && !state.steps.includes(b) ? `/create/${a}/look` : at }; // an address from before carousels had one page for both
   const shown = await modules[b].page(ctx, { slug: a, query }), wrong = styleWrong(root, a);
   return { html: wizardPage(b, wrong ? { ...shown, body: `${note(`${safe(wrong)}.`, "warn")}${shown.body}` } : shown, await standing(ctx, a)) };
 };

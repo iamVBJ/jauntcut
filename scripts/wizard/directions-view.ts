@@ -8,7 +8,7 @@ import type { Idea } from "../idea-rules";
 import { icon, type IconName } from "../look/icons";
 import { big } from "./idea-view";
 import { toAdd, toShelf } from "./study-add";
-import { STEP } from "./types";
+import { STEP, stepName } from "./types";
 import { act, facts, field, group, link, more, NEXT, safe, tag, toLink } from "./ui";
 
 export const KIND = { story: "Video", carousel: "Carousel" } as const;
@@ -34,7 +34,7 @@ const frame = (p: Plan, x: Part, i: number, { id, root, language, past }: Track)
 const across = (p: Plan) => { const n = p.parts.length; return Math.ceil(n / Math.ceil(n / (p.kind === "story" ? 6 : 7))); };
 const waitsFor = (p: Plan) => {
   const n = emptyIn(p).length;
-  return p.busy && n ? `<p class="waits">${icon("clock", "s")}<span>${many(n, partOf(p))} ${n === 1 ? "has" : "have"} no photo yet. The photo site is busy. Jauntcut searches again in the ${STEP.look} step.</span></p>` : "";
+  return p.busy && n ? `<p class="waits">${icon("clock", "s")}<span>${many(n, partOf(p))} ${n === 1 ? "has" : "have"} no photo yet. The photo site is busy. Jauntcut searches again in the ${stepName("look", p.kind)} step.</span></p>` : "";
 };
 type Fact = readonly [IconName, string, string | undefined];
 const labelled = (all: Fact[], is = "") => `<ul class="df${is}">${all.map(([which, label, text]) => (text ? `<li>${icon(which)}<span><small>${label}</small>${safe(text)}</span></li>` : "")).join("")}</ul>`;

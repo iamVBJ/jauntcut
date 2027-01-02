@@ -193,8 +193,10 @@ test("two posts with one title are told apart, and an idea that is a post alread
 });
 
 const plain = (html: string) => html.replace(/<br>/g, ", ").replace(/<[^>]+>/g, "|").replace(/\|[|\s]*/g, "|");
-const cardsOn = (html: string) => Object.fromEntries([...html.matchAll(/<article class="m">.*?<\/article>/gs)].map(([c]) => [/href="\/post\/([^"]+)"/.exec(c)![1], c]));
-// The one next step of a card, or of the page of a post: where it leads, and what its button says.
+const cardsOn = (html: string) => Object.fromEntries([...html.matchAll(/<article class="m">.*?<\/article>/gs)].map(([c]) => [/<a class="card" href="\/(?:post|create)\/([^"/]+)/.exec(c)![1], c]));
+// Where a card leads: all of it is this one link, and it has no button.
+const leadsTo = (html = "") => { assert.doesNotMatch(html.replace(/<details class="menu".*?<\/details>/s, ""), /class="b[ "]/); return /<a class="card" href="([^"]+)"/.exec(html)?.[1]; };
+// The one next step on the page of a post: where it leads, and what its button says.
 const nextIn = (html = "") => { const m = /<p class="does"><a class="b(?: q)?" href="([^"]+)"[^>]*>(?:<svg.*?<\/svg>)?<span>([^<]+)/s.exec(html); return m ? [m[1], m[2]] : undefined; };
 
 test("posts with one title are told apart in words where the files tell, and by their folder only where they don't", async () => {
@@ -209,18 +211,18 @@ test("each post says what is next, where the wizard opens or where it is posted,
   put({ "topics/empty/story.ts": story("empty", { lines: [] }), "topics/calm/story.ts": story("calm", clean), "topics/broken/story.ts": "export const story = {", "topics/coast/reel.ts": 'export const reel = { slug: "coast", clips: [] };' });
   w.memory.addIdeas([{ title: "Monk", hook: "h", turn: "t", questions: [], now: { why: "w", date: "2027-01-08" }, sources: [], scores: { surprise: 1, map: 1, now: 1, fresh: 1 } } as never], { list: "2026-12-29", from: "list" });
   await approved(w, "calm", "words");
-  const { html } = await page("/"), on = cardsOn(html), next = (slug: string) => nextIn(on[slug]);
-  assert.deepEqual(next("tide"), ["/create/tide/words", "Fix text"]);
-  assert.deepEqual(next("empty"), ["/create/empty/words", "Write text"]);
-  assert.deepEqual(next("visa"), ["/create/visa/words", "Write text"]);
-  assert.deepEqual(next("calm"), ["/create/calm/words", "Fix text"]); // approved, and too short all the same
+  const { html } = await page("/"), on = cardsOn(html), next = (slug: string) => leadsTo(on[slug]);
+  assert.equal(next("tide"), "/create/tide/words");
+  assert.equal(next("empty"), "/create/empty/words");
+  assert.equal(next("visa"), "/create/visa/words");
+  assert.equal(next("calm"), "/create/calm/words"); // approved, and too short all the same
   put({ "topics/calm/story.ts": sound("calm") });
   await approved(w, "calm", "words");
-  assert.deepEqual(nextIn(cardsOn((await page("/")).html).calm), ["/create/calm", "Make design"]);
+  assert.equal(leadsTo(cardsOn((await page("/")).html).calm), "/create/calm");
   assert.equal((await page("/create/calm")).headers.location, "/create/calm/look"); // the same step
-  assert.deepEqual(next("coast"), ["/post/coast", "Open post"]); // a reel has no wizard
+  assert.equal(next("coast"), "/post/coast"); // a reel has no wizard
   assert.match(html, /<section class="lost".*?<a class="card" href="\/post\/broken">.*?<p class="fix">This post can’t be read/s);
-  assert.match((await page("/post/tide")).html, /href="\/create\/tide\/words">(<svg.*?<\/svg>)<span>Fix text/);
+  assert.match((await page("/post/tide")).html, /href="\/create\/tide\/words">(<svg.*?<\/svg>)<span>Resume/);
   assert.ok(html.lastIndexOf('<article class="m">') < html.indexOf('<section class="soon"'));
 });
 
@@ -230,7 +232,7 @@ test("a post that was only begun has its opening line, and is not said to have t
   const on = cardsOn((await page("/")).html);
   for (const slug of ["calm", "town"]) {
     const { html } = await page(`/post/${slug}`);
-    assert.deepEqual([nextIn(on[slug]), /No text yet/.test(on[slug]), /to fix/.test(on[slug])], [[`/create/${slug}/words`, "Write text"], true, false], slug);
+    assert.deepEqual([leadsTo(on[slug]), /No text yet/.test(on[slug]), /to fix/.test(on[slug])], [`/create/${slug}/words`, true, false], slug);
     assert.match(html, /<b>Text<\/b><span>Not written yet<\/span>/, slug);
     assert.doesNotMatch(html, /class="todo"|to fix/, slug);
   }
@@ -613,7 +615,7 @@ test("the steps say which are done, which one this is and which are not open yet
   assert.deepEqual(await way("/create"), ["Idea*", "Outline, not open yet", "Research, not open yet", "Design, not open yet", "Voice, not open yet", "Preview, not open yet", "Final files, not open yet"]);
   assert.deepEqual(await way("/create/tide/words"), [...back("tide"), "Research*", "Design /create/tide/look", "Voice, not open yet", "Preview, not open yet", "Final files, not open yet"]);
   assert.deepEqual(await way("/create/tide/look"), [...back("tide"), "Research, done /create/tide/words", "Design*", "Voice, not open yet", "Preview, not open yet", "Final files, not open yet"]);
-  assert.deepEqual(await way("/create/visa/words"), [...back("visa"), "Research*", "Design, not open yet", "Preview, not open yet", "Final files, not open yet"]); // a carousel has no voice
+  assert.deepEqual(await way("/create/visa/words"), [...back("visa"), "Research*", "Slides, not open yet", "Final files, not open yet"]); // a carousel has no voice, and one page for its design and its preview
   // Known which idea it came from: that one and its directions can be gone back to, with the post's own steps on top.
   const [id, other] = w.memory.addIdeas([{ title: "x" }, { title: "y" }] as never[], { list: "2026-12-29", from: "list" });
   w.memory.keepPost({ slug: "tide", idea: id, started: NOW.toISOString() });
@@ -886,40 +888,39 @@ test("on a card and on the page of a post, how it stands and what is next are ab
   const told = (more: Partial<Card>) => {
     const c = { slug: "tide", kind: "story", phase: "making", title: "Tide", stage: "ready for its video", next: "", notes: [], pictures: still, older: [], count: 6, todo: "files", ...more } as Card;
     const card = cardsOn(postsPage([c], undefined, [], "2026-12-30")).tide, side = /<h2>What to do next<\/h2>.*?<\/section>/s.exec(detailPage({ card: c, steps: [], fixes: [], video: false, says: [], packed: false, posted: false }))![0];
-    const stands = (html: string) => /<p class="st[^"]*">.*?<span>([^<]*)<\/span><\/p>/s.exec(html)![1], says = stands(card), [to, next] = nextIn(card)!;
+    const stands = (html: string) => /<p class="st[^"]*">.*?<span>([^<]*)<\/span><\/p>/s.exec(html)![1], says = stands(card), to = leadsTo(card)!;
     assert.equal(stands(side), `${says}.`); // the same on its page
-    assert.deepEqual(nextIn(side), [to, next]);
+    assert.deepEqual(nextIn(side), [to, "Resume"]);
     assert.match(side, /<a class="b" /, "the main button there");
-    return [says, next, to.replace("/create/tide", "")];
+    return [says, to.replace("/create/tide", "")];
   };
   const FAULTS = "7 problems in the script, though its voice is recorded: npm run script tide", VIDEO = "topics/tide/scenes.tsx changed after the video was made", SLIDES = "topics/tide/slides.tsx changed after the slides were exported";
   const passed = "its stills have not passed since it last changed", none = "designed, no stills yet", quiet = "its stills passed, with estimated times", other = "its stills passed, and its voice is for other words or another speaker", late = "its voice is recorded, so the times have changed", sounds = "the sounds it asks for are not mixed for it as it is", ready = "ready for its video", faulty = "its video has not passed its last check";
-  for (const [more, says, next, to] of [
+  for (const [more, says, to] of [
     // the text
-    [{ stage: "started, no lines written yet", count: 0, todo: "words" }, "No text yet", "Write text", "/words"], [{ stage: VIDEO, count: 0, todo: "words" }, "No text yet", "Write text", "/words"],
-    [{ stage: "1 problem in the script", todo: "words" }, "1 thing to fix in the text", "Fix text", "/words"], [{ stage: passed, notes: ["no caption yet: it goes in post.ts", FAULTS] }, "7 things to fix in the text", "Fix text", "/words"],
-    [{ kind: "carousel", stage: "can't be packed: 21 slides, needs 2 to 20" }, "Not ready to post: 21 slides, needs 2 to 20", "Fix slide count", "/words"],
-    ...["the script is ready", none, passed, quiet, late, ready, VIDEO, faulty].map((stage) => [{ stage, todo: "words" }, "Text written, not approved yet", "Review text", ""]),
+    [{ stage: "started, no lines written yet", count: 0, todo: "words" }, "No text yet", "/words"], [{ stage: VIDEO, count: 0, todo: "words" }, "No text yet", "/words"],
+    [{ stage: "1 problem in the script", todo: "words" }, "1 thing to fix in the text", "/words"], [{ stage: passed, notes: ["no caption yet: it goes in post.ts", FAULTS] }, "7 things to fix in the text", "/words"],
+    [{ kind: "carousel", stage: "can't be packed: 21 slides, needs 2 to 20" }, "Not ready to post: 21 slides, needs 2 to 20", "/words"],
+    ...["the script is ready", none, passed, quiet, late, ready, VIDEO, faulty].map((stage) => [{ stage, todo: "words" }, "Text written, not approved yet", ""]),
     // the photos and the design
-    ...["the script is ready", passed, ready].map((stage) => [{ stage, todo: "photos" }, "Photos not approved yet", "Choose photos", ""]),
-    [{ stage: "the script is ready", todo: "look" }, "Text ready, no design yet", "Make design", ""], [{ kind: "carousel", stage: "the words are ready", todo: "look" }, "Text ready, no design yet", "Make design", ""], [{ stage: "it needs its map", todo: "look" }, "The map is missing", "Review design", "/look"],
-    [{ stage: none, todo: "look", pictures: [] }, "Design ready, no pictures yet", "Make pictures", "/look"], [{ stage: none, pictures: [], unchecked: true }, "Design ready, no pictures yet", "Make pictures", "/look"], [{ stage: passed, todo: "look" }, "The automatic check of the pictures is not done yet", "Check pictures", "/look"],
-    ...["look", "files"].flatMap((todo) => [passed, VIDEO].map((stage) => [{ stage, todo, unchecked: true, failed: true }, "The pictures have problems", "Fix pictures", "/look"])),
-    ...[[], still].map((pictures) => [{ kind: "carousel", stage: "designed, not looked at yet", todo: "look", pictures }, "Design ready to check", "Review design", "/look"]),
-    ...[quiet, other, sounds, ready, VIDEO, faulty].map((stage) => [{ stage, todo: "look" }, "Design not approved yet", "Review design", ""]), [{ kind: "carousel", stage: "drawn, not exported yet", todo: "look" }, "Design not approved yet", "Review design", ""],
-    ...["look", "files"].map((todo) => [{ stage: VIDEO, todo, unchecked: true }, "The pictures need the automatic check", "Check pictures", "/look"]),
+    ...["the script is ready", passed, ready].map((stage) => [{ stage, todo: "photos" }, "Photos not approved yet", ""]),
+    [{ stage: "the script is ready", todo: "look" }, "Text ready, no design yet", ""], [{ kind: "carousel", stage: "the words are ready", todo: "look" }, "Text ready, no design yet", ""], [{ stage: "it needs its map", todo: "look" }, "The map is missing", "/look"],
+    [{ stage: none, todo: "look", pictures: [] }, "Design ready, no pictures yet", "/look"], [{ stage: none, pictures: [], unchecked: true }, "Design ready, no pictures yet", "/look"], [{ stage: passed, todo: "look" }, "The automatic check of the pictures is not done yet", "/look"],
+    ...["look", "files"].flatMap((todo) => [passed, VIDEO].map((stage) => [{ stage, todo, unchecked: true, failed: true }, "The pictures have problems", "/look"])),
+    ...[[], still].map((pictures) => [{ kind: "carousel", stage: "designed, not looked at yet", todo: "look", pictures }, "Design ready to check", "/look"]),
+    ...[quiet, other, sounds, ready, VIDEO, faulty].map((stage) => [{ stage, todo: "look" }, "Design not approved yet", ""]), [{ kind: "carousel", stage: "drawn, not exported yet", todo: "look" }, "Slides not approved yet", ""],
+    ...["look", "files"].map((todo) => [{ stage: VIDEO, todo, unchecked: true }, "The pictures need the automatic check", "/look"]),
     // the voice
-    [{ stage: quiet, todo: "voice" }, "Pictures ready, no recording yet", "Record voice", "/voice"], [{ stage: other, todo: "voice" }, "Pictures ready, the recording is not of this text or voice", "Record again", "/voice"], [{ stage: late, todo: "voice", unchecked: true }, "Recording ready, the pictures need the automatic check", "Check pictures", "/voice"],
-    ...["voice", "files"].map((todo) => [{ stage: sounds, todo }, "Background sounds not added yet", "Add sounds", "/voice"]), [{ stage: ready, todo: "voice" }, "Voice not approved yet", "Review voice", "/voice"],
-    ...[passed, VIDEO, faulty].map((stage) => [{ stage, todo: "voice", unchecked: true }, "Voice not approved yet", "Review voice", "/voice"]),
-    ...[none, passed, VIDEO].map((stage) => [{ stage, todo: "voice", silent: true }, "No recording yet", "Record voice", "/voice"]), // nothing is there to review
+    [{ stage: quiet, todo: "voice" }, "Pictures ready, no recording yet", "/voice"], [{ stage: other, todo: "voice" }, "Pictures ready, the recording is not of this text or voice", "/voice"], [{ stage: late, todo: "voice", unchecked: true }, "Recording ready, the pictures need the automatic check", "/voice"],
+    ...["voice", "files"].map((todo) => [{ stage: sounds, todo }, "Background sounds not added yet", "/voice"]), [{ stage: ready, todo: "voice" }, "Voice not approved yet", "/voice"],
+    ...[passed, VIDEO, faulty].map((stage) => [{ stage, todo: "voice", unchecked: true }, "Voice not approved yet", "/voice"]),
+    ...[none, passed, VIDEO].map((stage) => [{ stage, todo: "voice", silent: true }, "No recording yet", "/voice"]), // nothing is there to review
     // the finished files
-    [{ stage: ready }, "Ready to make the video", "Make video", ""], [{ kind: "carousel", stage: "drawn, not exported yet" }, "Design ready, slides not made yet", "Make slides", ""],
-    [{ stage: VIDEO }, "Out of date: its design changed after the video was made", "Make video again", ""], [{ kind: "carousel", stage: SLIDES }, "Out of date: its design changed after the slides were made", "Make slides again", ""], [{ stage: faulty }, "The finished video has not passed the automatic check", "Make video again", ""],
-    [{ stage: "its video is made, and it has no caption yet" }, "Video ready, caption missing", "Write caption", "/finish"], [{ stage: "can't be packed: no caption" }, "Not ready to post: no caption is written yet", "See problem", "/finish"],
-  ] as [Partial<Card>, string, string, string][]) {
-    assert.deepEqual(told(more), [says, next, to], JSON.stringify(more));
-    assert.ok(next.split(" ").length <= 3 && next.length <= 17, next); // buttons of one width stand under each other
+    [{ stage: ready }, "Ready to make the video", ""], [{ kind: "carousel", stage: "drawn, not exported yet" }, "Design ready, slides not made yet", ""],
+    [{ stage: VIDEO }, "Out of date: its design changed after the video was made", ""], [{ kind: "carousel", stage: SLIDES }, "Out of date: its design changed after the slides were made", ""], [{ stage: faulty }, "The finished video has not passed the automatic check", ""],
+    [{ stage: "its video is made, and it has no caption yet" }, "Video ready, caption missing", "/finish"], [{ stage: "can't be packed: no caption" }, "Not ready to post: no caption is written yet", "/finish"],
+  ] as [Partial<Card>, string, string][]) {
+    assert.deepEqual(told(more), [says, to], JSON.stringify(more));
     if (!/^(1 problem|can't be packed|topics)/.test(more.stage!)) assert.ok(code.includes(more.stage!), more.stage!);
   }
 });
@@ -937,30 +938,30 @@ test("each step page says which step of how many it is, in the words of the step
   const w = await wizard(), count = async (path: string) => /<p class="of">.*?<\/p>/s.exec((await w.page(path)).html)![0].replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
   assert.equal(await count("/create"), "|New post|Idea| Step 1 of 7|");
   assert.match(await count("/create/tide/words"), /\|Research\| Step 3 of 7\|$/);
-  assert.match(await count("/create/visa/words"), /\|Research\| Step 3 of 6\|$/); // no voice
+  assert.match(await count("/create/visa/words"), /\|Research\| Step 3 of 5\|$/); // no voice, and no preview of its own
   assert.match((await w.page("/create/tide/words")).html, /<title>Research: /);
 });
 
 test("pictures that changed since their check are checked before a video is made, and a post made elsewhere is approved first", async () => {
   const w = await wizard(), { put, page } = w;
   put({ "topics/calm/story.ts": sound("calm"), "topics/calm/scenes.tsx": "export {}", "out/stories/calm/1.png": "p" });
-  const next = async (slug: string) => nextIn(cardsOn((await page("/")).html)[slug]);
+  const next = async (slug: string) => { const c = cardsOn((await page("/")).html)[slug]; return [leadsTo(c), /<p class="st[^"]*">.*?<span>([^<]*)/s.exec(c)![1]]; }, unchecked = ["/create/calm/look", "The automatic check of the pictures is not done yet"];
   await approved(w, "calm", "words");
-  assert.deepEqual(await next("calm"), ["/create/calm/look", "Check pictures"]);
+  assert.deepEqual(await next("calm"), unchecked);
   await approved(w, "calm", "look", "voice");
-  assert.deepEqual(await next("calm"), ["/create/calm/look", "Check pictures"]);
-  assert.match((await page("/post/calm")).html, /<a class="b" href="\/create\/calm\/look"><svg.*?<\/svg><span>Check pictures<\/span><\/a>/s);
+  assert.deepEqual(await next("calm"), unchecked);
+  assert.match((await page("/post/calm")).html, /<a class="b" href="\/create\/calm\/look"><svg.*?<\/svg><span>Resume<\/span><\/a>/s);
   // They were checked as they are and something is wrong: checking them again would only say so again.
   put({ "out/stories/calm/failed.txt": "2. too dark\n" });
-  assert.deepEqual(await next("calm"), ["/create/calm/look", "Fix pictures"]);
+  assert.deepEqual(await next("calm"), ["/create/calm/look", "The pictures have problems"]);
   const shown = bodyOf((await page("/post/calm")).html);
-  assert.match(shown, /<span>The pictures have problems\.<\/span>.*<a class="b" href="\/create\/calm\/look"><svg.*?<\/svg><span>Fix pictures<\/span><\/a>.*<h3>Pictures<\/h3>.*Too dark/s);
+  assert.match(shown, /<span>The pictures have problems\.<\/span>.*<a class="b" href="\/create\/calm\/look"><svg.*?<\/svg><span>Resume<\/span><\/a>.*<h3>Pictures<\/h3>.*Too dark/s);
   assert.doesNotMatch(shown, /Changed since|need the automatic check/);
   put({ "topics/calm/scenes.tsx": "export {}" }); // saved again since, so what that check said counts no more
-  assert.deepEqual(await next("calm"), ["/create/calm/look", "Check pictures"]);
+  assert.deepEqual(await next("calm"), unchecked);
   rmSync(join(w.root, "out/stories/calm/failed.txt"));
   put({ "out/stories/calm/checked.txt": "" });
-  assert.deepEqual(await next("calm"), ["/create/calm/voice", "Record voice"]); // its voice is approved here without a recording, and no video is made of that
+  assert.deepEqual(await next("calm"), ["/create/calm/voice", "Pictures ready, no recording yet"]); // its voice is approved here without a recording, and no video is made of that
 });
 
 test("every job in the bar leads to where it belongs", async () => {

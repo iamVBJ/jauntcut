@@ -26,7 +26,7 @@ import { postedActions, postedPart } from "./posted";
 import { free, inDays, losesNotes, notApproved, notConnected, plain, refuseFor, said, stillsWrong, unfit, voiceStands, wentWrong, whys, type Why, working } from "./stands";
 import { type State, stateOf } from "./state";
 import { putWhole } from "./takes";
-import { type Action, type Body, type Ctx, Refused, STEP, type StepModule, text } from "./types";
+import { type Action, type Body, type Ctx, Refused, STEP, stepName, type StepModule, text } from "./types";
 import { act, bottomBar, choose, field, group, head, jobBox, more, note, safe, split } from "./ui";
 
 const FILM = "Making the video", SLIDES = "Making the slides", PACK = "Putting all files in one folder", FOLDER = "Save files";
@@ -59,7 +59,7 @@ const stand = async (ctx: Ctx, slug: string): Promise<Stand> => {
   if (kind === "carousel") {
     const carousel = await loadCarousel(root, slug), dir = join(root, "out", "carousels", slug);
     const real = st.look === "photos", wrong = checkCarousel(carousel, today, real ? "apart" : "asked").problems.map((p) => ({ says: plain(p), to: `/create/${slug}/words`, label: `Open ${STEP.words}` }));
-    if (real) wrong.push(...altsMissing(root, slug, carousel).map((p) => ({ says: plain(p), to: `/create/${slug}/look`, label: `Open ${STEP.look}` })));
+    if (real) wrong.push(...altsMissing(root, slug, carousel).map((p) => ({ says: plain(p), to: `/create/${slug}/look`, label: `Open ${stepName("look", kind)}` })));
     const count = there ? readdirSync(dir).filter((f) => /^\d+\.jpg$/.test(f)).length : 0;
     return { slug, st, post, carousel, shut: [...closed, ...old, ...wrong], ...whole(unchanged && has(`out/carousels/${slug}/caption.txt`) && count === carousel.slides.length) };
   }

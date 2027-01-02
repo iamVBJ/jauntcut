@@ -21,7 +21,7 @@ import { cantSay } from "./line-takes";
 import { LOST } from "./series-number";
 import { approve, stateOf } from "./state";
 import { inPlace, recordedAt, setAside } from "./takes";
-import { type Ctx, LINE_VOICE, Refused, STEP, type StepModule, text } from "./types";
+import { type Ctx, LINE_VOICE, Refused, STEP, stepName, type StepModule, text } from "./types";
 import type { IconName } from "../look/icons";
 import { act, bottomBar, facts, head, jobBox, more, NEXT, note, safe, sound, split, toLink } from "./ui";
 
@@ -70,7 +70,7 @@ const changeStory = async (ctx: Ctx, slug: string, was: string, change: (s: Stor
 export const voiceWith = (ask: (key: string) => Promise<Plan>): StepModule => ({
   async page(ctx, { slug = "" }) {
     const at = `/create/${safe(slug)}`;
-    if (wizardKind(ctx.root, slug) !== "story") return { title: "Voice", body: note(`Carousels have no voice. <a href="${at}/preview">Open the preview</a>`) };
+    if (wizardKind(ctx.root, slug) !== "story") return { title: "Voice", body: note(`Carousels have no voice. <a href="${at}/look">Open ${stepName("look", "carousel")}</a>`) };
     const { s, st, v, ready, speaking, shut: others, plan, wanted, credits, lines } = await read(ctx, slug), job = working(ctx, slug), about = `about ${credits.toLocaleString("en-US")}`, language = NAMES[s.language ?? "en"], who = s.voice.name;
     const lost = losesNotes(ctx.root, slug, "story.ts") ? LOST : "", was = versionIn(ctx.root, slug, "story.ts"), shut = [...others, ...plan];
     const kept = planOf(ctx.memory.choices()), own = saysPaid(ctx.memory.choices()), given = { slug, words: st.prints.words, narrator: s.voice.id };

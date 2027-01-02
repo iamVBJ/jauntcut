@@ -8,10 +8,11 @@ import { lookJobs } from "./look-jobs";
 import { directionsJobs } from "./directions-jobs";
 import { learnJobs } from "./learn-jobs";
 import type { JobKind } from "./types";
+import { orderJob } from "./order-job";
 import { studyJobs } from "./study-jobs";
 import { wordsJobs } from "./words-jobs";
 
-export const JOBS: JobKind[] = [...ideaJobs, ...directionsJobs, ...aheadJobs, ...wordsJobs, ...checkJobs, ...lookJobs, ...finishJobs, ...studyJobs, ...learnJobs];
+export const JOBS: JobKind[] = [...ideaJobs, ...directionsJobs, ...aheadJobs, ...wordsJobs, ...checkJobs, ...lookJobs, orderJob, ...finishJobs, ...studyJobs, ...learnJobs];
 export const jobKind = (name: string): JobKind => {
   const k = JOBS.find((j) => j.name === name);
   if (!k) throw new Error(`no job called ${name}`);

@@ -101,7 +101,8 @@ test("Preview opens as soon as there is a design, whatever is approved, and is n
   assert.deepEqual(await at(), ["finish", true]);
   rmSync(join(w.root, "topics/tide/scenes.tsx"));
   assert.equal((await w.state()).open.includes("preview"), false);
-  assert.deepEqual((await world({ kind: "carousel" }).state()).steps, ["words", "look", "preview", "finish"]);
+  assert.deepEqual((await world({ kind: "carousel" }).state()).steps, ["words", "look", "finish"]); // its slides are played where they are changed
+  await assert.rejects(world({ kind: "carousel" }).page(), /Carousels have no preview\. Open their slides/);
 });
 
 test("the page shows the player sealed off, and what belongs to each line beside it", async () => {
@@ -263,29 +264,27 @@ test("typed in Words, it is saved and nothing is approved or drawn", async () =>
 
 test("a source left unticked in Preview is a No: its new words are open, and the text is not approved by itself", async () => {
   const two: Story = { ...WHOLE, lines: WHOLE.lines.map((l, i) => (i === 3 ? { caption: "Trees there had drowned that winter. Then the shore sank." } : l)), sources: [WHOLE.sources[0], { claim: "The shore sank", url: B, backs: ["the shore sank"], checked: TODAY }] };
-  const cards: Carousel = { ...SLIDES, slides: SLIDES.slides.map((s, i) => (i === 1 ? { ...s, words: { title: "Take the train", how: "Trains leave each hour, and you pay in cash." } } : s)), facts: [{ url: A, backs: ["Trains leave each hour"], checked: TODAY }, { url: B, backs: ["you pay in cash"], checked: TODAY }] };
-  const ready = async (kind: "story" | "carousel") => { const w = world(kind === "story" ? { story: two } : { kind, carousel: cards }); assert.deepEqual(judge(await w.words(), TODAY).problems, []); await w.agreeAll(); await w.ok("words", "look"); return w; };
+  const ready = async () => { const w = world({ story: two }); assert.deepEqual(judge(await w.words(), TODAY).problems, []); await w.agreeAll(); await w.ok("words", "look"); return w; };
   const open = async (w: Awaited<ReturnType<typeof ready>>) => toldOf(w.memory, "tide", judge(await w.words(), TODAY).alone).filter((t) => !t.agreed).map((t) => t.text);
-  for (const [kind, n, given, words] of [
-    ["story", 4, { caption: "Trees there had drowned that winter. Then the king was murdered." }, "the king was murdered"],
-    ["story", 4, { caption: "The king was murdered that day. Trees there had drowned that winter." }, "The king was murdered that day"],
-    ["carousel", 2, { "w-title": "Take the train", "w-how": "Trains leave each hour, and clerks check a card." }, "clerks check a card"],
-  ] as ["story" | "carousel", number, object, string][]) {
-    const w = await ready(kind), r = await w.type(n, given);
+  for (const [n, given, words] of [
+    [4, { caption: "Trees there had drowned that winter. Then the king was murdered." }, "the king was murdered"],
+    [4, { caption: "The king was murdered that day. Trees there had drowned that winter." }, "The king was murdered that day"],
+  ] as [number, object, string][]) {
+    const w = await ready(), r = await w.type(n, given);
     assert.deepEqual([r.go, (await w.state()).approved.includes("words"), await open(w)], ["/create/tide/words", false, [words]]);
     // Ticked, nothing is asked and the text stays approved.
-    const yes = await ready(kind), at = leansOn(await yes.words(), n).findIndex((l) => l.url === B);
+    const yes = await ready(), at = leansOn(await yes.words(), n).findIndex((l) => l.url === B);
     assert.equal((await yes.type(n, { ...given, still: [String(at)] })).go, undefined);
     assert.deepEqual([(await yes.state()).approved.includes("words"), await open(yes)], [true, []]);
     // "No facts in it" answers for them, and a number needs its source here too.
-    const none = await ready(kind);
+    const none = await ready();
     assert.equal((await none.type(n, { ...given, still: ["nofact"] })).go, undefined);
     assert.deepEqual([(await none.state()).approved.includes("words"), await open(none)], [true, []]);
   }
-  const w = await ready("story");
+  const w = await ready();
   await assert.rejects(w.type(4, { caption: "Trees there had drowned that winter. Then the land fell two metres.", still: ["nofact"] }), /“two metres” has no source/);
   // One ticked and one not: the ticked page does not take the words of the other.
-  const both = await ready("story");
+  const both = await ready();
   assert.equal((await both.type(4, { caption: "The king was murdered, but trees drowned that winter.", still: [String(leansOn(await both.words(), 4).findIndex((l) => l.url === A)), String(leansOn(await both.words(), 4).findIndex((l) => l.sort === "answer"))] })).go, "/create/tide/words");
   assert.deepEqual(await open(both), ["The king was murdered"]);
 });
@@ -303,17 +302,15 @@ test("words changed meanwhile, or a job at work on the post, are never written o
 
 // ---- one yes ----
 test("one yes is for the look and the voice, never past what is not right yet", async () => {
-  const w = world({ kind: "carousel", carousel: SLIDES }), yes = async () => previewStep.actions.right(w.ctx, { slug: "tide", look: (await w.state()).prints.look });
+  const w = world({ story: WHOLE }), yes = async () => { const { look, voice } = (await w.state()).prints; return previewStep.actions.right(w.ctx, { slug: "tide", look, voice }); };
   await assert.rejects(yes(), Refused); // the words first
   await w.ok("words");
   await assert.rejects(yes(), Refused); // never drawn
   assert.deepEqual((await w.state()).approved, ["words"]);
-  for (const n of [1, 2, 3, 4, 5]) w.put(`out/carousels/tide/${n}.jpg`, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, n]));
-  assert.match(await w.page(), /data-do="preview\/right"/);
-  await assert.rejects(async () => previewStep.actions.right(w.ctx, { slug: "tide", look: "older" }), Refused); // of a page from before a change
-  assert.deepEqual([await yes(), (await w.state()).next], [{ go: "/create/tide/finish" }, undefined]);
-  assert.match(await w.page(), /<a class="b" href="[^"]+\/finish">/);
-  assert.equal(barOf(await w.page()), "You approved these slides | main: Next");
+  for (let n = 1; n <= WHOLE.lines.length; n++) w.put(`out/stories/tide/${n}.png`, "x");
+  w.put("out/stories/tide/checked.txt", "passed");
+  await assert.rejects(async () => previewStep.actions.right(w.ctx, { slug: "tide", look: "older", voice: (await w.state()).prints.voice }), Refused); // of a page from before a change
+  assert.deepEqual([await yes(), (await w.state()).approved, w.runs], [{ go: "/create/tide/voice" }, ["words", "look"], []]);
 });
 
 test("a voice that is not recorded is where it goes on to, and nothing is recorded by the yes", async () => {
@@ -328,49 +325,4 @@ test("a drawn post offers no photos, and none can be put in", async () => {
   await w.ok("words");
   assert.doesNotMatch(await w.page(), /Replace the photo|Find a photo/);
   await assert.rejects(async () => previewStep.actions.put(w.ctx, { slug: "tide", print: "x" }), /uses drawings, so it has no photos/);
-});
-
-test("a photo that was swapped is put in with one press, which agrees to that photo and has it drawn", async () => {
-  const w = world({ kind: "carousel", look: "photos", carousel: SLIDES }), photo = { id: "commons-1", title: "Bay", by: "Ann", from: "Wikimedia Commons", page: "https://commons.wikimedia.org/x", licence: "CC BY 4.0", licenceUrl: "https://creativecommons.org/licenses/by/4.0", width: 3000, height: 4000, people: false };
-  const design = `const NAME = "slide-1";\n`;
-  for (const [f, body] of [["topics/tide/slides.tsx", design], ["topics/tide/photos.json", JSON.stringify({ "slide-1": photo })], ["public/tide/photos/slide-1.jpg", "x"]]) w.put(f, body);
-  await w.ok("words", "photos");
-  assert.doesNotMatch(await w.page(), /Update the preview/);
-  // As photos.ts leaves it: the new one under a name of its own, and the old one off the list.
-  w.put("topics/tide/photos.json", JSON.stringify({ "slide-1a": { ...photo, id: "commons-2" } }));
-  w.put("public/tide/photos/slide-1a.jpg", "y");
-  assert.match(await w.page(), /Your new photo is saved but not in the preview yet.*data-do="preview\/put"/s);
-  await assert.rejects(async () => previewStep.actions.put(w.ctx, { slug: "tide", print: "older" }), Refused);
-  const r = await previewStep.actions.put(w.ctx, { slug: "tide", print: (await w.state()).prints.photos });
-  assert.deepEqual([typeof r.job, r.go, (await w.state()).approved], ["number", undefined, ["words", "photos"]]);
-  assert.match(readFileSync(join(w.root, "topics/tide/slides.tsx"), "utf8"), /"slide-1a"/);
-});
-
-test("what each slide of photos shows is asked for beside it, once it is drawn", async () => {
-  const w = world({ kind: "carousel", look: "photos", carousel: SLIDES });
-  w.put("topics/tide/photos.json", JSON.stringify({ "slide-1": { id: "commons-1", title: "Bay", by: "Ann", from: "Wikimedia Commons", page: "https://commons.wikimedia.org/x", licence: "CC BY 4.0", licenceUrl: "https://creativecommons.org/licenses/by/4.0", width: 3000, height: 4000, people: false } }));
-  w.put("public/tide/photos/slide-1.jpg", "x");
-  await w.ok("words", "photos");
-  assert.doesNotMatch(await w.page(), /look\/describe|look\/tell/);
-  for (const n of [1, 2, 3, 4, 5]) w.put(`out/carousels/tide/${n}.jpg`, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, n]));
-  const html = await w.page();
-  assert.equal(html.match(/data-do="look\/describe"/g)?.length, 5);
-  assert.match(html, /data-do="look\/tell"/);
-  assert.doesNotMatch(html, /data-do="preview\/right"/);
-});
-
-test("photos named by hand can't be tied to a slide, so swapping them is not offered", async () => {
-  const photo = { id: "commons-1", title: "Bay", by: "Ann", from: "Wikimedia Commons", page: "https://commons.wikimedia.org/x", licence: "CC BY 4.0", licenceUrl: "https://creativecommons.org/licenses/by/4.0", width: 3000, height: 4000, people: false };
-  const by = async (name: string) => {
-    const w = world({ kind: "carousel", look: "photos" });
-    w.put("topics/tide/photos.json", JSON.stringify({ [name]: photo }));
-    w.put(`public/tide/photos/${name}.jpg`, "x");
-    await w.ok("words");
-    return w.page();
-  };
-  const hand = await by("norway"), ours = await by("slide-1");
-  assert.match(hand, /can’t tell which photo is on this slide: norway/);
-  assert.doesNotMatch(hand, /look\/own|look\/swap/);
-  assert.match(ours, /look\/own/);
-  assert.doesNotMatch(ours, /can’t tell which photo/);
 });

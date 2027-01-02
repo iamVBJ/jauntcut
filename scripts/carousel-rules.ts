@@ -1,7 +1,7 @@
 // What a carousel needs before it is exported: a source for every number, days that can really be
 // done, and slides that show what was checked where it can be read. Whether a source is right, or
 // a day worth having, is for a person to judge; see carousel.ts, which prints what to read.
-import { type Carousel, HEIGHT, MOST_SLIDES, type Slide, type Stop, type Way, WIDTH } from "../src/carousel/schema";
+import { artsOf, type Carousel, HEIGHT, MOST_SLIDES, type Slide, type Stop, type Way, WIDTH } from "../src/carousel/schema";
 import { checkedLine, day, type Drawn, goesStale, mayShow, mustShow, pinsOf, spans, VISA } from "../src/carousel/words";
 import { kmBetween } from "../src/story/geo";
 import { collide } from "../src/story/safe";
@@ -78,6 +78,7 @@ export const checkCarousel = (c: Carousel, today: string, alts: "asked" | "later
   const count = (kind: Slide["kind"]) => c.slides.filter((s) => s.kind === kind).length;
   if (c.slides[0]?.kind !== "cover") problems.push("the first slide is not the cover");
   if (c.slides.at(-1)?.kind !== "summary") problems.push("the last slide is not the summary");
+  if (c.slides.some((s, i) => s.art !== undefined && artsOf(c.slides)[i] !== s.art)) problems.push("the slides do not each have a picture of their own: art gives a number twice, or one that can’t be");
   if (c.slides.length > MOST_SLIDES) problems.push(`${c.slides.length} slides, ${MOST_SLIDES} at most`);
   if (c.type === "itinerary" && !count("route")) problems.push("an itinerary needs a route slide");
   if (c.type === "itinerary" && !count("day")) problems.push("an itinerary needs a day slide");

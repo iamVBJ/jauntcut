@@ -25,6 +25,7 @@ export type Slide = {
   pins?: Pin[];
   stops?: Stop[]; // of a day
   passport?: string; // whose passport a visa slide is for, as the slide says it
+  art?: number; // which picture of slides.tsx it has, once slides were put in another order. None: the one of its own place
 };
 export type Carousel = {
   slug: string;
@@ -39,6 +40,13 @@ export type Carousel = {
   own?: string[]; // words with a number that are our own plan or count, not a claim
 };
 
+// The picture each slide has, by its number in slides.tsx and in the names of its photos. Slides can change places without the design being
+// written anew, and one that is taken out leaves its number unused. Numbers that are there twice say nothing, and every slide has the picture of its place.
+export const artsOf = (slides: Pick<Slide, "art">[]): number[] => {
+  const arts = slides.map((s, i) => s.art ?? i + 1);
+  return new Set(arts).size === arts.length && arts.every((a) => Number.isInteger(a) && a >= 1 && a <= 999) ? arts : slides.map((_, i) => i + 1);
+};
+
 // `checked` has to be shown on a slide with prices or visa rules: the day they were last read.
-export type SlideProps = { slide: Slide; n: number; checked?: string };
+export type SlideProps = { slide: Slide; n: number; checked?: string }; // n: of its picture
 export type CarouselTopic = { carousel: Carousel; Slide: React.FC<SlideProps> };

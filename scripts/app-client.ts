@@ -1,5 +1,6 @@
 import { DETAILS } from "./assistant";
 import { LEARN } from "./learn-client";
+import { DRAG } from "./look/client-drag";
 import { IDEAS } from "./look/client-ideas";
 import { MENU } from "./look/client-menu";
 import { OWN } from "./look/client-own";
@@ -93,12 +94,13 @@ const send = async (does, given) => {
   return reply;
 };
 // Whether the page stays, and only what is new was put in.
-const follow = ({ go, say, job }) => {
+const follow = ({ go, say, job, stay }) => {
   const at = go ? new URL(go, location.href) : undefined;
   if (within && (!at || (at.origin === location.origin && at.pathname === location.pathname))) { within({ to: at ? at.href : loaded, say }); return true; }
   if (job) sessionStorage.setItem("started", job);
   if (say) sessionStorage.setItem("said", say);
   const to = go && new URL(go, location.href);
+  if (to && stay && to.origin === location.origin && to.pathname === location.pathname) history.replaceState(null, "", to); // the same page with another thing chosen: it stays where it was scrolled to
   if (!to || to.origin !== location.origin || to.pathname + to.search === location.pathname + location.search) { if (to?.hash) history.replaceState(null, "", to); return location.reload(); }
   location.assign(to);
 };
@@ -340,6 +342,7 @@ if (list) {
   row.scrollIntoView();
 }
 ${SPOTS}
+${DRAG}
 const pick = (b) => {
   const at = b.closest("[data-picks]");
   around(at.dataset.picks, b.dataset.pick);
@@ -377,7 +380,7 @@ for (const at of all("[data-picks]")) {
 // Who opens "Edit the text" for one line of the preview goes on with the next: it is open or closed for all of them.
 {
   const key = "edit " + here, its = all("[data-live] details").filter((d) => one("summary", d).textContent === "Edit the text"), set = (on) => { for (const d of its) if (d.open !== on) d.open = on; };
-  if (read(key) === true) set(true);
+  if (typeof read(key) === "boolean") set(read(key));
   document.addEventListener("toggle", (e) => { if (its.includes(e.target)) { write(key, e.target.open); set(e.target.open); } }, true);
 }
 // ---- a post that plays ----
@@ -396,6 +399,7 @@ for (const box of all("[data-live]")) {
     // What is being typed is not taken away: the page goes along again once that is left.
     if (box.contains(document.activeElement) && document.activeElement.matches("textarea, input")) return;
     pick(spots[m.at - 1]);
+    inAddress(spots[m.at - 1]);
     write("pick " + here + box.dataset.spots, spots[m.at - 1].dataset.pick);
   });
   for (const b of spots) b.addEventListener("click", () => go(on()));

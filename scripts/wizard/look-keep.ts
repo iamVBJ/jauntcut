@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import type { Carousel } from "../../src/carousel/schema";
+import { artsOf, type Carousel } from "../../src/carousel/schema";
 import type { Box } from "../../src/story/geo";
 import type { Story } from "../../src/story/schema";
 import { isFresh, lasts, type StorySound } from "../../src/story/sound";
@@ -31,14 +31,15 @@ import { type JobRecord, Refused, STEP, withPhotos } from "./types";
 
 const and = (l: number[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`);
 export const FILE = { story: "scenes.tsx", carousel: "slides.tsx" } as const;
-export type Post = { kind: "story"; unit: Unit; it: Story; count: number } | { kind: "carousel"; unit: Unit; it: Carousel; count: number };
+// arts: by place, the number a line or slide has in the design and in the names of its photos
+export type Post = { kind: "story"; unit: Unit; it: Story; count: number; arts: number[] } | { kind: "carousel"; unit: Unit; it: Carousel; count: number; arts: number[] };
 export const postOf = async (root: string, slug: string): Promise<Post> => {
   if (wizardKind(root, slug) === "story") {
     const it = await loadStory(root, slug);
-    return { kind: "story", unit: "line", it, count: it.lines.length };
+    return { kind: "story", unit: "line", it, count: it.lines.length, arts: it.lines.map((_, i) => i + 1) };
   }
   const it = await loadCarousel(root, slug);
-  return { kind: "carousel", unit: "slide", it, count: it.slides.length };
+  return { kind: "carousel", unit: "slide", it, count: it.slides.length, arts: artsOf(it.slides) };
 };
 const read = (...at: string[]) => (existsSync(join(...at)) ? readFileSync(join(...at), "utf8") : undefined);
 

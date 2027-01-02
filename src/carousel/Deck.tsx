@@ -5,7 +5,7 @@ import React, { useLayoutEffect, useRef } from "react";
 import { AbsoluteFill, continueRender, delayRender, useCurrentFrame } from "remotion";
 import { letterProblems, useDevanagari } from "../devanagari";
 import { drawPart, type Part, PARTS, photosIn, photosWaiting, textsIn } from "../measure";
-import { type CarouselTopic, WIDTH } from "./schema";
+import { artsOf, type CarouselTopic, WIDTH } from "./schema";
 import { checkedLine, REPORT } from "./words";
 // `part` draws only the letters of a slide, or all but them, to measure whether they can be read.
 export const Deck: React.FC<{ topic: CarouselTopic; part?: Part }> = ({ topic: { carousel, Slide }, part }) => {
@@ -36,7 +36,7 @@ export const Deck: React.FC<{ topic: CarouselTopic; part?: Part }> = ({ topic: {
   return (
     <AbsoluteFill ref={ref} lang={carousel.language} style={{ overflow: "hidden" }}>
       {part && <style>{PARTS}</style>}
-      <Slide key={n} slide={slide} n={n} checked={checkedLine(carousel, slide)} />
+      <Slide key={n} slide={slide} n={artsOf(carousel.slides)[n - 1]} checked={checkedLine(carousel, slide)} />
     </AbsoluteFill>
   );
 };

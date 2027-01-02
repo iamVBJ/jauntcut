@@ -21,7 +21,7 @@ import { isCheck, unitsOf } from "./words-check";
 import { noteWritten } from "./written-check";
 import { teller, type Told, unsure } from "../sessions";
 import { goOnFrom, isNews, keepWords, loadWords, numbersOpen, type Open, openAfter, openOf, putIn, resultOf, toldOf, unexplained, urlsOf } from "./words-keep";
-import { countOf, type Drafted, draftedIn, draftedWords, fieldsOf, flat, GIVEN_ALL, GIVEN_LINES, GIVEN_ONE, type How, inPart, isEmpty, judge, kept, lacking, lineOf, linesSaying, nameOf, newProblems, NO_MISTAKES, ONE, type OneResult, type Part, printOf, RESULT, type Result, saidBeyond, saidHere, settleSources, type Step, textsOf, unitOf, untouchedIn, withDraft, type Words, zodSays } from "./words-shape";
+import { bare, countOf, type Drafted, draftedIn, draftedWords, fieldsOf, flat, GIVEN_ALL, GIVEN_LINES, GIVEN_ONE, type How, inPart, isEmpty, judge, kept, lacking, lineOf, linesSaying, nameOf, newProblems, NO_MISTAKES, ONE, type OneResult, type Part, printOf, RESULT, type Result, saidBeyond, saidHere, settleSources, type Step, textsOf, unitOf, untouchedIn, withDraft, type Words, zodSays } from "./words-shape";
 
 type About = Omit<ToolCtx, "handIn" | "say" | "opened" | "command">;
 export const WORDS_KINDS = ["write-words", "change-line", "change-words"] as const;
@@ -278,7 +278,7 @@ Hand in the whole ${part.at}, with everything before and after them letter for l
 
 // ---- what it is told ----
 // A description that was written before there were photos is not shown as one to keep.
-const without = (s: Slide, w: Words): Slide => (w.kind === "carousel" && w.photos ? { ...s, alt: undefined } : s);
+const without = (s: Slide, w: Words): Slide => bare(w.kind === "carousel" && w.photos ? { ...s, alt: undefined } : s);
 const oneOf = (w: Words, n: number) => (w.kind === "carousel" && n ? without(w.it.slides[n - 1], w) : unitOf(w, n));
 const restOf = (w: Words) => (w.kind === "story" ? { title: w.it.title, questions: w.it.questions ?? [], sources: w.it.sources, differ: w.it.differ, sounds: w.it.sound } : { title: w.it.title, type: w.it.type, facts: w.it.facts, differ: w.it.differ, own: w.it.own ?? [] });
 const shown = (w: Words) => JSON.stringify(w.kind === "story"

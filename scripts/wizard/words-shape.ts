@@ -1,7 +1,7 @@
 // The words of a post as the Words step handles them: what the assistant may hand in, how that is put into the
 // post's own words, and what is then still wrong. Nothing here writes a file; see words-keep.ts.
 import { z } from "zod";
-import type { Carousel, Fact, Slide } from "../../src/carousel/schema";
+import { artsOf, type Carousel, type Fact, type Slide } from "../../src/carousel/schema";
 import { day, goesStale, mustShow, spans } from "../../src/carousel/words";
 import type { Language } from "../../src/language";
 import type { Differ, Question, Source, Story } from "../../src/story/schema";
@@ -25,7 +25,11 @@ export const isEmpty = (w: Words) => (w.kind === "story" ? w.it.lines.length <= 
 export const countOf = (w: Words) => (w.kind === "story" ? w.it.lines : w.it.slides).length;
 // A line, a slide, or with 0 a carousel's caption. The print says whether it is still the one that was asked about.
 export const unitOf = (w: Words, n: number): Story["lines"][number] | Slide | string | undefined => (w.kind === "story" ? w.it.lines[n - 1] : n === 0 ? w.it.caption : w.it.slides[n - 1]);
-export const printOf = (w: Words, n: number) => versionOf(JSON.stringify(unitOf(w, n) ?? null));
+// Not by the picture a slide has: in another place it still says the same.
+// A number a slide keeps when slides change places. What is typed and not sent comes back by it, and never to another slide.
+export const staysOf = (w: Words, n: number) => (w.kind === "carousel" && n ? artsOf(w.it.slides)[n - 1] : n);
+export const printOf = (w: Words, n: number) => versionOf(JSON.stringify(bare(unitOf(w, n)) ?? null));
+export const bare = <T>(u: T): T => (typeof u === "object" && u !== null && "art" in u ? { ...u, art: undefined } : u);
 export const nameOf = (w: Words, n: number) => (w.kind === "story" ? `Line ${n}` : n === 0 ? "The caption" : `Slide ${n}`);
 
 // ---- what is handed in ----
@@ -511,13 +515,30 @@ const differing = (all: Differ[] | undefined) => (all ? { differ: all } : {});
 const withThese = (was: Differ[] | undefined, now: Differ[] = []): Differ[] | undefined =>
   now.length ? [...(was ?? []).map((d) => now.find((x) => x.about === d.about) ?? d), ...now.filter((x) => !was?.some((d) => d.about === x.about))] : was;
 
+// As many slides as before keep the pictures of their places. With more or fewer, one that says what it said keeps its picture, one that
+// was reworded has the picture that came next, and a new one gets a number that no other had: a photo may still go by an old one.
+const saysOf = (s: Slide) => JSON.stringify([s.kind, Object.entries(s.words).sort(([a], [b]) => (a < b ? -1 : 1))]);
+const withArts = (slides: Slide[], before: Slide[]): Slide[] => {
+  if (slides.length === before.length) return slides.map((s, i) => (before[i].art === undefined ? s : { ...s, art: before[i].art }));
+  if (!before.length) return slides;
+  const arts = artsOf(before), from = new Map<number, number>(), taken = new Set<number>(), give = (i: number, k: number) => { from.set(i, k); taken.add(k); };
+  slides.forEach((s, i) => { const k = before.findIndex((b, x) => !taken.has(x) && saysOf(b) === saysOf(s)); if (k >= 0) give(i, k); });
+  for (const [i, k] of [[0, 0], [slides.length - 1, before.length - 1]]) if (!from.has(i) && !taken.has(k) && slides[i].kind === before[k].kind) give(i, k);
+  let next = 0, fresh = Math.max(...arts) + 1;
+  return slides.map((s, i) => {
+    if (!from.has(i) && next < before.length && !taken.has(next)) give(i, next);
+    const k = from.get(i), art = k === undefined ? fresh++ : arts[k];
+    if (k !== undefined) next = k + 1;
+    return art === i + 1 ? s : { ...s, art };
+  });
+};
 export const putAll = (w: Words, g: StoredAll): Put => {
   const errors: string[] = [];
   if (w.kind === "carousel") {
     if (!g.slides) errors.push("slides: a carousel needs them");
     if (!g.caption) errors.push("caption: a carousel needs one");
     if (g.lines || g.questions || g.cues) errors.push("this is a carousel: it has slides, no lines, questions or cues");
-    const slides = (g.slides ?? []) as Slide[], own = (g.own ?? []).map((o) => o.text);
+    const slides = withArts((g.slides ?? []) as Slide[], w.it.slides), own = (g.own ?? []).map((o) => o.text);
     const { differ: _, ...rest } = w.it;
     return { next: { ...w, it: { ...rest, title: g.title, type: g.type ?? w.it.type, slides, caption: g.caption ?? "", facts: g.sources.map(asFact), ...differing(g.differ), own } }, errors };
   }

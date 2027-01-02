@@ -43,17 +43,18 @@ test("what is said aloud of all posts is their number, without the ideas and the
   const parts = [...html.matchAll(/<section[^>]*data-tag="[^>]*>/g)].map(([t]) => Number(/data-fit="(\d+)"/.exec(t)?.[1] ?? 1)); // as narrow() in app-client.ts counts them
   assert.deepEqual([parts.length, parts.reduce((x, y) => x + y, 0)], [5, all.length]);
 });
-test("a post in progress has its facts apart, the track of its steps, how it stands and one next step", () => {
+test("a post in progress has its facts apart, the track of its steps and how it stands, and all of it is one link to where it goes on", () => {
   const html = section(posts([card("tide", { stage: "7 problems in the script", todo: "words", look: "photos" })]), "making");
   assert.match(html, /<ul class="facts"><li>.*<span>Video<\/span><\/li><li>.*<span>Real photos<\/span><\/li><\/ul>/s);
   assert.deepEqual([...html.matchAll(/<i( class="\w+")?><\/i>/g)].map((m) => m[1]?.slice(8, -1) ?? "-"), ["done", "done", "here", "-", "-", "-", "-"]);
-  assert.match(words(html), /\|7 things to fix in the text\|Step 3 of 7, Research\|Fix text\|/);
-  assert.equal([...html.replace(/<details class="menu".*?<\/details>/s, "").matchAll(/class="b[ "]/g)].length, 1, "one button, beside its menu");
+  assert.match(words(html), /\|7 things to fix in the text\|Step 3 of 7, Research\|/);
+  assert.doesNotMatch(html.replace(/<details class="menu".*?<\/details>/s, ""), /class="b[ "]/, "no button, only its menu");
+  assert.deepEqual([...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ["/create/tide/words"]);
   assert.doesNotMatch(html, / →|class="next"/);
 });
-test("the track has six steps where there is no voice, stands where the next step is done, and a reel has none", () => {
+test("the track has five steps where there is no voice, stands where the next step is done, and a reel has none", () => {
   const track = (c: Card) => /Step \d of \d, [\w ]+/.exec(posts([c]))?.[0];
-  assert.equal(track(card("a", { kind: "carousel", todo: "look", stage: "the words are ready" })), "Step 4 of 6, Design");
+  assert.equal(track(card("a", { kind: "carousel", todo: "look", stage: "the words are ready" })), "Step 4 of 5, Slides");
   assert.equal(track(card("b", { todo: "voice", stage: "ready for its video" })), "Step 5 of 7, Voice");
   assert.equal(track(card("c", { todo: "files", stage: "ready for its video" })), "Step 7 of 7, Final files");
   assert.equal(track(card("d", { todo: "files", stage: "2 problems in the script" })), "Step 3 of 7, Research"); // approved, and not right all the same
@@ -61,10 +62,10 @@ test("the track has six steps where there is no voice, stands where the next ste
 });
 test("the post that was worked on last stands first", () => {
   const html = posts([card("aaa", { changed: at("2026-12-01T10:00:00") }), card("bbb", { changed: at("2026-12-30T10:00:00") }), card("ccc", { changed: at("2026-12-15T10:00:00") })]);
-  inOrder(html, 'href="/post/bbb"', 'href="/post/ccc"', 'href="/post/aaa"');
+  inOrder(html, 'href="/create/bbb"', 'href="/create/ccc"', 'href="/create/aaa"');
 });
 test("two posts with one title are told apart by what differs, and by their folder only where nothing else does", () => {
-  const said = (...two: Partial<Card>[]) => { const html = posts(two.map((m, i) => card(`tide-${"ab"[i]}`, { title: "Tide", ...m }))); return ["tide-a", "tide-b"].map((s) => words(/<ul class="facts">.*?<\/ul>/s.exec(html.slice(html.indexOf(`href="/post/${s}"`)))![0]).split("|").filter(Boolean)); };
+  const said = (...two: Partial<Card>[]) => { const html = posts(two.map((m, i) => card(`tide-${"ab"[i]}`, { title: "Tide", ...m }))); return ["tide-a", "tide-b"].map((s) => words(/<ul class="facts">.*?<\/ul>/s.exec(html.slice(html.search(new RegExp(`href="/create/${s}["/]`))))![0]).split("|").filter(Boolean)); };
   assert.deepEqual(said({ look: "photos" }, {}), [["Video", "Real photos"], ["Video", "Drawings"]]);
   assert.deepEqual(said({ count: 8 }, { count: 17 }), [["Video", "Drawings", "8 lines"], ["Video", "Drawings", "17 lines"]]);
   assert.deepEqual(said({ count: 1 }, { count: 17 })[0], ["Video", "Drawings", "1 line"]);
@@ -122,15 +123,13 @@ test("what is to be fixed on the page of a post is yellow, and red is left for d
   const rules = (what: string) => [...CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].includes(what)).map((m) => m[2]).join(";");
   for (const what of [".st.bad", ".todo button", ".parts .bad span", ".seen .film .has"]) { assert.match(rules(what), /background:var\(--yelt\)/, what); assert.doesNotMatch(rules(what), /--red/, what); }
 });
-test("every post has the same button, in progress or finished, and none of the words that were changed", () => {
+test("no post has a button: one in progress goes on where it stopped, a finished one opens its page, and none of the words that were changed", () => {
   const html = posts([card("a"), card("b"), ready("c", { stage: "ready to pack for posting by hand" }), ready("d"), ready("e", { stage: "ready to pack for posting by hand", todo: "words" }), out("f", "2026-12-20")], list(idea(1, "Soon.", { now: { why: "w", date: "2027-01-05" } })));
-  assert.deepEqual([mains(section(html, "making")), mains(section(html, "ready")), mains(html)], [2, 3, 5]);
-  assert.equal([...section(html, "ready").matchAll(/<p class="does"><a class="b" /g)].length, 3, "the same button as on a post in progress");
+  assert.deepEqual([mains(section(html, "making")), mains(section(html, "ready")), mains(html)], [0, 0, 0]);
+  const leads = (tag: string) => [...section(html, tag).matchAll(/<a class="card" href="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual([leads("making"), leads("ready"), leads("out")], [["/create/a", "/create/b"], ["/post/c", "/post/d", "/post/e"], ["/post/f"]]);
   assert.equal([...html.matchAll(/<article class="m">/g)].length, 5); // each in a box of its own, and what is posted stays a small row
-  assert.match(words(html), /\|Save files\|/);
-  assert.match(words(html), /\|Post on Instagram\|/);
-  assert.match(words(html), /\|Review post\|/);
-  assert.doesNotMatch(html, /posting folder|posting steps|Ready to post|\bviews\b/i);
+  assert.doesNotMatch(html, /Review text|Write text|Fix text|Review post|Save files|posting folder|posting steps|Ready to post|\bviews\b/i);
 });
 
 test("the page of a post has the names of all steps, what is next beside it, and what it is made of", () => {
@@ -139,7 +138,7 @@ test("the page of a post has the names of all steps, what is next beside it, and
   assert.deepEqual(words(track).split("|").filter(Boolean), ["Idea", ", done", "Outline", ", done", "Research", "Design", ", not open yet", "Voice", ", not open yet", "Preview", ", not open yet", "Final files", ", not open yet"]);
   assert.match(track, /aria-current="step"/);
   assert.match(html, /<div class="split"><div class="work">.*<h1>tide<\/h1>.*<aside class="aside"/s);
-  inOrder(html, "<aside", "<h2>What to do next</h2>", ">Fix text<", "<h3>Text</h3>", "<h2>Details</h2>", "Not recorded yet");
+  inOrder(html, "<aside", "<h2>What to do next</h2>", ">Resume<", "<h3>Text</h3>", "<h2>Details</h2>", "Not recorded yet");
   assert.doesNotMatch(html, /Not ready yet/); // what is next says that
   assert.equal(mains(html), 1);
   assert.match(html, /data-menu.*href="\/create\/tide"/s);
@@ -152,8 +151,8 @@ test("what is to be fixed, and a detail of more than one sentence, end with a fu
   assert.match(html, /<span>Not recorded yet<\/span>/);
 });
 test("a post whose files are in one folder is at the last step, also when nobody approved the steps before it", () => {
-  assert.match(words(one(ready("fort", { todo: "look" }), { hand: { caption: "", alts: [], packed: true } })), /\|Step 6 of 6, Final files\|/);
-  assert.match(words(one(ready("fort", { todo: "look", stage: "ready to pack for posting by hand" }), { hand: { caption: "", alts: [], packed: false } })), /\|Step 4 of 6, Design\|/);
+  assert.match(words(one(ready("fort", { todo: "look" }), { hand: { caption: "", alts: [], packed: true } })), /\|Step 5 of 5, Final files\|/);
+  assert.match(words(one(ready("fort", { todo: "look", stage: "ready to pack for posting by hand" }), { hand: { caption: "", alts: [], packed: false } })), /\|Step 4 of 5, Slides\|/);
 });
 test("a finished post is posted from its page: the files first, and one main button", () => {
   const hand = { caption: `${"Slow days. ".repeat(60)}`, alts: ["A gate", "A tower"], packed: true }, c = ready("fort", { pictures: [1, 2].map((n) => ({ n, file: `${n}.jpg`, made: 1 })) });

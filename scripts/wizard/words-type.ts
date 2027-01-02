@@ -17,9 +17,9 @@ import { approve, stateOf } from "./state";
 import { type Action, type Body, type Ctx, type JobRecord, number, type Outcome, Refused, type Reply, STEP, text, withPhotos } from "./types";
 import { act, choose, field, group, safe, tick } from "./ui";
 import { compared, type Denied, FILE, keepTold, keepWords, loadWords, newlyHeard, numbersOpen, type Offer, type Open, openAfter, openOf, putIn, resultOf, rowsAfter, SAID_NO, sayYes, sweptOf, tiedTo, toldOf, type Why } from "./words-keep";
-import { cleanFor, cueProblems, cutTo, fieldsOf, isGiven, judge, type Leans, leansOn, lineOf, LONGEST, nameOf, newProblems, numbersGiven, numbersOf, ONE, type OneResult, printOf, respace, otherWords, saidHere, sourceless, stepsOf, stillSaid, textsBy, unitOf, voiceAfter, type Words } from "./words-shape";
+import { cleanFor, cueProblems, cutTo, fieldsOf, isGiven, judge, type Leans, leansOn, lineOf, LONGEST, nameOf, newProblems, numbersGiven, numbersOf, ONE, type OneResult, printOf, respace, otherWords, saidHere, sourceless, staysOf, stepsOf, stillSaid, textsBy, unitOf, voiceAfter, type Words } from "./words-shape";
 import { corrected } from "./spelling";
-import { carryOver, keyOf, linesChecked } from "./words-check";
+import { carryOver, keyOf, linesChecked, standsIn } from "./words-check";
 import { likeness, placeOf, TAG } from "./words-voice";
 export { credits };
 export { leansOn, type Leans } from "./words-shape";
@@ -213,7 +213,7 @@ const withoutLost = (was: Story, now: Story, left: string[]): Story => {
 };
 
 // ---- what is filled in ----
-export const typeHtml = (ctx: Ctx, w: Words, n: number, { slug, version, from, off }: { slug: string; version: string; from: "words" | "preview"; off?: string }) => {
+export const typeHtml = (ctx: Ctx, w: Words, n: number, { slug, version, from, off }: { slug: string; version: string; from: "words" | "preview" | "slides"; off?: string }) => {
   const u = unitOf(w, n);
   if (u === undefined) return "";
   const lang = w.it.language, leans = leansOn(w, n), voices = voicesOf(ctx, slug, w), again = w.kind === "story" && voices ? changing(voices, n, voiceOn(ctx.root, slug, w.it).recorded, STEP.voice) : "";
@@ -225,7 +225,7 @@ ${field("say", "Text for the voice", { rows: 2, lang })}`
   const still = tick("still", [...leans.map((l, i) => ({ value: String(i), label: l.sort === "answer" ? `It still answers the viewer question: ${l.about}` : `${host(l.url!)} still supports it${l.about ? `: ${l.about}` : ""}`, note: `“${l.was}”` })),
     { value: "nofact", label: "The new text has no facts in it", note: "A number always needs a source" }], [], "Is your new text still right? Tick what is true.");
   const ask = byHand(ctx.root, slug, FILE[w.kind]) ? `${LOST} Save it?` : undefined;
-  return group(`${inputs}${still}<div class="acts">${act("Save the text", "words/type", { slug, n, version, print: printOf(w, n), from }, { off, ask, quiet: true })}</div>`, `type-${w.kind}-${n}`);
+  return group(`${inputs}${from === "slides" ? "" : still}<div class="acts">${act("Save the text", "words/type", { slug, n, version, print: printOf(w, n), from }, { off, ask, quiet: true })}</div>`, `type-${w.kind}-${staysOf(w, n)}`);
 };
 
 // ---- saving it ----
@@ -381,8 +381,21 @@ const agreeOwn = (ctx: Ctx, slug: string, next: Words, alone: Parameters<typeof 
     sayYes(ctx.memory, slug, next, own, alone);
   }
 };
+const DOUBTED = "The fact check found something that may be wrong. Look at it below."; // approving the text asks for it too
+// On the slides it is saved as in the list of Research, and what was approved stays approved for all but these words, which the person has
+// just written. What the check wants a yes to is asked in Research. The slide shows it at once, and its picture is made with all others.
+const typeOnSlide: Action = async (ctx, b) => {
+  const slug = text(b, "slug"), before = await stateOf(ctx.memory, ctx.root, slug), reply = await typeInList(ctx, b);
+  if (!before.approved.includes("words")) return reply;
+  const { w } = await loadWords(ctx, slug), { problems, alone, sweeping } = judge(w, dayOf(ctx.now));
+  if (problems.length || toldOf(ctx.memory, slug, alone).some((t) => !t.agreed) || sweptOf(ctx.memory, slug, sweeping).some((t) => !t.agreed)) return { go: `/create/${slug}/words`, say: "Saved. Some text has no source yet. Check it below." };
+  if (standsIn(ctx.memory, slug, w).doubts.length) return { go: `/create/${slug}/words`, say: `Saved. ${DOUBTED}` };
+  for (const step of ["words", "photos"] as const) if (before.approved.includes(step)) await approve(ctx.memory, ctx.root, slug, step, (await stateOf(ctx.memory, ctx.root, slug)).prints[step], ctx.now);
+  return reply;
+};
 export const typeWords: Action = async (ctx, b) => {
   if (b.from === "list") return typeInList(ctx, b);
+  if (b.from === "slides") return typeOnSlide(ctx, b);
   const slug = text(b, "slug"), n = number(b, "n"), { w, version } = await loadWords(ctx, slug), today = dayOf(ctx.now), before = await stateOf(ctx.memory, ctx.root, slug);
   if (n < 0 || unitOf(w, n) === undefined || printOf(w, n) !== b.print || version !== b.version) throw new Refused(LATE);
   const still = (Array.isArray(b.still) ? b.still : []).map(Number), { next, left, lost, open } = typed(w, n, b, still, today, undefined, undefined, openOf(ctx.memory, slug));
@@ -400,6 +413,7 @@ export const typeWords: Action = async (ctx, b) => {
   const j = judge(next, today), asks = j.problems.length || toldOf(ctx.memory, slug, j.alone).some((t) => !t.agreed) || sweptOf(ctx.memory, slug, j.sweeping).some((t) => !t.agreed);
   if (!before.approved.includes("words")) return { say: `${saved}. The preview shows your new text.` };
   if (asks) return { go: `/create/${slug}/words`, say: `${saved}. Some text has no source yet. Check it below.` };
+  if (standsIn(ctx.memory, slug, next).doubts.length) return { go: `/create/${slug}/words`, say: `${saved}. ${DOUBTED}` };
   await approve(ctx.memory, ctx.root, slug, "words", (await stateOf(ctx.memory, ctx.root, slug)).prints.words, ctx.now);
   if (before.approved.includes("photos")) await approve(ctx.memory, ctx.root, slug, "photos", (await stateOf(ctx.memory, ctx.root, slug)).prints.photos, ctx.now);
   else if (withPhotos(before.look)) return { say: `${saved}.` };

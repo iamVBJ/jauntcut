@@ -1328,7 +1328,7 @@ test("a carousel with real photos is not made or packed while a slide has no des
   }, told = (n: number) => w.put({ "topics/fort/alts.json": JSON.stringify(Object.fromEntries(Array.from({ length: n }, (_, i) => [i + 1, { text: `Stone ${"abcde"[i]}`, of: "x" }]))) });
   told(4);
   await approve();
-  assert.match(await page(), /lide 5: no description of its picture yet[^]*Open Design/);
+  assert.match(await page(), /lide 5: no description of its picture yet[^]*Open Slides/);
   await assert.rejects(make(), /lide 5: no description of its picture yet/);
   told(5);
   await approve();
