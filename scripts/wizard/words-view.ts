@@ -23,10 +23,10 @@ import { styleOf, styleWrong } from "./style-keep";
 import { sweepingIn } from "./sweeping";
 import { type Ctx, type JobRecord, Refused, STEP } from "./types";
 import { act, facts, field, group, head, link, more, NEXT, note, safe, split, toLink, workNote } from "./ui";
-import { askedIn, boxHtml, chipOf, entriesOf, type Entry, entryHtml, extrasOf, fieldsOf, fixHtml, isPart, leadHtml, type LineJob, leftOf, type Off, pictureOf, picturesHtml, type Shown, tap, reasonOf, shownOf, trackHtml, two, voiceOf, whyOff } from "./words-list";
+import { arrivedHtml, askedIn, boxHtml, chipOf, entriesOf, type Entry, entryHtml, extrasOf, fieldsOf, fixHtml, isPart, leadHtml, type LineJob, leftOf, type Off, pictureOf, picturesHtml, type Shown, tap, reasonOf, shownOf, trackHtml, two, voiceOf, whyOff } from "./words-list";
 import { isCleared, standsIn } from "./words-check";
 import { FILE, putIn, resultOf, type Swept, sweptOf, type Told, toldOf } from "./words-keep";
-import { aboutWhich, alongside, cueProblems, isEmpty, type Judged, judge, nameOf, newProblems, onlyMoved, printOf, type Result, saidHere, saidOtherwise, stepsOf, stillSaid, textsOf, unitOf, withDraft, type Words } from "./words-shape";
+import { aboutWhich, alongside, cueProblems, draftedIn, draftedWords, isEmpty, type Judged, judge, nameOf, newProblems, onlyMoved, printOf, type Result, saidHere, saidOtherwise, stepsOf, stillSaid, textsOf, unitOf, withDraft, type Words } from "./words-shape";
 import { spoken } from "./words-type";
 
 export const WAY = "words";
@@ -228,6 +228,7 @@ const changesHtml = (ctx: Ctx, w: Words, next: Words, r: Exclude<Result, { canno
   const html = `${pagesHtml(w, next, pagesMoved(behindAll(w, claimsIn(ctx)), behindAll(next, claimsIn(ctx, r)), (b) => stillSaid(next, b), true))}${restHtml(w, next)}`;
   return html ? more("What else changes", html) : "";
 };
+export const startAgain = (slug: string, job: number) => act("Start again", `${WAY}/keep`, { slug, job }, { quiet: true, ask: "Start again? What was written so far goes away." });
 export const keepOld = (slug: string, job: number, label = "Keep the old one") => act(label, `${WAY}/keep`, { slug, job }, { quiet: true });
 const SORT: Record<Told["sort"], string> = { nofact: "Not a fact", own: "A number or time Jauntcut chose", estimate: "An estimate", worked: "Worked out from other facts" };
 const toldHtml = (t: Told, w: Words) => {
@@ -306,10 +307,15 @@ const follows = (ctx: Ctx, slug: string) => {
     throw e;
   }
 };
-export const emptyHtml = (seen: Seen, top: string) => {
-  const { ctx, slug, off } = seen;
-  return besideIdea(seen, `${head(STEP.words, { lead: LEAD })}${top}${SAYS}${follows(ctx, slug)}
-${group(`${field("wish", `Anything ${ASSISTANT.name} should know? (optional)`, { rows: 3 })}<div class="acts">${act("Research and write the text", `${WAY}/write`, { slug }, { off, icon: "research" })}</div>${workNote()}`, "write")}`);
+const GOING = ["waiting", "going"];
+// What a job that writes the text handed in so far, while it goes on or can go on.
+export const arrivedOf = (j: JobRecord) => (GOING.includes(j.state) || j.session ? draftedIn(j.result) : undefined);
+// by: the job that writes it, or that broke off and can go on. What it handed in so far stands in the place of the button, and the browser
+// puts in what is new of it while it goes on (app-client.ts).
+export const emptyHtml = (seen: Seen, top: string, by?: JobRecord) => {
+  const { ctx, slug, w, off } = seen, d = by && arrivedOf(by);
+  return besideIdea(seen, `${head(STEP.words, { lead: LEAD })}${top}<div data-arrives>${d ? arrivedHtml(draftedWords(w, d)) : `${SAYS}${follows(ctx, slug)}
+${group(`${field("wish", `Anything ${ASSISTANT.name} should know? (optional)`, { rows: 3 })}<div class="acts">${act("Research and write the text", `${WAY}/write`, { slug }, { off, icon: "research" })}</div>${workNote()}`, "write")}`}</div>`);
 };
 // It is still being written and checked.
 export const findingHtml = (seen: Seen, top: string) => besideIdea(seen, `${head(STEP.words, { lead: LEAD })}${top}${SAYS}`);

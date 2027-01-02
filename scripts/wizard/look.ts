@@ -9,13 +9,13 @@ import { dayOf } from "../next-step";
 import { plainProblem } from "../plain-words";
 import { topicDir, versionIn } from "./files";
 import { LOOK_KINDS, stopsOf } from "./look-jobs";
-import { APPROVED, bringBack, captionRoom, coverFor, drawSteps, FILE, keepDesign, keepTold, lookFaults, postOf, type Post, sheetFile, standing, toldOf, versionPicture } from "./look-keep";
+import { APPROVED, bringBack, captionRoom, coverFor, drawSteps, FILE, jobsBehind, keepDesign, keepTold, lookFaults, postOf, type Post, sheetFile, standing, toldOf, versionPicture } from "./look-keep";
 import { addSearch, FIND, findsFor, forPhoto, keptPicture, NAME, nameFor, ownPicture, photoFile, photosOf, photosStand, placesOf, renamed, searchesFor, searchWords, smallOf, textOfDesign } from "./look-photos";
 import { and, asked, cap, designBody, photosBody, WHAT } from "./look-view";
 import { changeNumber } from "./series-number";
 import { free, notApproved, refuseFor, working } from "./stands";
 import { approve, stateOf } from "./state";
-import { type Action, type Body, type Ctx, number, Refused, STEP, type StepModule, text, withPhotos } from "./types";
+import { type Action, type Body, type Ctx, type JobRecord, number, Refused, STEP, type StepModule, text, withPhotos } from "./types";
 
 const read = async (ctx: Ctx, slug: string) => ({ st: await stateOf(ctx.memory, ctx.root, slug), p: await postOf(ctx.root, slug) });
 const LONGEST = 2000, CHANGED = "The photos have changed. Reload the page";
@@ -64,8 +64,20 @@ const swapIn = (ctx: Ctx, slug: string, p: Post, n: number, old: string | undefi
   free(ctx, slug);
   return { job: ctx.runner.run([["photos", slug, ...take(nameFor(ctx.root, slug, p.unit, at))], ...(old ? [["photos", slug, "drop", old]] : [])], { slug, what: WHAT.taking, heavy: false }) };
 };
+const ofLook = (j: JobRecord) => (LOOK_KINDS as readonly string[]).includes(j.kind);
+// What came of it is kept. A wholly new design takes the place of all that was asked of the one before, but only now that there is one: asked for
+// and then stopped, the one before is still in use.
+const took = (ctx: Ctx, slug: string, j: JobRecord) => {
+  ctx.memory.changeJob(j.id, { settled: true, outcome: "used" });
+  if (j.kind === "design") for (const o of ctx.memory.jobs({ slug, states: ["done"] })) if (ofLook(o) && o.id < j.id && o.outcome === "used") ctx.memory.changeJob(o.id, { outcome: "overtaken" });
+};
 const settle = (ctx: Ctx, slug: string) => {
-  for (const j of ctx.memory.jobs({ slug, states: ["done"] })) if (!j.settled && (LOOK_KINDS as readonly string[]).includes(j.kind)) ctx.memory.changeJob(j.id, { settled: true });
+  for (const j of ctx.memory.jobs({ slug, states: ["done"] }).filter((x) => ofLook(x) && !x.settled).sort((a, b) => a.id - b.id)) took(ctx, slug, j);
+};
+// Going back to a design: what it was made with counts as kept again, what came after it as turned down, and what it doesn't stand on as replaced.
+const wentBack = (ctx: Ctx, slug: string, n: number) => {
+  const { kept, later, aside } = jobsBehind(ctx.root, slug, n, (id) => ctx.memory.job(id));
+  for (const j of ctx.memory.jobs({ slug, states: ["done"] })) if (ofLook(j)) ctx.memory.changeJob(j.id, { settled: true, ...(kept.has(j.id) ? { outcome: "used" } : later.has(j.id) ? { outcome: "refused" } : aside.has(j.id) && j.outcome === "used" ? { outcome: "overtaken" } : {}) });
 };
 // What was broken off would go on with a design that is decided.
 const closeLeft = (ctx: Ctx, slug: string) => {
@@ -202,7 +214,7 @@ export const lookStep: StepModule = {
       refuseFor(notApproved(st, "words"));
       free(ctx, slug);
       const { map, lost } = await bringBack(ctx.root, slug, n, ctx.now), steps = await drawSteps(ctx.root, slug, { map });
-      settle(ctx, slug);
+      wentBack(ctx, slug, n);
       free(ctx, slug);
       return { job: ctx.runner.run(steps, { slug, what: WHAT.back, heavy: true }), say: `You are using design ${n} again.${lost ? ` ${lost === 1 ? "One sound was" : `${lost} sounds were`} removed, because the text has changed.` : ""}` };
     },
@@ -218,7 +230,8 @@ export const lookStep: StepModule = {
       return { go: `/create/${slug}/${p.kind === "story" ? "voice" : "preview"}` };
     },
     async keep(ctx, b) {
-      ctx.memory.changeJob(jobIn(ctx, text(b, "slug"), b).id, { settled: true });
+      const slug = text(b, "slug"), j = jobIn(ctx, slug, b);
+      ctx.memory.together(() => took(ctx, slug, j));
       return {};
     },
   },

@@ -9,6 +9,7 @@ import type { Story } from "../src/story/schema";
 import { loadStory, saveCarousel, saveStory } from "./wizard/files";
 import { checkJobs } from "./wizard/check-job";
 import { jobKind } from "./wizard/jobs";
+import { refuseIfUsed } from "./wizard/start-post";
 import { stateOf } from "./wizard/state";
 import { setUp } from "./wizard/testing";
 import type { Body, Reply } from "./wizard/types";
@@ -251,7 +252,7 @@ const rewrite = async (kit: Kit, change: (it: Story) => Partial<Story>, doubts: 
 };
 test("a text is checked by whoever writes it, in the same go: what stays doubtful is named, and nothing is checked after that", async () => {
   const kit = begin(whole()), other = { lines: LONG.map((l, i) => (i === 8 ? { ...l, caption: "But which night was it? The dead wood only said that it was around the year 1700." } : l)) as Story["lines"] };
-  assert.match((await jobKind("change-words").prompt(kit.toolCtx((await rewrite(kit, () => other, undefined)).job))).system, /doubts/);
+  assert.match((await jobKind("change-words").prompt(kit.toolCtx((await rewrite(kit, () => other, undefined)).job))).ask, /doubts holds the lines that are still not sure/);
   assert.match((await rewrite(begin(whole()), () => other, undefined)).says, /doubts/, "it can't be left out");
   assert.match((await rewrite(begin(whole()), () => other, [{ n: 40, why: "No such line" }])).says, /40/);
   const fresh = begin(whole()), { job, says: reply } = await rewrite(fresh, () => other, [{ n: 9, why: "The page gives a span of years." }]);
@@ -330,6 +331,14 @@ test("a check that ends half way keeps what it found, says how much is left, and
   await press(kit, "keep", { job });
   assert.doesNotMatch(await page(kit), new RegExp(`data-job="${job}"`));
   assert.equal(checkJobs[0].done!(undefined), "It stopped before anything was checked. Try again");
+});
+test("one that the plan’s limit paused and that is closed doesn’t hold its post any more", async () => {
+  const kit = begin(), job = await start(kit);
+  kit.memory.changeJob(job, { state: "paused", why: "You have reached the limit", until: "2030-01-01T00:00:00Z" });
+  await press(kit, "keep", { job });
+  const j = kit.memory.job(job)!;
+  assert.deepEqual([j.state, j.settled, j.until], ["stopped", true, undefined]);
+  refuseIfUsed(kit.memory, S);
 });
 test("it is told each line with its sources, what is strong in it, and that its own word is not enough", async () => {
   const kit = begin(), job = await start(kit), { system, ask } = await checkJobs[0].prompt(kit.toolCtx(job)), asked = JSON.parse(ask.slice(ask.indexOf("go back as they are:\n") + 21));

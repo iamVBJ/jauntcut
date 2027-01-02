@@ -30,7 +30,7 @@ const filedRow = (p: FiledPost) => `<li><b>${safe(p.title)}</b><div class="acts"
 // Ideas with a day that is near: the last one to post on, or the one that fits best. A suggestion, so it is quiet.
 const soonFrom = (ideas: IdeaList["ideas"], all: Card[], today: string) => {
   const last = new Date(Date.parse(`${today}T00:00:00Z`) + SOON * 86_400_000).toISOString().slice(0, 10);
-  return ideas.filter(({ idea: i }) => i.decision !== "no" && !i.topic && !all.some((c) => (c.first ?? c.title) === i.title)).flatMap((k) => {
+  return ideas.filter(({ idea: i }) => i.decision !== "no" && i.decision !== "archived" && !i.topic && !all.some((c) => (c.first ?? c.title) === i.title)).flatMap((k) => {
     const when = timing(k.idea, today), day = when.expires?.late ? undefined : (when.expires?.by ?? when.best?.day);
     return day && day <= last ? [{ ...k, day, ends: !!when.expires, says: whenShort(when, today)! }] : [];
   }).sort((a, b) => a.day.localeCompare(b.day)).slice(0, SHOWN);

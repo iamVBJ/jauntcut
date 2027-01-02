@@ -118,9 +118,9 @@ test("a memory from before styles opens with everything in it", () => {
   m.addPreference("Short sentences");
   m.close();
   const db = openFile(join(root, DB)); // as version 2 left it
-  db.exec("drop table answers; drop table patterns; drop table studied; drop table styles; drop table series; pragma user_version = 2;");
+  db.exec("drop table answers; drop table patterns; drop table studied; drop table styles; drop table series; drop table edits; drop table sessions; alter table jobs drop column outcome; pragma user_version = 2;");
   db.close();
-  const again = new Memory(root);
+  const again = new Memory(root, { upgrade: true });
   try {
     assert.deepEqual([again.preferences().map((p) => p.text), again.styles().length, again.series()], [["Short sentences"], FIRST.length, []]);
   } finally {

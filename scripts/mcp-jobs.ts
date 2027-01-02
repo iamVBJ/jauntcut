@@ -226,10 +226,12 @@ export class Jobs {
     const heavy = steps.some(isHeavy), makes = steps.every(onlyLooks) ? undefined : slug;
     this.free(heavy);
     if (makes) this.notBusyWith(makes);
-    const what = steps.map((s) => `npm run ${s.join(" ")}`).join(", then "), memory = this.known(heavy);
+    const what = steps.map((s) => `npm run ${s.join(" ")}`).join(", then "), memory = this.known(heavy || steps.some(isPaid));
     const job: Job = { id: this.jobs.length + 1, slug, what, began: Date.now(), said: "", done: Promise.resolve() };
     memory?.together(() => { // looked at and taken in one go
       if (makes) this.ask(memory, makes);
+      const speaks = steps.some(isPaid) && (memory.children().find((c) => c.paid) ?? memory.jobs({ states: ["going"] }).find((j) => j.kind === "run" && Array.isArray(j.input.steps) && (j.input.steps as string[][]).some(isPaid)));
+      if (speaks) throw new Error(`not started: "${speaks.what}" is being recorded in another window or app. Only one recording is made at a time. Try again when it has ended`);
       if (heavy && !memory.takeHeavy(what, new Date())) throw this.taken(memory.heavy()?.what);
       if (makes) memory.useFor(makes, what);
     });

@@ -164,6 +164,19 @@ export const versionsOf = (root: string, slug: string): Version[] => numbers(roo
     return [];
   }
 });
+// The jobs that design n was made with: its own, the one that made the design it went on from, and so on to the first of them. And those whose design came after it,
+// and those of an earlier one that it does not stand on.
+export const jobsBehind = (root: string, slug: string, n: number, jobOf: (id: number) => JobRecord | undefined): { kept: Set<number>; later: Set<number>; aside: Set<number> } => {
+  const kind = wizardKind(root, slug), all = versionsOf(root, slug).map((v) => ({ ...v, file: versionOf(read(dirOf(root, slug, v.n), FILE[kind]) ?? "") })), kept = new Set<number>();
+  const made = (file: unknown) => all.filter((v) => v.file === file && v.job !== undefined && !kept.has(v.job)).at(-1);
+  for (let v = all.find((x) => x.n === n && x.job !== undefined) ?? made(all.find((x) => x.n === n)?.file); v; ) {
+    kept.add(v.job!);
+    const j = jobOf(v.job!);
+    v = j?.kind === "change-look" ? made(j.input.version) : undefined;
+  }
+  const others = (of: (v: number) => boolean) => new Set(all.flatMap((v) => (of(v.n) && v.job !== undefined && !kept.has(v.job) ? [v.job] : []))), later = others((v) => v > n);
+  return { kept, later, aside: new Set([...others((v) => v < n)].filter((j) => !later.has(j))) };
+};
 export const currentVersion = async (root: string, slug: string, all = versionsOf(root, slug)) => {
   const now = await present(root, slug), print = now && printOf(now);
   return all.find((v) => v.print === print);

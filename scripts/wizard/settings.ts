@@ -15,6 +15,7 @@ import { ENDED, FIRST_VOICES, isFirst } from "../first-voices";
 import { icon, type IconName } from "../look/icons";
 import { dayOf } from "../next-step";
 import { AWAY, dropped, planIs, planOf, planSays, readPlan, sayPaid, seen } from "../voice-plan";
+import { endAllWaiting } from "./research-ahead";
 import { inDays } from "./stands";
 import { type Body, type Ctx, type Narrator, Refused, type StepModule, text } from "./types";
 import { act, field, group, more, note, safe, sided, sideMenu, tick, toggle } from "./ui";
@@ -104,9 +105,9 @@ export const settingsWith = (outside: Services): SettingsStep => {
   };
 
   // ---- the assistant ----
-  const assistantPart = ({ assistant }: Ctx) => {
+  const assistantPart = ({ assistant, memory }: Ctx) => {
     const name = safe(ASSISTANT.name), program = safe(ASSISTANT.program), again = (look: "tint" | "text" = "tint") => act("Check again", "settings/check", {}, { look, icon: "same", about: `the connection to ${ASSISTANT.name}` });
-    if (assistant === "ready") return status("tick", "Connected", `Uses your own ${name} plan, through ${program} on this Mac.`, again());
+    if (assistant === "ready") return status("tick", "Connected", `Uses your own ${name} plan, through ${program} on this Mac.`, again()) + toggle("ahead", "Work ahead", !!memory.choices().ahead, "settings/ahead", {}, { note: `While you choose an outline, ${ASSISTANT.name} already reads the sources, so the text is ready sooner. This uses your plan, also if you drop the idea.` });
     if (assistant === "signedout") return status("warn", "Not signed in", `${program} is installed, but you are not signed in. Sign-in opens in the Terminal app, and Jauntcut never sees your password. Come back here when you are done.`, `${act("Sign in", "settings/signin")}${again("text")}`);
     return status("warn", "Not installed", `${name} works through ${program}, which is not on this Mac. Without it you can still open your posts, make recordings and make videos.`, `${away(ASSISTANT.installPage, `How to install ${program}`, "b")}${again("text")}`);
   };
@@ -162,7 +163,7 @@ ${all("kinds", "Topics", KINDS.map(box), kindsOf(c).map(nameOfKind), KIND_GROUPS
       const p = planOf(memory.choices());
       return !hasVoiceKey(root) ? "No key" : !p ? "Key saved" : { paid: "Connected", free: "Free plan", unsure: p.said ? "Connected" : "Check plan" }[planIs(p)];
     } },
-    { id: "ideas", name: "Ideas you get", icon: "ideas", lead: "Used the next time you press Find new ideas.", html: ideasPart },
+    { id: "ideas", name: "Ideas you get", icon: "ideas", lead: "Used the next time you press Get ideas.", html: ideasPart },
     { id: "backup", name: "Backup", icon: "folder", lead: "Saves a copy of your posts, ideas, photos, sounds and settings. Your ElevenLabs key is not in it.", html: backupPart },
   ];
   const BEFORE: Record<string, string> = { elevenlabs: "voice", voices: "voice" }; // two parts that became one, where links still lead to them
@@ -192,6 +193,12 @@ ${all("kinds", "Topics", KINDS.map(box), kindsOf(c).map(nameOfKind), KIND_GROUPS
         heard.delete(root);
         memory.choose(dropped(memory.choices(), dayOf(now)));
         return { say: "Key removed" };
+      },
+      ahead: async (ctx, b) => {
+        if (typeof b.ahead !== "boolean") throw new Refused("Something is missing. Reload the page and try again");
+        ctx.memory.choose({ ahead: b.ahead ? true : undefined });
+        if (!b.ahead) await endAllWaiting(ctx);
+        return { say: "Saved" };
       },
       plan: async (ctx) => {
         const had = JSON.stringify(planOf(ctx.memory.choices())), say = await lookAtPlan(ctx);

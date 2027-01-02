@@ -20,7 +20,7 @@ type AnyIdea = {
   // An official page, and the day it was read. A tip needs one, and so does any visa rule.
   official?: { url: string; checked: string };
   passport?: string; // whose passport a visa rule is for
-  decision?: "picked" | "later" | "no";
+  decision?: "picked" | "later" | "no" | "archived";
   topic?: string; // the post made from it, as in topics/<name>, so its results teach what works
 };
 export type StoryIdea = AnyIdea & {
@@ -245,7 +245,7 @@ export const checkShortlist = (ideas: Idea[], days: string[], earlier: Idea[], k
     if (words > HOOK_WORDS) say(`hook is ${words} words, ${HOOK_WORDS} at most`);
     const asked = idea.questions?.length ?? 0;
     if (asked < QUESTIONS) say(`${asked} viewer questions, needs ${QUESTIONS}`);
-    const before = earlier.find((e) => same(e.title, idea.title) && (e.decision === "picked" || e.decision === "no"));
+    const before = earlier.find((e) => same(e.title, idea.title) && e.decision && e.decision !== "later");
     if (before) say(`already decided: ${before.decision}`);
     if (known) checkOfficial(idea, known.today).forEach(say);
   }

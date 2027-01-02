@@ -313,3 +313,108 @@ test("a backup that fails half way leaves nothing", async () => {
   assert.deepEqual(readdirSync(to), ["mine.txt"]);
   m.close();
 });
+
+// ---- from version 4 to 5 ----
+// As version 4 left it, with something in every part this one touches.
+const version4 = () => {
+  const f = folder(), m = new Memory(f.root), [id] = m.addIdeas([idea("Tide")], { list: "2026-12-25", from: "list" });
+  m.keepPost({ slug: "tide", idea: id, started: "2026-12-26" });
+  const job = m.addJob({ kind: "change-line", what: "Line 2", slug: "tide", input: { n: 2 } }, NOW);
+  m.changeJob(job, { state: "done", settled: true, result: { cannot: "no" }, session: "s-1" });
+  m.turnPattern(m.patterns()[0].id, true);
+  m.db.exec("drop table edits; drop table sessions; alter table jobs drop column outcome; pragma user_version = 4;");
+  const all = (db: Memory["db"]) => JSON.stringify((db.prepare("select name from sqlite_master where type = 'table' and name not in ('edits', 'sessions') and name not like 'sqlite%' order by name").all() as { name: string }[]).map(({ name }) => [name, db.prepare(`select * from ${name}`).all().map((r) => { const { outcome: _, ...rest } = r as Record<string, unknown>; return rest; })]));
+  const was = all(m.db);
+  m.close();
+  return { ...f, job, was, all, copies: () => readdirSync(f.root).filter((n) => n.startsWith(`${DB}.version-`)).sort() };
+};
+const versionOf = (db: Memory["db"]) => (db.prepare("pragma user_version").get() as { user_version: number }).user_version;
+test("only the app's own start brings an older file up to date: any other program says so and changes nothing", () => {
+  const f = version4();
+  assert.throws(() => new Memory(f.root), /from an older version. Start the app once with npm run app/);
+  const db = openFile(join(f.root, DB));
+  assert.deepEqual([versionOf(db), f.all(db) === f.was, f.copies()], [4, true, []]);
+  db.close();
+  const r = spawnSync(TSX, [resolve("scripts/ideas.ts"), "choice"], { cwd: f.root, encoding: "utf8" });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /from an older version/);
+});
+test("it is copied first, whole and as it was, loses nothing, and that happens once", () => {
+  const f = version4();
+  for (let i = 0; i < 2; i++) {
+    const m = new Memory(f.root, { upgrade: true });
+    assert.equal(f.all(m.db), f.was);
+    assert.deepEqual([m.job(f.job)!.outcome, m.edits("tide"), m.job(f.job)!.session], [undefined, [], "s-1"]);
+    m.close();
+  }
+  assert.deepEqual(f.copies(), [`${DB}.version-4`]);
+  const copy = openFile(join(f.root, f.copies()[0]));
+  assert.deepEqual([versionOf(copy), f.all(copy) === f.was, (copy.prepare("pragma integrity_check").get() as { integrity_check: string }).integrity_check], [4, true, "ok"]);
+  copy.close();
+  new Memory(f.root).close(); // from now on anybody may open it
+});
+test("a copy that is there already is never written over", () => {
+  const f = version4();
+  f.put({ [`${DB}.version-4`]: "an earlier one" });
+  new Memory(f.root, { upgrade: true }).close();
+  assert.deepEqual(f.copies(), [`${DB}.version-4`, `${DB}.version-4-2`]);
+  assert.equal(readFileSync(join(f.root, `${DB}.version-4`), "utf8"), "an earlier one");
+});
+test("where there is no room for the copy nothing is changed, it is said, and no half copy is left", () => {
+  const f = version4();
+  for (let i = 0; i < 400; i++) { const db = openFile(join(f.root, DB)); db.prepare("insert into preferences (text) values (?)").run(`${i} ${"x".repeat(900)}`); db.close(); }
+  const was = (() => { const db = openFile(join(f.root, DB)); try { return f.all(db); } finally { db.close(); } })(), code = `import { Memory } from ${JSON.stringify(resolve("scripts/memory"))}; try { new Memory(${JSON.stringify(f.root)}, { upgrade: true }); console.log("UPGRADED"); } catch (e) { console.log((e as Error).constructor.name + ": " + (e as Error).message); }`;
+  // A limit on how large a file may get stands in for a full disk. In steps of 512 letters.
+  const r = spawnSync("/bin/sh", ["-c", `ulimit -f 200; exec "$0" node_modules/tsx/dist/cli.mjs -e "$1"`, process.execPath, code], { encoding: "utf8", timeout: 60_000, env: { ...process.env, TSX_DISABLE_CACHE: "1" } });
+  assert.match(r.stdout, /^Refused: What Jauntcut remembers could not be copied first, so nothing was changed\. Make room on this Mac and start again/, r.stderr);
+  assert.deepEqual(readdirSync(f.root).filter((n) => n.includes("version-4")), []);
+  const db = openFile(join(f.root, DB));
+  assert.deepEqual([versionOf(db), f.all(db) === was], [4, true]);
+  db.close();
+  new Memory(f.root, { upgrade: true }).close();
+  assert.deepEqual(f.copies(), [`${DB}.version-4`]);
+});
+test("while another window works it is left alone, and a job of a window that is gone holds nothing up", async () => {
+  const f = version4(), other = spawn("sleep", ["30"]), db = openFile(join(f.root, DB));
+  db.prepare("update jobs set state = 'going', pid = ?, held = ?").run(other.pid!, new Date(Date.now() + 2000).toISOString());
+  assert.throws(() => new Memory(f.root, { upgrade: true }), /still working in another window/);
+  assert.deepEqual([versionOf(db), f.copies()], [4, []]);
+  const gone = new Promise((ok) => other.on("close", ok));
+  other.kill();
+  await gone;
+  db.close();
+  const m = new Memory(f.root, { upgrade: true });
+  assert.equal(m.job(f.job)!.state, "going");
+  m.close();
+});
+test("what was decided about a post goes with its new name, and is gone when it is deleted", () => {
+  const { memory } = setUp();
+  memory.addEdit("tide", { n: 2, print: "a", how: "typed" }, NOW);
+  memory.addEdit("tide", { n: 2, print: "b", how: "restored" }, NOW);
+  memory.addEdit("other", { n: 1, print: "c", how: "typed" }, NOW);
+  assert.deepEqual(memory.edits("tide"), [{ n: 2, print: "b", how: "restored", at: NOW.toISOString() }], "the newest of a line counts");
+  const job = memory.addJob({ kind: "change-line", what: "x", slug: "tide" }, NOW);
+  memory.changeJob(job, { state: "done", outcome: "refused" });
+  memory.renamePost("tide", "sea");
+  assert.deepEqual([memory.edits("tide"), memory.edits("sea").length, memory.knows("tide"), memory.job(job)!.outcome], [[], 1, false, "refused"]);
+  memory.forgetPost("sea");
+  assert.deepEqual([memory.edits("sea"), memory.knows("sea"), memory.job(job)!.outcome, memory.edits("other").length], [[], false, undefined, 1]);
+});
+
+test("the limit of the plan is no choice: whoever saves those again doesn’t bring back one that is over", () => {
+  const { memory } = setUp(), id = memory.addJob({ kind: "a", what: "x" }, NOW), had = (memory.setLimit("2030-01-02T00:00:00.000Z"), memory.choices());
+  memory.changeJob(id, { state: "paused", until: "2030-01-09T00:00:00.000Z" });
+  memory.setLimit("2030-01-03T00:00:00.000Z");
+  assert.deepEqual([memory.limit(), memory.job(id)!.until, "limit" in memory.choices()], ["2030-01-03T00:00:00.000Z", "2030-01-03T00:00:00.000Z", false]);
+  memory.setLimit();
+  memory.choose(had);
+  assert.deepEqual([memory.limit(), memory.job(id)!.until], [undefined, undefined]);
+});
+test("of two things one page says, the one that was handed in last comes first, and a day never goes back", () => {
+  const memory = new Memory(folder().root), url = "https://a.example.org/1";
+  memory.addPages([{ url, day: "2027-01-02", claim: "Zebras" }, { url, day: "2027-01-02", claim: "Ants" }]);
+  assert.deepEqual(memory.pagesRead(url).map((p) => p.claim), ["Ants", "Zebras"]);
+  memory.addPages([{ url, day: "2027-01-01", claim: "Zebras" }]);
+  assert.deepEqual(memory.pagesRead(url), [{ url, day: "2027-01-02", claim: "Zebras" }, { url, day: "2027-01-02", claim: "Ants" }]);
+  memory.close();
+});

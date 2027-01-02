@@ -3,6 +3,7 @@ import { dayOf } from "../next-step";
 import { asked, connect } from "./look-view";
 import { approve, stateOf } from "./state";
 import { type Action, type Body, BUSY, BUSY_SHORT, type Ctx, ELSEWHERE, type JobRecord, number, Refused, STEP, type StepModule, text } from "./types";
+import { endWaiting } from "./research-ahead";
 import { freeBeside } from "./stands";
 import { jobBox, safe } from "./ui";
 import { WORDS_KINDS } from "./words-jobs";
@@ -11,7 +12,7 @@ import { goOnFrom, keepTold, keepWords, loadWords, type Offer, putIn, resultOf, 
 import { cleanFor, fieldsOf, fits, HOWS, type How, inPart, isEmpty, judge, lacking, LONGEST, nameOf, ONE, PART, type Part, partIn, printOf, respace, sweptIn, unitOf, withDraft, type Words } from "./words-shape";
 import { offeredFor, settleAll, settleLine, tooLong, typeWords, useCorrected } from "./words-type";
 import { noteWritten } from "./written-check";
-import { describes, emptyHtml, findingHtml, found, keepOld, lineJobsOf, offerHtml, type Seen, stillWrong, usable, wordsHtml } from "./words-view";
+import { arrivedOf, describes, emptyHtml, findingHtml, found, keepOld, lineJobsOf, offerHtml, type Seen, startAgain, stillWrong, usable, wordsHtml } from "./words-view";
 
 const isWords = (j: JobRecord) => (WORDS_KINDS as readonly string[]).includes(j.kind);
 // The check of an older text holds nothing up: it only reads. What makes it needless, such as another text, ends it first.
@@ -37,9 +38,9 @@ const page: StepModule["page"] = async (ctx, at) => {
   const seen: Seen = { ctx, slug, version, s, w, j, told, swept, check: standsIn(ctx.memory, slug, w), checking: !!checking, off: cannotAsk, busy: off, writing, rewriting: !!busy && isWords(busy) }, canUse: Seen = { ...seen, off: off ?? (writing ? BUSY_SHORT : undefined) };
   const over = (o?: JobRecord) => (o && !o.settled && ["failed", "paused", "stopped"].includes(o.state) ? o : undefined), stuck = over(all.filter((o) => isWords(o) && !ofLine(o))[0]), halted = s.approved.includes("words") ? undefined : over(all.find(isCheck));
   const never = !all.some((o) => isCheck(o) && !o.input.part) && !s.approved.includes("words") && !busy && !isEmpty(w);
-  const top = `${asked(ctx) ? `<p class="note warn" id="rs-off">${safe(asked(ctx)!.replace(/ on this Mac$/, ""))}, so it can’t find sources or rewrite. You can still check and type. <a href="/settings?part=assistant">Open Settings</a></p>` : off ? `<p class="hid" id="rs-off">${off}</p>` : ""}${busy ? `<div tabindex="-1" data-rs-top="job-${busy.id}">${jobBox(busy)}</div>` : ""}${stuck ? `<div tabindex="-1" data-rs-top="over-${stuck.id}">${jobBox(stuck)}<div class="acts">${keepOld(slug, stuck.id, "OK")}</div></div>` : ""}${checking ? jobBox(checking) : halted ? `<div>${jobBox(halted)}<div class="acts">${keepOld(slug, halted.id, "OK")}</div></div>` : ""}`;
+  const top = `${asked(ctx) ? `<p class="note warn" id="rs-off">${safe(asked(ctx)!.replace(/ on this Mac$/, ""))}, so it can’t find sources or rewrite. You can still check and type. <a href="/settings?part=assistant">Open Settings</a></p>` : off ? `<p class="hid" id="rs-off">${off}</p>` : ""}${busy ? `<div tabindex="-1" data-rs-top="job-${busy.id}">${jobBox(busy)}</div>` : ""}${stuck ? `<div tabindex="-1" data-rs-top="over-${stuck.id}">${jobBox(stuck)}<div class="acts">${isEmpty(w) && arrivedOf(stuck) ? startAgain(slug, stuck.id) : keepOld(slug, stuck.id, "OK")}</div></div>` : ""}${checking ? jobBox(checking) : halted ? `<div>${jobBox(halted)}<div class="acts">${keepOld(slug, halted.id, "OK")}</div></div>` : ""}`;
   const news = offers(ctx, slug).filter((o) => !ofLine(o)), waiting = news.map((o, i) => offerHtml(canUse, o, i === 0));
-  if (isEmpty(w)) return { title: STEP.words, body: emptyHtml(seen, `${top}${waiting.join("")}`) };
+  if (isEmpty(w)) return { title: STEP.words, body: emptyHtml(seen, `${top}${waiting.join("")}`, busy ?? stuck) };
   // Until whoever writes it is done the text may still change, so it is shown once it is checked. Should that stop, what there is can be read.
   if (busy?.kind === "write-words") return { title: STEP.words, body: findingHtml(seen, top) };
   const lines = lineJobsOf(seen, all.filter((o) => ofLine(o) && !o.settled));
@@ -66,10 +67,12 @@ const wished = (b: Body) => {
 };
 const ASKS: Record<How, string> = { shorter: "make it shorter", simpler: "make it simpler", correct: "correct the writing", own: "your change", source: "find a source", narrow: "use a weaker word" };
 const write: Action = async (ctx, b) => {
-  const slug = text(b, "slug"), { w, version } = await loadWords(ctx, slug), wish = wished(b);
+  const slug = text(b, "slug"), idea = ctx.memory.post(slug)?.idea, { w, version } = await loadWords(ctx, slug), wish = wished(b);
   canAsk(ctx, slug);
   if (!isEmpty(w)) throw new Refused("The text is already written. Ask for a change instead");
-  return { job: ctx.runner.think("write-words", { slug, what: "Researching and writing the text", input: { version, ...(wish ? { wish } : {}) } }) };
+  await endWaiting(ctx, idea);
+  canAsk(ctx, slug); // something else may have begun meanwhile
+  return { job: ctx.runner.think("write-words", { slug, what: "Researching and writing the text", input: { version, ...(idea === undefined ? {} : { idea }), ...(wish ? { wish } : {}) } }) };
 };
 // Which words may change, and what was typed and not saved yet. Both are held against the text as it is stored. `from`: the
 // new version this one starts from, or else that same text.
@@ -184,8 +187,16 @@ const use: Action = async (ctx, b) => {
 const keep: Action = async (ctx, b) => {
   const its = ctx.memory.job(number(b, "job")), j = its && isCheck(its) && its.slug === text(b, "slug") ? its : offered(ctx, b);
   if (j.state === "waiting" || j.state === "going") throw new Refused("This is still running. Stop it first");
-  ctx.memory.changeJob(j.id, { settled: true });
+  ctx.memory.changeJob(j.id, { settled: true, ...(isCheck(j) ? {} : { outcome: await turnedDown(ctx, j) ? "refused" : "overtaken" }) });
   return {};
+};
+// Whether closing it says no to its words. Not where there were none, where they no longer fit, or where another version of the same line was used.
+const turnedDown = async (ctx: Ctx, j: JobRecord): Promise<boolean> => {
+  const r = resultOf(j);
+  if (j.state !== "done" || !r || "cannot" in r) return false;
+  const { w, version } = await loadWords(ctx, j.slug!), { next, errors } = putIn(w, version, r, (n) => printOf(w, n));
+  if (errors.length || stillWrong(ctx, w, next, r).length) return false;
+  return r.part === "all" || !ctx.memory.jobs({ slug: j.slug!, kind: "change-line" }).some((o) => o.id > j.id && o.outcome === "used" && ONE.safeParse(o.input).data?.print === r.print);
 };
 // What a yes is given to, and noting it. Nothing is noted before the whole of it is known to be right.
 const yesTo = (ctx: Ctx, slug: string, w: Words, b: Body) => {

@@ -11,8 +11,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cards, detail, filedIn, filedPosts, ideasOrWhy, learnedFrom, noResults, picturesOf, slugsIn, videoOf } from "./app-data";
-import { detailPage, ideasPage, postsPage, resultsPage, seriesPage, settingsPage, sorryPage, learnPage, stylesPage, withNow, wizardPage } from "./app-pages";
+import { detailPage, ideasPage, nowHtml, postsPage, resultsPage, seriesPage, settingsPage, sorryPage, learnPage, stylesPage, withNow, wizardPage } from "./app-pages";
 import { connected, DETAILS } from "./assistant";
+import { titleIn } from "./filing";
 import { LATER } from "./later";
 import { makeLive } from "./live";
 import { Memory } from "./memory";
@@ -21,6 +22,8 @@ import { dayOf, kindIn } from "./next-step";
 import { standings } from "./result-rules";
 import { readResults } from "./results";
 import { makeRunner } from "./runner";
+import { tidyIdeas } from "./wizard/idea-limits";
+import { collectAhead } from "./wizard/leads-ahead";
 import { settings, type SettingsStep } from "./wizard/settings";
 import { seriesStep } from "./wizard/series";
 import { stylesStep } from "./wizard/styles-page";
@@ -35,6 +38,7 @@ import { lineSound } from "./wizard/line-takes";
 import { postedActions, postedPart } from "./wizard/posted";
 import { putAway } from "./wizard/put-away";
 import { settled } from "./wizard/start-post";
+import { asOne, firstOf, goOnAll, stopAll } from "./wizard/parts";
 import { ideaOf, stateOf } from "./wizard/state";
 import { MODULES } from "./wizard/steps";
 import { styleWrong } from "./wizard/style-keep";
@@ -81,7 +85,7 @@ const find = async (root: string, url: URL, now: Date, memory: Memory, views: bo
 };
 
 // ---- the wizard ----
-export type AppOptions = { memory?: Memory; runner?: Runner & { close?(): Promise<void> }; connected?: () => Promise<Connected>; modules?: Record<StepName, StepModule>; settings?: SettingsStep; styles?: StepModule; series?: StepModule; views?: boolean; live?: ReturnType<typeof makeLive> };
+export type AppOptions = { memory?: Memory; runner?: Runner & { close?(): Promise<void> }; connected?: () => Promise<Connected>; modules?: Record<StepName, StepModule>; settings?: SettingsStep; styles?: StepModule; series?: StepModule; views?: boolean; collects?: boolean; live?: ReturnType<typeof makeLive> };
 type Parts = { modules: Record<StepName, StepModule>; settings: SettingsStep; styles: StepModule; series: StepModule; study: StudyStep };
 const isStep = (s: string): s is StepName => (STEPS as readonly string[]).includes(s);
 const makes = (root: string, slug: string) => ["story", "carousel"].includes(kindIn(join(root, "topics", slug)) ?? "");
@@ -106,14 +110,26 @@ const toDo = ({ kind, input, result }: JobRecord): unknown[][] => {
   const did = (result as { did?: unknown } | null | undefined)?.did, steps = Array.isArray(input.steps) ? (input.steps as unknown[]) : [];
   return steps.slice(Number.isInteger(did) && (did as number) > 0 ? (did as number) : 0).filter((s) => Array.isArray(s));
 };
+// Those of a window that was killed are closed first, so that none is shown as if it went on.
+const running = (memory: Memory) => {
+  const its = () => memory.jobs({ states: ["waiting", "going", "paused"] }), all = its(), whole = (some: JobRecord[]) => [...new Set(some.map(firstOf))].map((id) => asOne(memory.partsOf(id)));
+  if (all.every((j) => j.state === "paused" || memory.ownerLives(j.id))) return whole(all);
+  memory.closeLeft(new Date());
+  return whole(its());
+};
+const asked = (memory: Memory, id: number) => { const all = memory.partsOf(id); return all.length ? asOne(all) : undefined; };
+const titled = (root: string, memory: Memory) => (slug: string) => memory.named(slug)?.name ?? titleIn(join(root, "topics", slug)) ?? slug;
+// Its commands failed in part, and what was to follow has begun all the same: for the page it is through.
+const followed = (j: JobRecord) => j.kind === "run" && j.state === "failed" && j.settled && !!j.input.then;
 const asksFirst = (j: JobRecord) => toDo(j).some((s) => ASKED_FIRST.includes(s[0] as string) && !joins(s));
 const costs = (j: JobRecord) => toDo(j).some((s) => (s[0] === "voice" && !s.includes("kept")) || (s[0] === LINE_VOICE && !joins(s))); // `kept` uses what is paid for already
 const findInWizard = async (ctx: Ctx, url: URL, { modules, settings, styles, series, study }: Parts): Promise<Found | undefined> => {
   const [what, a, b, c, d, ...more] = url.pathname.split("/").slice(1), { root, memory } = ctx, query = url.searchParams;
   if (more.length) return undefined;
   if (what === "job") {
-    const j = b === undefined && /^[1-9]\d*$/.test(a ?? "") ? memory.job(Number(a)) : undefined;
-    return j && { json: { id: j.id, state: j.state, what: j.what, said: j.said, why: j.why, until: j.until, goOn: !j.settled && !asksFirst(j), ...(costs(j) ? { paid: true } : {}) } };
+    if (a === "running" && b === undefined) { const all = running(memory); return { json: { now: all.length ? nowHtml(all, titled(root, memory)) : "" } }; }
+    const j = b === undefined && /^[1-9]\d*$/.test(a ?? "") ? asked(memory, Number(a)) : undefined;
+    return j && { json: { id: j.id, ...(followed(j) ? { state: "done" } : { state: j.state, why: j.why }), what: j.what, said: j.said, until: j.until, began: j.began, goOn: !j.settled && !asksFirst(j), ...(costs(j) ? { paid: true } : {}) } };
   }
   // The sound of one line, or of a whole recording that lines are played from.
   if (what === "voice") {
@@ -223,17 +239,19 @@ const bodyOf = async (req: IncomingMessage): Promise<Body> => {
 };
 const jobActions: Record<string, Action> = {
   stop: async ({ runner, memory }, b) => {
-    if (!memory.job(number(b, "id"))) throw new Refused("This job no longer exists");
-    await runner.stop(number(b, "id"));
+    const j = asked(memory, number(b, "id"));
+    if (!j) throw new Refused("This job no longer exists");
+    if (j.state === "done" || followed(j)) throw new Refused("This is already done. Reload the page"); // what came after it goes on, and has a Stop of its own
+    await stopAll(memory, runner, number(b, "id"));
     return {};
   },
   "go-on": async ({ runner, memory }, b) => {
-    const j = memory.job(number(b, "id"));
+    const j = asked(memory, number(b, "id"));
     if (!j || !["paused", "stopped", "failed"].includes(j.state)) throw new Refused("This job can’t be continued. Reload the page");
     // A step that closed one says why, and leaves it stopped. Why another failed stands in its box already.
     if (j.settled) throw new Refused(`${(j.state === "stopped" && j.why?.split(DETAILS)[0]) || "This is already finished"}. Reload the page`);
     if (asksFirst(j)) throw new Refused("Continue this from the post. You see the cost there first");
-    return { job: runner.goOn(j.id) };
+    return { job: goOnAll(memory, runner, j.id) };
   },
 };
 // A line can be heard while its text is still being worked on, and which voice reads a post is asked there too.
@@ -269,8 +287,8 @@ const sendJson = (res: ServerResponse, status: number, what: object) => res.writ
 // `frame`: the one other address a page may show: where a post of ours plays (live.ts), or, on the page that learns from a link, the
 // site that post is on. `film`: a recording the person chose may be played there. It stays in the browser.
 const sendPage = (res: ServerResponse, status: number, html: string, secret: string, frame?: string, more: Record<string, string> = {}, film = false) => {
-  // How far a job has come is followed by the page itself: a new line there is no change of the page.
-  const tag = `"${createHash("sha256").update(html.replace(/<p class="last"[^]*?<\/p>/g, "")).digest("hex").slice(0, 16)}"`, nonce = randomBytes(16).toString("base64");
+  // How far a job has come, and all that runs elsewhere, is followed by the page itself: that is no change of the page.
+  const tag = `"${createHash("sha256").update(html.replace(/<details class="now">[^]*?<\/details>/, "").replace(/<p class="last"[^]*?<\/p>/g, "")).digest("hex").slice(0, 16)}"`, nonce = randomBytes(16).toString("base64");
   const body = html.replace("@TAG@", () => tag.replaceAll('"', "&quot;")).replace("@SECRET@", () => secret).replace("@NONCE@", () => nonce);
   res.writeHead(status, { ...PLAIN, "Content-Type": "text/html; charset=utf-8", ETag: tag, "Content-Security-Policy": `default-src 'none'; img-src 'self' data:; media-src 'self'${film ? " blob:" : ""}; connect-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; ${frame ? `frame-src ${frame}/; ` : ""}base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, ...more });
   res.end(body);
@@ -291,7 +309,7 @@ const sendFile = (req: IncomingMessage, res: ServerResponse, file: string, type:
 
 // What was kept in files before is read in at the start. If a file can't be, the pages say which and why.
 const remembering = (root: string, now: Date) => {
-  const memory = new Memory(root);
+  const memory = new Memory(root, { upgrade: true });
   try {
     const got = moveIn(memory, root, now);
     if (got && (got.files.length || got.left.length)) console.log(sayMoved(got));
@@ -312,8 +330,25 @@ export const appServer = (root: string, clock = () => new Date(), given: AppOpti
       console.error(`Old screenshots in ${DRAFTS} could not be deleted: ${(e as Error).message}`);
     }
   };
-  sweep();
-  const sweeping = setInterval(sweep, 60 * 60 * 1000).unref();
+  // Ideas that are too late to post, or too many in their topic: at the start, and every hour.
+  const tidy = () => {
+    try {
+      tidyIdeas({ root, memory, now: clock() });
+    } catch (e) {
+      console.error(`Old ideas could not be archived: ${(e as Error).message}`);
+    }
+  };
+  // What new ideas are made from: at the start, and every hour, which does it once a day. Only the real app asks for it: it reads the web.
+  const collect = () => {
+    if (given.collects) try {
+      collectAhead({ root, memory, runner, now: clock() });
+    } catch (e) {
+      console.error(`The topics for new ideas could not be collected: ${(e as Error).message}`);
+    }
+  };
+  const often = () => (sweep(), tidy(), collect());
+  often();
+  const sweeping = setInterval(often, 60 * 60 * 1000).unref(), again = setTimeout(collect, 60 * 1000).unref(); // after a crash, what it left is ended first
   const live = given.live ?? makeLive(root, () => (server.address() as { port: number } | null)?.port);
   let known: { at: number; state: Promise<Connected> } | undefined;
   const assistant = (anew = false) => {
@@ -350,7 +385,7 @@ export const appServer = (root: string, clock = () => new Date(), given: AppOpti
     if (does || !looks) return void res.writeHead(405, { ...PLAIN, Allow: does ? "POST" : "GET, HEAD" }).end(does ? "for the buttons only" : "for looking only");
     const studying = /^\/styles(\/|\?|$)/.test(req.url ?? ""), more = studying ? { "Cache-Control": "no-store" } : undefined; // the browser keeps none of a stranger's pictures
     if (studying) sweep();
-    const show = (status: number, html: string, frame = live.origin(), film = false) => sendPage(res, status, withNow(html, memory.jobs({ states: ["waiting", "going", "paused"] })), secret, frame, more, film);
+    const show = (status: number, html: string, frame = live.origin(), film = false) => sendPage(res, status, withNow(html, running(memory), titled(root, memory)), secret, frame, more, film);
     try {
       const url = URL.canParse(req.url ?? "", "http://localhost") ? new URL(req.url!, "http://localhost") : undefined;
       const part = url?.pathname.split("/")[1] ?? "";
@@ -375,6 +410,7 @@ export const appServer = (root: string, clock = () => new Date(), given: AppOpti
   let finished: Promise<void> | undefined;
   const finish = () => (finished ??= (async () => {
     clearInterval(sweeping);
+    clearTimeout(again);
     await live.close();
     await given.runner?.close?.();
     if (!given.runner) await (runner as Runner & { close(): Promise<void> }).close();
@@ -391,7 +427,16 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     process.exit(1);
   }
   const at = `http://127.0.0.1:${port}`; // not localhost, which can be another program with the same number
-  const server = appServer(".");
+  const opened = () => {
+    try {
+      return appServer(".", undefined, { collects: true });
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e;
+      console.error(e.message);
+      return process.exit(1);
+    }
+  };
+  const server = opened();
   let leaving = false;
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => {
     if (leaving) process.exit(1); // pressed twice: without waiting

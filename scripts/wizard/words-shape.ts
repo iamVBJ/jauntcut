@@ -107,6 +107,12 @@ export const RESULT = z.union([
   z.strictObject({ part: z.literal("all"), version: z.string(), written: z.string().optional(), given: STORED_ALL }),
 ]);
 export type Result = z.infer<typeof RESULT>;
+// The lines or slides of a first text that were handed in so far, while the rest is still being written. It is no result: whatever reads one finds none.
+export const GIVEN_LINES = z.strictObject({ from: z.number().int().min(1).max(60), lines: z.array(all.lines.unwrap().element).min(1).max(60).optional(), slides: z.array(all.slides.unwrap().element).min(1).max(20).optional(), ends: z.boolean().optional(), sources: z.array(GIVEN_SOURCE).max(80) });
+const DRAFTED = z.strictObject({ part: z.literal("draft"), lines: z.array(all.lines.unwrap().element).min(1).max(60).optional(), slides: z.array(all.slides.unwrap().element).min(1).max(20).optional(), sources: z.array(GIVEN_SOURCE) });
+export type Drafted = z.infer<typeof DRAFTED>;
+export const draftedIn = (result: unknown): Drafted | undefined => DRAFTED.safeParse(result).data;
+export const draftedWords = (w: Words, d: Drafted): Words => (w.kind === "story" ? { ...w, it: { ...w.it, lines: (d.lines ?? []) as Story["lines"] } } : { ...w, it: { ...w.it, slides: (d.slides ?? []) as Slide[] } });
 type Whole = Exclude<Result, { cannot: string }>;
 export type OneResult = Extract<Whole, { part: "one" }>;
 export const stepsOf = ({ first = [], how, text, texts, only, draft, given }: OneResult): Step[] => [...first, { how, ...(text === undefined ? {} : { text }), ...(texts ? { texts } : {}), ...(only ? { only } : {}), ...(draft ? { draft } : {}), given }];

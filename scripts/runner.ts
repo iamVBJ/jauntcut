@@ -1,16 +1,18 @@
-// Runs the screen's long work. One job for the assistant and one heavy job at a time, side by side; what
-// has to wait stands in line, in order. The heavy place is in the database, so an assistant app that is
+// Runs the screen's long work. Three jobs for the assistant, one heavy job and one recording at a time, side by
+// side, and where one search has all three, a fourth that somebody presses for; what has to wait stands in line, in order. The heavy place is in the database, so an assistant app that is
 // connected (scripts/mcp.ts) and the screen share it. What a job is doing is always in the database too.
-// Lines of a text that are recorded one by one have a line of their own, as they wait for a service and not for this Mac.
+// Steps that go on in one session (sessions.ts) never work at the same time: each waits for the one before it.
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ASSISTANT, DETAILS, type Ended, type Pulse, start as startAssistant } from "./assistant";
 import { dayOf } from "./next-step";
 import type { Child, Memory } from "./memory";
 import { endFamily, endLeft, GOES_ON, graceOf, hold, isHeavy, isPaid, letGo, npmRun, outputOf } from "./mcp-jobs";
+import { choose, ENDS, HOUR, SHORT, STEP, toolsText, unsure } from "./sessions";
 import { jobKind } from "./wizard/jobs";
 import { inPlace, lineKept, saidIn } from "./wizard/takes";
-import { ELSEWHERE, isLineVoice, type JobKind, type JobRecord, linesRecorded, Refused, type Runner } from "./wizard/types";
+import { firstOf, isPart } from "./wizard/parts";
+import { ELSEWHERE, type Follow, isLineVoice, type JobKind, type JobRecord, linesRecorded, Refused, type Runner, type Seen } from "./wizard/types";
 
 export type Options = { // for the tests
   start?: typeof startAssistant; kindOf?: (name: string) => JobKind;
@@ -19,13 +21,15 @@ export type Options = { // for the tests
   waits?: number[]; // before each new try after a lost connection, in ms
   quiet?: number; // how long nothing new may stand on the page before it is said what goes on
 };
-type Follow = { kind: string; what: string; input?: Record<string, unknown> };
-type Steps = { steps: string[][]; heavy: boolean; then?: Follow; evenIfFailed?: boolean };
+type Steps = { steps: string[][]; heavy: boolean; then?: Follow | Follow[]; evenIfFailed?: boolean };
 type Outcome = Partial<Pick<JobRecord, "why" | "until">> & { state: "done" | "failed" | "paused" | "stopped" | "left" }; // left: it goes on without this app
-type Live = { needs: Needs; stopped?: string; kill?: () => Promise<unknown>; leave?: () => void; ended: Promise<void> };
-type Needs = { mind: boolean; heavy: boolean; voice?: boolean }; // voice: it records lines
+type Live = { needs: Needs; insists?: boolean; stopped?: string; kill?: () => Promise<unknown>; leave?: () => void; ended: Promise<void> };
+type Needs = { mind: boolean; heavy: boolean; voice?: boolean; session?: string }; // voice: it records, which is paid for. session: the post and the sort of session it works in
 
 const RUN = "run";
+const MINDS = 3; // jobs for the assistant at a time, in all windows together
+const FULL = "Other jobs are running. It starts when there is room", LIMIT = `Your ${ASSISTANT.name} plan is at its limit`;
+const UNSAID = 30 * 60_000; // how long is waited where a limit came without a time
 const LINES = 300; // of a command's output kept with a job. What comes after is counted, and the last ones kept
 const LAST = 40;
 const CLOSED = "Jauntcut was closed before this was done";
@@ -84,12 +88,31 @@ const teller = (say: (line: string) => unknown) => {
 export const makeRunner = (memory: Memory, folder: string, clock = () => new Date(), o: Options = {}): Runner & { close(): Promise<void> } => {
   const root = resolve(folder), { start = startAssistant, kindOf = jobKind, server = toolServer(root), every = 1000, waits = [10_000, 30_000], quiet = 20_000 } = o;
   const line: number[] = [], live = new Map<number, Live>();
+  // behind: nobody pressed anything for these, so what somebody did press goes first. insists: somebody pressed Continue at the limit, perhaps with
+  // a larger plan. It goes first of all: one that only waits for the limit must not stand in its way.
+  const behind = new Set<number>(), insists = new Set<number>();
   let timer: NodeJS.Timeout | undefined, closed = false;
 
   const inputOf = (j: JobRecord) => j.input as Steps;
+  const records = (j: JobRecord) => j.kind === RUN && inputOf(j).steps.some(isPaid);
   const needsOf = (j: JobRecord): Needs => {
-    if (j.kind === RUN) return { mind: false, heavy: inputOf(j).heavy, voice: isLineVoice(j) };
-    return { mind: true, heavy: kindOf(j.kind).draws };
+    if (j.kind === RUN) return { mind: false, heavy: inputOf(j).heavy, voice: records(j) };
+    const { draws, shared, alone } = kindOf(j.kind);
+    return { mind: true, heavy: draws, session: alone ? j.kind : shared && j.slug !== undefined ? `${shared} ${j.slug}` : undefined };
+  };
+  const unasked = (j: JobRecord) => {
+    try {
+      return j.kind !== RUN && !!kindOf(j.kind).unwanted;
+    } catch { // a kind that this version doesn't know
+      return false;
+    }
+  };
+  const sessionOf = (j: JobRecord) => {
+    try {
+      return needsOf(j).session;
+    } catch { // a kind that this version doesn't know
+      return undefined;
+    }
   };
   // Those going or in line anywhere, this window's and another's.
   const busy = () => {
@@ -104,19 +127,33 @@ export const makeRunner = (memory: Memory, folder: string, clock = () => new Dat
     if (slug && memory.usedBy(slug)) throw new Refused(ELSEWHERE);
   };
   const besides = (kind: string, input: Record<string, unknown> = {}) => (other: JobRecord) => kind !== RUN && !!kindOf(kind).beside?.(input, other);
-  const add = (kind: string, about: { slug?: string; what: string; input?: Record<string, unknown> }) => {
+  const add = (kind: string, about: { slug?: string; what: string; input?: Record<string, unknown> }, later = false) => {
     look();
     const id = memory.together(() => {
       open(about.slug, besides(kind, about.input));
       return memory.addJob({ kind, ...about }, clock());
     });
     line.push(id);
+    if (later) behind.add(id);
     turn();
     return id;
   };
 
-  const waitsFor = (j: JobRecord, why: string) => {
-    if (j.why !== why) memory.changeJob(j.id, { why });
+  const waitsFor = (j: JobRecord, why: string, until?: string) => {
+    if (j.why !== why || j.until !== until) memory.changeJob(j.id, { why, until });
+  };
+  // At the plan's limit every job would only meet it again.
+  const limited = () => {
+    const till = memory.limit();
+    return till && till > clock().toISOString() ? till : undefined;
+  };
+  // What helps another job with its work (wizard/parts.ts) lets go first what somebody presses for meanwhile.
+  const rank = (j: JobRecord | undefined) => (!j ? 0 : insists.has(j.id) ? 0 : behind.has(j.id) ? 3 : isPart(j) ? 2 : 1);
+  // One piece of work that holds all the places would keep every press waiting until a part of it is through: so then there is room for one more.
+  const mindsFor = (j: JobRecord) => {
+    if (isPart(j) || behind.has(j.id)) return MINDS;
+    const its = memory.jobs({ states: ["going"] }).filter((o) => o.kind !== RUN).map(firstOf);
+    return MINDS + Number(its.some((id) => its.filter((o) => o === id).length >= MINDS));
   };
   // Starts whoever is first in line for all it needs. Somebody further back never overtakes for a place.
   const next = () => {
@@ -124,48 +161,77 @@ export const makeRunner = (memory: Memory, folder: string, clock = () => new Dat
     clearTimeout(timer);
     timer = undefined;
     if (line.length) look();
-    const holds = (what: keyof Needs) => [...live].find(([, l]) => l.needs[what])?.[0];
-    let mind = holds("mind"), heavy = holds("heavy"), voice = holds("voice"), again = false;
-    for (const id of [...line]) {
+    const taken = (what: "heavy" | "voice") => [...live].find(([, l]) => l.needs[what])?.[0];
+    const sessions = new Map([...live].flatMap(([id, l]) => (l.needs.session ? [[l.needs.session, id] as const] : [])));
+    let minds = [...live.values()].filter((l) => l.needs.mind).length, heavy = taken("heavy"), voice = taken("voice"), again: number | undefined;
+    const soon = (ms: number) => void (again = Math.min(again ?? ms, ms)), till = line.length ? limited() : undefined;
+    for (const id of [...line].sort((a, b) => rank(memory.job(a)) - rank(memory.job(b)))) {
       const j = memory.job(id);
       if (!j || j.state !== "waiting") { // taken out by another window
-        line.splice(line.indexOf(id), 1);
+        gone(id);
         continue;
       }
       let needs: Needs;
       try {
         needs = needsOf(j);
       } catch (e) {
-        line.splice(line.indexOf(id), 1);
+        gone(id);
         memory.changeJob(id, { state: "failed", why: (e as Error).message, ended: clock().toISOString() });
         continue;
       }
-      const ahead = (needs.mind && mind) || (needs.heavy && heavy) || (needs.voice && voice);
+      if (behind.has(id) && (till || kindOf(j.kind).unwanted?.(memory, j))) { // nor does it wait for the limit to end, as it would begin alone then
+        memory.changeJob(id, { state: "stopped", settled: true, why: undefined, until: undefined, ended: clock().toISOString() });
+        gone(id);
+        continue;
+      }
+      if (needs.mind && till && !insists.has(id)) { // it may take hours, so it keeps no place from others
+        waitsFor(j, LIMIT, till);
+        soon(Math.max(every, Math.min(10 * every, Date.parse(till) - clock().getTime()))); // another window may hear that it is over, and a Mac that slept wakes up later than a long timer says
+        if (needs.session && !sessions.has(needs.session)) sessions.set(needs.session, id);
+        continue;
+      }
+      const first = needs.mind ? memory.jobs({ states: ["going"] }).find((o) => kindOf(j.kind).after?.(j.input, o)) : undefined;
+      if (first && !live.has(first.id)) soon(every); // in another window
+      const ahead = first?.id || (needs.session && sessions.get(needs.session)) || (needs.heavy && heavy) || (needs.voice && voice);
       if (ahead) waitsFor(j, `It starts after “${memory.job(ahead)?.what ?? "another job"}”.`);
+      else if (needs.mind && minds >= mindsFor(j)) waitsFor(j, FULL);
       else {
+        const most = mindsFor(j);
         // Looked at and taken in one go, so two windows can't both think it is free.
         const other = memory.together(() => {
-          const thinking = needs.mind && busy().find((b) => b.state === "going" && b.kind !== RUN && b.pid !== process.pid);
-          if (thinking) return `“${thinking.what}” in another window`;
-          const speaking = needs.voice && busy().find((b) => b.state === "going" && isLineVoice(b) && b.pid !== process.pid);
-          if (speaking) return `“${speaking.what}” in another window`;
-          if (needs.heavy && !memory.takeHeavy(j.what, clock())) return `“${memory.heavy()?.what ?? "another job"}” from another window or app`;
-          memory.changeJob(id, { state: "going", why: undefined });
+          const theirs = needs.mind || needs.voice ? busy().filter((b) => b.state === "going" && b.pid !== process.pid) : [], same = needs.session && theirs.find((b) => sessionOf(b) === needs.session);
+          if (same) return `It starts after “${same.what}” in another window.`;
+          if (needs.mind && minds + theirs.filter((b) => b.kind !== RUN).length >= most) {
+            minds = most; // nobody behind it overtakes
+            return FULL;
+          }
+          const speaking = needs.voice && theirs.find(records);
+          if (speaking) return `It starts after “${speaking.what}” in another window.`;
+          if (needs.voice && memory.children().some((c) => c.paid && c.job === undefined)) return "It starts after the recording in another app.";
+          if (needs.heavy && !memory.takeHeavy(j.what, clock())) return `It starts after “${memory.heavy()?.what ?? "another job"}” from another window or app.`;
+          memory.changeJob(id, { state: "going", why: undefined, until: undefined, began: clock().toISOString() }); // not counted while it waited
           return undefined;
         });
         if (other) {
-          waitsFor(j, `It starts after ${other}.`);
-          again = true;
+          waitsFor(j, other);
+          soon(every);
         } else {
-          line.splice(line.indexOf(id), 1);
-          go(memory.job(id)!, needs);
+          const insisted = insists.has(id);
+          gone(id);
+          if (needs.mind) minds++;
+          go(memory.job(id)!, needs, undefined, insisted);
         }
       }
-      if (needs.mind) mind ??= id;
+      if (needs.session && !sessions.has(needs.session)) sessions.set(needs.session, id);
       if (needs.heavy) heavy ??= id;
       if (needs.voice) voice ??= id;
     }
-    if (again) timer = setTimeout(turn, every);
+    if (again !== undefined) timer = setTimeout(turn, again);
+  };
+  const gone = (id: number) => {
+    line.splice(line.indexOf(id), 1);
+    behind.delete(id);
+    insists.delete(id);
   };
   // The database can be busy for a moment. The line must not stand still for good because of that.
   const turn = () => {
@@ -188,8 +254,8 @@ export const makeRunner = (memory: Memory, folder: string, clock = () => new Dat
       }
     }
   };
-  const go = (j: JobRecord, needs: Needs, work = j.kind === RUN ? commands : think) => {
-    const me: Live = { needs, ended: Promise.resolve() };
+  const go = (j: JobRecord, needs: Needs, work = j.kind === RUN ? commands : think, insisted = false) => {
+    const me: Live = { needs, insists: insisted, ended: Promise.resolve() };
     live.set(j.id, me);
     me.ended = (async () => {
       let out: Outcome;
@@ -207,17 +273,30 @@ export const makeRunner = (memory: Memory, folder: string, clock = () => new Dat
         return;
       }
       const { state } = out;
-      if (me.stopped !== undefined && state !== "done") out = { state: "stopped", why: me.stopped || undefined };
+      // Stopped in the moment its commands were through, what was to follow doesn't begin. Going on begins with that.
+      if (me.stopped !== undefined && (state !== "done" || (j.kind === RUN && inputOf(j).then))) out = { state: "stopped", why: me.stopped || undefined };
       try {
         await keep(() => {
           memory.changeJob(j.id, { state: out.state as Exclude<Outcome["state"], "left">, why: out.why, until: out.until, ended: clock().toISOString() });
           if (needs.heavy) memory.freeHeavy();
+          // Nobody asked for it, so nobody is to press Continue for it either. It begins again with what it is for.
+          if (unasked(j) && (out.state === "paused" || out.why === CLOSED)) memory.changeJob(j.id, { state: "stopped", until: undefined, settled: true });
+          if (needs.mind && out.state === "paused") {
+            memory.setLimit(out.until ?? new Date(clock().getTime() + UNSAID).toISOString());
+            // What does one piece of work with it and is still in line waits for Continue too, so that all of it goes on with one press.
+            for (const o of memory.partsOf(j.id)) if (o.state === "waiting") memory.changeJob(o.id, { state: "paused", why: out.why, until: out.until, ended: clock().toISOString() });
+          }
           const { then, evenIfFailed } = j.kind === RUN ? inputOf(j) : ({} as Partial<Steps>);
           if (!then || (out.state !== "done" && !(out.state === "failed" && evenIfFailed))) return;
-          // In the same moment, so nothing else gets at the post in between.
-          const after = memory.addJob({ ...then, slug: j.slug }, clock());
-          if (closed) memory.changeJob(after, { state: "stopped", why: CLOSED, ended: clock().toISOString() });
-          else line.push(after);
+          // In the same moment, so nothing else gets at the post in between. One that failed is not gone on with any more, or all that follows would begin twice.
+          if (out.state === "failed") memory.changeJob(j.id, { settled: true });
+          let first: number | undefined;
+          for (const t of [then].flat()) {
+            const after = memory.addJob({ ...t, ...(first === undefined ? {} : { input: { ...t.input, first } }), slug: j.slug }, clock());
+            first ??= after;
+            if (closed) memory.changeJob(after, { state: "stopped", why: CLOSED, ended: clock().toISOString() });
+            else line.push(after);
+          }
         });
       } finally {
         live.delete(j.id);
@@ -349,26 +428,90 @@ export const makeRunner = (memory: Memory, folder: string, clock = () => new Dat
     const kind = kindOf(j.kind);
     const unfinished = () => kind.done?.(memory.job(j.id)?.result);
     const say = (l: string) => memory.sayInJob(j.id, l);
-    let session = kind.kept === false ? undefined : j.session, e: Ended, lost = 0, cuts = 0, before = "";
+    const tools = toolsText(kind), sort = kind.shared ?? kind.name;
+    let session = kind.kept === false ? undefined : j.session, e: Ended, lost = 0, cuts = 0, before = "", begun = session !== undefined, chosen = !kind.shared, hour: boolean | undefined, short = false; // short: the program made a summary of the conversation
+    // How a step went in its session. It counts against it only where the answer itself was at fault, and not a Stop, a limit or the connection.
+    const ended = (how: "well" | "badly") => me.stopped === undefined && memory.together(() => {
+      const s = session === undefined ? undefined : memory.session(session);
+      if (s) memory.changeSession(s.id, how === "well" ? { failed: 0, seen: s.shown === told.shown ? { ...s.seen, ...told.seen, ...(short ? {} : kind.left?.({ root, memory, job: memory.job(j.id)!, now: clock() })) } : {} } : { failed: s.failed + 1 });
+    });
+    let told: { seen: Seen; shown?: string } = { seen: {} };
+    // It was begun in spite of the limit and is answered, so that is over, whatever was said before and however this one ends.
+    const answered = () => {
+      if (!me.insists) return;
+      me.insists = false;
+      if (memory.limit()) memory.setLimit();
+      setImmediate(turn);
+    };
     for (;;) {
-      const { system, ask } = await kind.prompt({ root, memory, job: memory.job(j.id)!, now: clock() });
+      const about = { root, memory, job: memory.job(j.id)!, now: clock() };
+      let p = await kind.prompt(about);
+      const rules = `${p.system}\n\n${MATERIAL}`;
+      if (!chosen) {
+        chosen = true;
+        memory.together(() => {
+          const c = choose(memory, memory.job(j.id)!, sort, { rules, tools, effort: kind.effort, large: kind.large, anew: kind.anew }, clock());
+          [session, begun] = [c.on, c.on !== undefined && c.begun];
+          if (!begun && about.job.session !== undefined) memory.changeJob(j.id, { result: undefined }); // handed in where nobody goes on, for a post that was started over
+          const was = about.job.slug === undefined || c.on !== undefined ? undefined : memory.sessions(about.job.slug, sort)[0];
+          if (was && !was.ended && !c.on && c.why !== ENDS.busy) memory.changeSession(was.id, { ended: clock().toISOString(), why: c.why });
+          memory.changeJob(j.id, { session });
+          if (session !== undefined) memory.changeSession(session, { job: j.id });
+        });
+      }
+      const block = session === undefined ? undefined : memory.session(session), left = session ? unfinished() : undefined, pids: number[] = [];
+      // In a session of several steps "go on" could mean another one. So the request is given again, with what was kept of it.
+      if (kind.shared && session !== undefined) p = await kind.prompt(about, block?.seen ?? {});
+      const had = memory.job(j.id)?.result !== undefined, kept = had ? (left ? ` What you handed in for it is kept. Not finished yet: ${left}.` : " What you handed in for it has passed and is kept. If that is all, end here.") : "";
+      // Only where this very request was answered in it before does a short word do.
+      const goesOn = !kind.shared || (kind.brief && begun && block?.seen[STEP] === String(j.id));
+      const again = `${before || (begun ? "You had begun with this and were interrupted. " : "")}`, ask = session === undefined ? p.ask : goesOn ? `${before}Go on${left ? `. Not finished yet: ${left}` : ""}` : again ? `${again.trim()}${kept} This is the request again, as things stand now.\n\n${p.ask}` : p.ask;
+      told = session !== undefined && goesOn ? { seen: {}, shown: block?.shown } : { seen: p.seen ?? {}, shown: p.shown };
       if (me.stopped !== undefined) return { state: "stopped" };
-      const left = session ? unfinished() : undefined, pids: number[] = [];
       const going = start({
-        id: j.id, root, system: `${system}\n\n${MATERIAL}`, ask: session ? `${before}Go on${left ? `. Not finished yet: ${left}` : ""}` : ask, session, tools: kind.tools.map((t) => t.name), server: server(j.id), web: kind.web && !kind.code, turns: kind.turns, effort: kind.effort, kept: kind.kept,
-        say, began: (s) => void (kind.kept !== false && memory.changeJob(j.id, { session: s })),
+        id: j.id, home: block?.home, root, system: rules, ask, session, tools: kind.tools.map((t) => t.name), server: server(j.id), web: kind.web && !kind.code, turns: kind.turns, effort: kind.effort, kept: kind.kept,
+        say, began: (s) => void (kind.kept !== false && memory.together(() => {
+          const was = session === undefined ? undefined : memory.session(session), { slug } = memory.job(j.id)!, same = was?.id === s;
+          memory.changeJob(j.id, { session: s });
+          if (slug !== undefined) {
+            // Once another step has asked something in it, "go on" would mean that one.
+            const { [STEP]: step, ...had } = unsure(was?.seen ?? {}, told.seen), now = { rules, tools, effort: kind.effort, job: j.id, seen: step === String(j.id) ? { ...had, [STEP]: step } : had, shown: told.shown };
+            if (same) memory.changeSession(s, now);
+            else memory.addSession({ ...now, id: s, slug, sort, home: was?.home ?? j.id, size: was?.size, failed: was?.failed ?? 0, began: clock().toISOString() });
+            if (was && !same) memory.changeSession(was.id, { ended: clock().toISOString(), why: ENDS.moved });
+          }
+          session = s;
+          begun = true;
+        })),
+        // The program made a summary of it, so nothing counts as known letter for letter.
+        summed: () => {
+          short = true;
+          told = { ...told, seen: {} };
+          if (session !== undefined && kind.kept !== false && memory.session(session)) memory.changeSession(session, { seen: {} });
+        },
+        used: (u) => {
+          answered();
+          hour = u.hour ?? hour;
+          const s = kind.brief && session !== undefined ? memory.session(session) : undefined;
+          if (s && s.seen[STEP] !== String(j.id)) memory.together(() => memory.changeSession(s.id, { seen: { ...memory.session(s.id)!.seen, [STEP]: String(j.id) } }));
+          if (session !== undefined && kind.kept !== false) memory.changeSession(session, { size: u.size, ...(u.model ? { model: u.model } : {}), warm: new Date(clock().getTime() + (hour === false ? SHORT : HOUR)).toISOString() });
+        },
         started: (n) => (pids.push(n), hold(memory, n, { job: j.id, what: j.what, heavy: me.needs.heavy, paid: false })),
         opened: (url) => memory.addOpened(j.id, url, dayOf(clock())), pulse: watch(j.id),
       });
       me.kill = going.stop;
       e = await going.ended;
+      if (e.how === "done") answered();
       for (const n of pids) await letGo(memory, n);
       if (me.stopped !== undefined) break;
       if (e.how === "gone") {
         // What was handed in belongs to a conversation that is gone, and would make this one look finished.
+        if (session !== undefined) memory.changeSession(session, { ended: clock().toISOString(), why: ENDS.gone });
         session = undefined;
+        before = "";
         memory.changeJob(j.id, { session: undefined, result: undefined, why: undefined });
-        say("The conversation isn’t there any more, so it starts again from the beginning");
+        if (begun) say("The conversation isn’t there any more, so it starts again from the beginning"); // of a step before, it is nothing to the person
+        begun = false;
       } else if (e.how === "lost" && lost < waits.length) {
         // The same conversation goes on, if it was kept, and what was handed in stays.
         const wait = waits[lost++];
@@ -390,9 +533,11 @@ export const makeRunner = (memory: Memory, folder: string, clock = () => new Dat
     }
     if (e.how === "limit") return { state: "paused", why: e.why, until: e.until };
     if (e.how === "lost" && lost) return { state: "failed", why: `${e.why}. Jauntcut tried ${lost + 1} times${kind.kept === false ? "" : ". Finished parts are saved"}` };
+    if (["cut", "turns", "malformed", "crashed", "failed", "tools"].includes(e.how)) ended("badly");
     if (e.how === "cut" && kind.kept !== false) return { state: "failed", why: `${e.why}. Jauntcut tried ${cuts + 1} times. Finished parts are saved` };
     if (e.how !== "done") return { state: e.how === "stopped" ? "stopped" : "failed", why: e.why };
     const why = unfinished();
+    ended(why ? "badly" : "well");
     if (why && e.words) say(`It said: ${e.words}`);
     return why ? { state: "failed", why } : { state: "done" };
   };
@@ -404,19 +549,19 @@ export const makeRunner = (memory: Memory, folder: string, clock = () => new Dat
       await l.kill?.();
       await l.ended;
     } else if (line.includes(id)) {
-      line.splice(line.indexOf(id), 1);
-      memory.changeJob(id, { state: "stopped", why: why || undefined, ended: clock().toISOString() });
+      gone(id);
+      memory.changeJob(id, { state: "stopped", why: why || undefined, until: undefined, ended: clock().toISOString(), ...(why === CLOSED && unasked(memory.job(id)!) ? { settled: true } : {}) });
     }
   };
   look();
   return {
-    think(kind, about) {
+    think(kind, { later, ...about }) {
       kindOf(kind);
-      return add(kind, about);
+      return add(kind, about, later);
     },
     run(steps, { slug, what, heavy, then, evenIfFailed }) {
       if (!steps.length || steps.some((s) => !s.length)) throw new Error("no command to run");
-      if (then) kindOf(then.kind);
+      for (const t of then ? [then].flat() : []) kindOf(t.kind);
       return add(RUN, { slug, what, input: { steps, heavy: heavy || steps.some(isHeavy), then, evenIfFailed } satisfies Steps });
     },
     async stop(id) {
@@ -439,9 +584,10 @@ export const makeRunner = (memory: Memory, folder: string, clock = () => new Dat
       look();
       memory.together(() => {
         open(j.slug, besides(j.kind, j.input));
-        memory.changeJob(id, { state: "waiting", why: undefined, until: undefined, ended: undefined, settled: false, pid: process.pid, began: clock().toISOString() });
+        memory.changeJob(id, { state: "waiting", why: undefined, until: undefined, ended: undefined, settled: false, outcome: undefined, pid: process.pid, began: clock().toISOString() });
       });
       line.push(id);
+      if (j.kind !== RUN && limited()) insists.add(id);
       turn();
       return id;
     },

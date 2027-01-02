@@ -726,8 +726,7 @@ ${RESEARCH_TEXT}
       box.innerHTML = doc.getElementById("rs-box").innerHTML;
       const band = one(".band"), newBand = one(".band", doc);
       if (band && newBand && band.innerHTML !== newBand.innerHTML) band.replaceChildren(...[...newBand.childNodes].map((x) => document.importNode(x, true)));
-      const bar = one(".now"), newBar = one(".now", doc), ids = (b) => (b ? all("[data-job]", b).map((x) => x.dataset.job).join() : "");
-      if (ids(bar) !== ids(newBar)) { bar?.remove(); if (newBar) one("main").before(document.importNode(newBar, true)); }
+      putNow(one(".now", doc));
       is = JSON.parse(next.dataset.rs);
       document.documentElement.dataset.tag = doc.documentElement.dataset.tag;
       const typed = ed();

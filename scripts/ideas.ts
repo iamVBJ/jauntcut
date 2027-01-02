@@ -16,10 +16,10 @@
 // Asks slowly: Wikipedia answers about 10 page questions a minute, so the first run of a day takes about
 // ten minutes, or fifteen with Hindi and Marathi. Anything it could not read is listed and the script
 // exits 1; run it again and it asks only for what is missing.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Language, NAMES } from "../src/language";
-import { get, today, unread, wikiToday } from "./ask";
+import { forgetOld, get, putWhole, tellHowFar, today, unread, wikiToday } from "./ask";
 import { onPages } from "./countries";
 import { anywhere, type Choice, codesIn, inChosen, kindsOf, nameOf, OFFBEAT, pageUrl, sayChoice, searchedIn } from "./country-rules";
 import { inLanguage, isSpoken, languagesIn, languagesOf, type Spoken } from "./idea-languages";
@@ -241,6 +241,9 @@ const showStories = (choice: Choice, dates: Awaited<ReturnType<typeof comingDate
 const gather = async (choice: Choice) => {
   const kinds = kindsOf(choice), wants = (...some: IdeaKind[]) => some.some((k) => kinds.includes(k));
   console.log(`${sayChoice(choice)}\n`);
+  forgetOld();
+  tellHowFar();
+  console.log("Reading what people search for, ask and read today");
   // Dates come from another part of Wikipedia with its own limit, so they can be read meanwhile.
   // So do the travel sources. What two kinds need is read once.
   const read = async () => {
@@ -255,7 +258,7 @@ const gather = async (choice: Choice) => {
   const [{ dates, lookups, subjects, trending }, travel, knowledge] = await Promise.all([reading, wants(...TRAVEL) ? gatherTravel(choice) : undefined, gatherKnowledge(choice, shared)]), lookedUp = await spoken;
 
   mkdirSync(join(DIR, today), { recursive: true });
-  writeFileSync(join(DIR, today, "found.json"), JSON.stringify({
+  putWhole(join(DIR, today, "found.json"), JSON.stringify({
     made: today, choice, kinds, events: dates?.events, jumps: lookups?.jumps, unknownBefore: lookups?.unknownBefore, unknown: lookups?.unknown, trending: trending?.all, travel, knowledge, lookedUp, subjectsNotCompared: subjects?.unknown,
     noCountry: { events: dates?.noCountry, lookups: lookups?.noCountry, trending: trending?.noCountry }, unread,
   }, null, 1) + "\n");

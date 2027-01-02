@@ -1,5 +1,6 @@
 // How an idea looks on the pages for picking one and for choosing its outline.
 import { NAMES } from "../../src/language";
+import { type IconName, icon } from "../look/icons";
 import { slugsIn } from "../app-data";
 import { ASSISTANT } from "../assistant";
 import type { Idea } from "../idea-rules";
@@ -7,7 +8,7 @@ import { gotOld, sayDay, shortDay, timing, whenShort } from "../idea-timing";
 import { nameOfKind } from "../kinds";
 import { nearestIn } from "../similar";
 import { MONTHS } from "../travel-rules";
-import { type Found, type LikeNote, NOT_READ } from "./idea-check";
+import { type Found, FOUND_NOW, type LikeNote, NOT_READ, WAITS } from "./idea-check";
 import type { Ctx, KeptIdea } from "./types";
 import { facts as small, kindTag, link, more, note, safe, tag } from "./ui";
 
@@ -66,12 +67,32 @@ const whenAndFresh = (i: Idea, today: string) => {
 };
 // All there is to know about one idea, under its sentence and its buttons.
 export const allOf = (i: Idea, today: string) => `${point(i)}${asked(i)}${whenAndFresh(i, today)}${block("Sources", i.sources.length ? sourcesOf(i.sources) : "")}${more("More about this idea", `${said("Short title", i.title)}${timing(i, today).best || timing(i, today).expires ? "" : whyNow(i)}${besides(i)}`)}`;
+// Beside the list an idea is told in a few lines: what is in it, and one row each for the questions, the day and the sources, which open.
+const LONG = 230; // letters: of more than this the first lines are shown, and a button for the rest
+export const pointOf = (i: Idea, id: number) => {
+  const all = ("gives" in i ? i.gives : i.turn)?.trim();
+  if (!all) return "";
+  return all.length > LONG ? `<p class="turn cut" id="turn-${id}">${ended(all)}</p><button type="button" class="b q text rd" data-full="turn-${id}" aria-expanded="false">Read more</button>` : `<p class="turn">${ended(all)}</p>`;
+};
+const fold = (id: number, drawn: IconName, title: string, html: string) => `<details class="fold" name="about-${id}"><summary>${icon(drawn)}<span>${safe(title)}</span>${icon("right", "s")}</summary><div class="in">${html}</div></details>`;
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+export const foldsOf = (i: Idea, id: number, today: string) => {
+  const t = timing(i, today), when = t.expires ? { icon: "clock" as const, title: `${t.expires.late ? "Too late since" : "Post by"} ${shortDay(t.expires.by, today)}`, says: t.expires.says } : t.best && { icon: "calendar" as const, title: `Best around ${shortDay(t.best.day, today)}`, says: t.best.says };
+  return `<div class="folds-of">${i.questions.length ? fold(id, "question", count(i.questions.length, "viewer question"), `<ul${inTongue(i.language)}>${i.questions.map((q) => `<li>${safe(q)}</li>`).join("")}</ul>`) : ""}${when ? fold(id, when.icon, when.title, `<p>${safe(when.says)}</p>`) : ""}${i.sources.length ? fold(id, "link", count(i.sources.length, "source"), sourcesOf(i.sources)) : ""}</div>`;
+};
+// What is only good to know. It is asked for in the menu of the idea.
+export const restOf = (i: Idea, today: string) => {
+  const t = timing(i, today);
+  return `${said("Short title", i.title)}${t.best || t.expires ? "" : whyNow(i)}${besides(i)}${t.fresh?.checked ? block("How fresh the facts are", `<p>Checked on ${safe(sayDay(t.fresh.checked))}.</p>`) : ""}${i.official ? block("Official page", `<p>${link(i.official.url, siteOf(i.official.url))}</p>`) : ""}`;
+};
 // Where the outlines are what matters, all of it folds away. What went out of date is said beside it.
 export const aboutIdea = (i: Idea) => more("More about this idea", `<div class="all-of">${point(i)}${asked(i)}${said("Short title", i.title)}${whyNow(i)}${besides(i)}${block("Sources", i.sources.length ? sourcesOf(i.sources) : "")}</div>`);
 
 // Why an idea did not pass, in plain words. The assistant reads the line as the check has it, so that stays as it is. One that is not here is shown as it came.
 const landOf = (s: string) => s.split("-").map((w) => (/^(and|of|the)$/.test(w) ? w : big(w))).join(" ");
 const WHY: [RegExp, string | ((...found: string[]) => string)][] = [
+  [/^this was made before, as (.*?)\. Take another/, (as: string) => `You already made this: ${as.replaceAll(/"([^"]*)"/g, "“$1”")}`],
+  [/^an idea like this was archived or deleted, as (.*?)\. Take another/, (as: string) => `An idea like this is in the archive or was deleted: ${as.replaceAll(/"([^"]*)"/g, "“$1”")}`],
   [/^has no turn: /, "There is no surprise at the end"], [/^does not say its place$/, "The place is missing"], [/^asks the same question twice$/, "Two viewer questions are the same"],
   [/^does not say what it gives the viewer$/, "It is not clear what the viewer gets from it"], [/^".*" is not a carousel or a reel$/, "It does not say whether it is a video or a carousel"],
   [/^does not say when to go$/, "The best months to go are missing"], [/^none of its months is /, "It is not in season in the next three months"], [/^does not say which country it is in$/, "The country is missing"],
@@ -90,7 +111,7 @@ const WHY: [RegExp, string | ((...found: string[]) => string)][] = [
   [/^(\S+) is outside (\S+) to \S+$/, (d, from) => (d < from ? "Its date is too soon" : "Its date is too far away")],
   [/^hook is (\d+) words, (\d+) at most$/, (n, most) => `The opening line has ${n} words. The limit is ${most}`],
   [/^(\d+) viewer questions, needs (\d+)$/, (n, least) => `It has ${n} viewer question${n === "1" ? "" : "s"}. It needs ${least}`],
-  [/^already decided: no$/, "You removed this idea before"], [/^already decided: picked$/, "You already used this idea"], [/^another idea has this title: /, "Another idea has the same title"],
+  [/^already decided: no$/, "You deleted this idea before"], [/^already decided: archived$/, "This idea is in the archive"], [/^already decided: picked$/, "You already used this idea"], [/^another idea has this title: /, "Another idea has the same title"], [new RegExp(`^${FOUND_NOW}`), "This search found the same idea already"], [new RegExp(`^${WAITS}`), "An idea like this is in your list already"],
   [new RegExp(`^${NOT_READ}: (.+)$`), (url) => `This source was not opened, so it does not count: ${url}`], [/^"(.*)" is not the address of a web page$/, (x) => `This source is not a valid web address: ${x}`],
 ];
 export const whyThin = (line: string): string => {

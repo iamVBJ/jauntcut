@@ -2,15 +2,17 @@
 // everything as it was.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import type { Story } from "../src/story/schema";
 import { appServer } from "./app";
+import { ITS_FOLDER } from "./assistant";
 import { deletePost } from "./filing";
 import type { Idea } from "./idea-rules";
-import { Files } from "./mcp-files";
+import { Files, versionOf } from "./mcp-files";
 import type { Reading } from "./result-rules";
 import { setUp } from "./wizard/testing";
 
@@ -252,4 +254,30 @@ test("a post gets another name and a description, and its files stay as they are
 });
 test("the lists of the project itself are not touched by a test", () => {
   assert.deepEqual(["src/topics.generated.ts", "src/designs.generated.ts"].map((f) => (existsSync(f) ? readFileSync(f, "utf8") : undefined)), LISTS);
+});
+
+// The assistant's program keeps what was said to it in a folder of its own, outside Jauntcut. It is given one to try here.
+test("deleting a post also deletes what was said to the assistant about it, archiving keeps it, and what can't be deleted is said", async () => {
+  const w = await world(), kept = mkdtempSync(join(realpathSync(tmpdir()), "said-")), was = process.env[ITS_FOLDER];
+  process.env[ITS_FOLDER] = kept;
+  try {
+    for (const slug of ["tide", "coast", "reef"]) { w.put(made(slug)); w.memory.keepPost({ slug, started: "2026-12-30" }); }
+    const print = versionOf(realpathSync(w.root)), step = (slug: string) => { const id = w.memory.addJob({ kind: "change-line", what: "x", slug }, w.ctx.now); w.memory.changeJob(id, { state: "done" }); return id; };
+    const folder = (id: number, of = print) => join(kept, "projects", `-private-T-jauntcut-jobs-${of}-${id}-work`), say = (dir: string) => { mkdirSync(join(dir, "s-1", "tool-results"), { recursive: true }); writeFileSync(join(dir, "s-1.jsonl"), "what was said"); return dir; };
+    const tide = [step("tide"), step("tide")].map((id) => say(folder(id))), coast = say(folder(step("coast"))), reefs = step("reef"), reef = say(folder(reefs));
+    const others = [say(folder(1, "another-copy")), say(join(kept, "projects", "-Users-someone-Projects-tide"))];
+    assert.equal((await w.press("archive", { slug: "coast" })).status, 200);
+    assert.ok(existsSync(coast));
+    assert.deepEqual(await w.press("delete", { slug: "tide" }), { status: 200, go: "/" });
+    assert.deepEqual([...tide, coast, reef, ...others].map((d) => existsSync(d)), [false, false, true, true, true, true]);
+    assert.equal((await w.press("delete", { slug: "coast", filed: true })).status, 200);
+    assert.equal(existsSync(coast), false);
+    chmodSync(reef, 0o500);
+    const r = await w.press("delete", { slug: "reef" });
+    assert.deepEqual([r.status, existsSync(join(w.root, "topics/reef")), r.say], [200, false, `Deleted, but what was said to the assistant about it could not be. It is in ${reef}`]);
+    chmodSync(reef, 0o700);
+  } finally {
+    if (was === undefined) delete process.env[ITS_FOLDER]; else process.env[ITS_FOLDER] = was;
+    rmSync(kept, { recursive: true, force: true });
+  }
 });

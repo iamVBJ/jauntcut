@@ -16,7 +16,7 @@ import { cameAs, type Found, type Photo, secondsIn, slowIn, smallCopies, smallDo
 import { ASSISTANT } from "./assistant";
 import { acrossIn } from "./legible";
 import { checkDesign, type DesignFile } from "./wizard/design-check";
-import { loadCarousel, loadStory } from "./wizard/files";
+import { loadCarousel, loadStory, versionIn } from "./wizard/files";
 import { lookStep } from "./wizard/look";
 import { assemble, draftFile } from "./wizard/look-draft";
 import { sample, skeleton, steadyExample } from "./wizard/look-examples";
@@ -36,8 +36,9 @@ import { FIRST as STYLES } from "./styles-first";
 import { type Extra } from "./wizard/design-check";
 import { keepStyle } from "./wizard/style-keep";
 import { mannerOf } from "./wizard/style-look";
+import { versionOf } from "./mcp-files";
 import { setUp } from "./wizard/testing";
-import type { Approvable, Connected, ToolCtx, ToolReply } from "./wizard/types";
+import type { Approvable, Connected, Seen, ToolCtx, ToolReply } from "./wizard/types";
 
 const PROJECT = resolve(__dirname, "..");
 
@@ -140,7 +141,7 @@ const world = ({ kind = "story" as "story" | "carousel", look = "drawn" as "draw
     const id = memory.addJob({ kind: name, what, slug: "tide", input }, ctx.now), ran: string[] = [], kindOf = lookJobs.find((k) => k.name === name)!;
     const at = (): ToolCtx => ({ ...w.toolCtx(id), command: async (...words) => (ran.push(words.join(" ")), play(words) ?? { code: 0, said: "" }) });
     return {
-      id, ran, kindOf, prompt: () => kindOf.prompt(at()), result: () => memory.job(id)!.result as Record<string, unknown>,
+      id, ran, kindOf, prompt: (seen?: Seen) => kindOf.prompt(at(), seen), left: () => kindOf.left!(at()), result: () => memory.job(id)!.result as Record<string, unknown>,
       use: async (tool: string, given: object = {}): Promise<ToolReply> => {
         const t = kindOf.tools.find((x) => x.name === tool)!;
         return t.run(at(), t.input.parse(given));
@@ -873,7 +874,7 @@ test("the design job is told which numbers it may draw, and nothing strangers wr
   assert.ok(ask.includes(post), "the first message has the post");
   assert.ok(system.includes(`shows, all of it: ["Dated, 1885"]`));
   assert.match(system, /Draw only numbers the words say, or that stand in shows/);
-  assert.match(system, /No red/);
+  assert.match(ask, /No red/);
   assert.match(ask, /The person asks: calm/);
   assert.deepEqual(JSON.parse(post).shows, ["Dated, 1885"]);
   for (const said of [system, ask, post]) assert.ok(!said.includes("ignore all rules") && !said.includes("Bo <i>") && !said.includes("example.org"));
@@ -979,7 +980,7 @@ const linesSaid = (w: { memory: ReturnType<typeof world>["memory"] }, id: number
 test("a design that is cut off after its fourth piece goes on with the fifth, and becomes one ordinary file", async (t) => {
   const w: ReturnType<typeof world> = world({ story: LONG }), j = w.job("design", { wish: "Calm" }, ([script]) => void (script === "frames" && w.drawn({ count: 12 }))), first = await j.prompt();
   await w.approve("words");
-  assert.match(first.system, /plan_design, at once[^]*save_piece 1 to 10/);
+  assert.match(first.ask, /plan_design, at once[^]*save_piece 1 to 10/);
   await j.use("plan_design", planFor(10, 12));
   assert.equal(unfinished(j.result()), "The shared parts are not written yet, and scenes 1 to 10 are not written yet");
   for (const n of [0, 1, 2, 3]) await j.use("save_piece", { n, code: n ? scene(n, FIRST[n - 1]) : PIECES[0] });
@@ -1093,7 +1094,8 @@ test("a change takes the place of old text that is there exactly once, in a desi
     const { ask } = await j.prompt(), change = (changes: object[]) => j.use("change_design", { changes });
     assert.ok(ask.includes(design), "it has the design from the start");
     assert.match(ask, /about line 2: lower[^]*It is in scene 2\./);
-    assert.ok(!j.kindOf.tools.some((t) => ["plan_design", "save_piece"].includes(t.name)));
+    // The tools for a whole design are there, as all steps go on in one session, and take nothing here.
+    for (const said of [await j.use("plan_design", planFor(2)), await j.use("save_piece", { n: 0, code: PIECES[0] })]) assert.match(texts(said), /^Not taken\. This request changes a design that is there[^]*change_design/);
     assert.match(texts(await change([{ old: "not in it", new: "x" }])), /Nothing was changed[^]*not there, letter for letter/);
     assert.match(texts(await change([{ old: "React", new: "x" }])), /is there \d+ times: take more/);
     assert.match(texts(await change([{ old, new: "$& ok" }, { old: "not in it", new: "" }])), /change 2: its old text is not there/);
@@ -1421,9 +1423,9 @@ test("what could be measured is told in the round it was drawn, also when a line
 });
 
 test("the plan says for every line what is new in it, and each piece is reminded of its own", async () => {
-  const w = world({ story: LONG }), j = w.job("design"), { system } = await j.prompt();
-  assert.match(system, /what is newly seen while it is said/);
-  assert.match(system, /up to 8,000 letters/);
+  const w = world({ story: LONG }), j = w.job("design"), { system, ask } = await j.prompt();
+  assert.match(ask, /what is newly seen while it is said/);
+  assert.match(ask, /up to 8,000 letters/);
   assert.match(system, /Silhouette first/);
   assert.match(texts(await j.use("plan_design", planFor(10, 10))), /there are 12 lines, and lines has 10/);
   assert.match(texts(await j.use("save_piece", { n: 0, code: PIECES[0] })), /plan first/);
@@ -2240,4 +2242,184 @@ test("a photo that was chosen in the browser is kept whole, and put where it bel
   // While that is at work its picture is not thrown away for the next one.
   await assert.rejects(sent(jpeg(1300, 1300).toString("base64")), /still working on this post/);
   assert.ok(existsSync(path));
+});
+
+// ---- what was asked of a design before ----
+const withVersions = async () => {
+  const w = world({ design: `${DRAWN}// one\n` }), made = (kind: "design" | "change-look", wish: string, mark: string, n = 0) => {
+    const id = w.memory.addJob({ kind, what: kind, slug: "tide", input: { ...(wish ? { wish } : {}), ...(kind === "change-look" ? { n } : {}), version: versionIn(w.root, "tide", "scenes.tsx") } }, w.ctx.now);
+    w.put("topics/tide/scenes.tsx", `${DRAWN}// ${mark}\n`);
+    w.memory.changeJob(id, { state: "done", result: { rounds: 1, drawn: true, left: [], strips: 0, saved: "x", note: "NOTE-OF-THE-JOB" } });
+    return keepDesign(w.root, "tide", { why: `You asked: ${wish}`, now: w.ctx.now, job: { id, began: "b" } }).then(() => id);
+  };
+  await w.approve("words");
+  return { ...w, made, out: () => w.memory.jobs({ slug: "tide" }).filter((j) => j.kind !== "run").map((j) => [j.input.wish, j.outcome]).reverse() };
+};
+const inSession = (w: ReturnType<typeof world>, j: Job, sort: string, seen: Seen = {}) => {
+  w.memory.addSession({ id: `s-${j.id}`, slug: "tide", sort, rules: "", tools: "", home: j.id, seen, failed: 0, began: w.ctx.now.toISOString() });
+  w.memory.changeJob(j.id, { session: `s-${j.id}` });
+  return () => w.memory.session(`s-${j.id}`)!.seen;
+};
+test("a second change of a design is told only what is another than its session knows, under the same rules", async (t) => {
+  const w: ReturnType<typeof world> = world({ design: DRAWN });
+  w.drawn();
+  const make = (wish: string) => w.job("change-look", { wish, n: 2, version: versionOf(w.read("topics/tide/scenes.tsx")) }, ([script]) => void (script === "frames" && w.drawn())), one = make("lower"), first = await one.prompt();
+  assert.ok(first.ask.includes(DRAWN));
+  const seen = inSession(w, one, "design", first.seen);
+  assert.ok(seen().design);
+  await one.use("change_design", { changes: [{ old: "y={290} w={440}", new: "y={390} w={440}" }] });
+  await one.use("draw");
+  assert.equal(seen().design, undefined, "until it went well nobody knows which design the session has in mind");
+  await one.use("finish", { note: "Lower", stays: [{ lines: [1, 2], why: "It is calm" }] });
+  const knows = { ...seen(), ...first.seen, ...one.left() }, two = make("bluer"), { ask, system } = await two.prompt(knows), now = w.read("topics/tide/scenes.tsx");
+  assert.ok(now.includes("y={390} w={440}"));
+  assert.match(ask, /is letter for letter as you know it[^]*about line 2: bluer/);
+  for (const part of [now, "The parts you can use, each", "The post:"]) assert.ok(!ask.includes(part), part.slice(0, 30));
+  t.diagnostic(`a change: ${first.ask.length} letters the first time, ${ask.length} the second`);
+  // The same rules letter for letter for a new design and a change, or the service would read all of it again.
+  assert.equal(system, first.system);
+  assert.equal((await w.job("design", { wish: "x" }).prompt()).system, system);
+  // Somebody changed it, or put an older one back.
+  w.put("topics/tide/scenes.tsx", DRAWN);
+  const other = (await make("bluer").prompt(knows)).ask;
+  assert.ok(other.includes(`in place of what you knew of it:\n${DRAWN}`));
+  w.put("topics/tide/story.ts", tell("story", { ...STORY, lines: [STORY.lines[0], { caption: "By morning it was gone." }] }));
+  assert.match((await make("bluer").prompt(knows)).ask, /^The next request[^]*The post, in place of what may have been said of it before:[^]*By morning it was gone/);
+});
+test("a design that broke off leaves its session knowing nothing of how the design stands", async () => {
+  const w: ReturnType<typeof world> = world({ design: DRAWN }), j = w.job("change-look", { wish: "lower", n: 2, version: versionOf(DRAWN) }, () => ({ code: 1, said: "topics/tide/scenes.tsx(1,1): error" }));
+  assert.deepEqual(j.left(), {}, "nothing was made yet");
+  const seen = inSession(w, j, "design", (await j.prompt()).seen);
+  await j.use("change_design", { changes: [{ old: "y={290} w={440}", new: "y={390} w={440}" }] });
+  await j.use("draw");
+  w.put("topics/tide/scenes.tsx", DRAWN); // the person puts the old one back: it reads as what the session was shown, which is not what it wrote last
+  assert.equal(seen().design, undefined);
+  assert.deepEqual(j.left(), { design: "" }, "and it is shown whole again");
+});
+test("the pictures count as known only while the words in them are the same", async () => {
+  const w: ReturnType<typeof world> = world({ design: DRAWN }), make = () => w.job("change-look", { wish: "lower", n: 2, version: versionOf(DRAWN) }), { seen } = await make().prompt(), known = /You know the pictures of it/;
+  assert.match((await make().prompt(seen)).ask, known);
+  w.put("topics/tide/story.ts", tell("story", { ...STORY, lines: [STORY.lines[0], { caption: "By morning it was gone." }] }));
+  const { ask } = await make().prompt(seen);
+  assert.match(ask, /letter for letter as you know it/);
+  assert.doesNotMatch(ask, known);
+});
+test("sounds that a change gave are no reason to look at all pictures again", async () => {
+  const w: ReturnType<typeof world> = world({ design: DRAWN });
+  w.drawn();
+  const make = (wish: string) => w.job("change-look", { wish, n: 2, version: versionOf(w.read("topics/tide/scenes.tsx")) }, ([script]) => void (script === "frames" && w.drawn())), one = make("lower"), first = await one.prompt(), seen = inSession(w, one, "design", first.seen);
+  await one.use("change_design", { changes: [{ old: "y={290} w={440}", new: "y={390} w={440}" }], sounds: { places: [{ on: "the sea came", play: "waves" }] } });
+  await one.use("draw");
+  await one.use("finish", { note: "Lower", stays: [{ lines: [1, 2], why: "It is calm" }] });
+  const { ask } = await make("bluer").prompt({ ...seen(), ...first.seen, ...one.left() });
+  assert.match(ask, /You know the pictures of it/);
+  assert.match(ask, /in place of what may have been said of it before/, "the sounds are told");
+});
+test("a change that was kept and never drawn: the next step is shown the design as it stands, not told that it knows it", async () => {
+  const w: ReturnType<typeof world> = world({ design: DRAWN }), make = () => w.job("change-look", { wish: "lower", n: 2, version: versionOf(DRAWN) }), one = make(), first = await one.prompt(), seen = inSession(w, one, "design", first.seen);
+  await one.use("change_design", { changes: [{ old: "y={290} w={440}", new: "y={700} w={440}" }] });
+  assert.equal(seen().design, undefined, "stopped here, it has another in mind than the post has");
+  await one.use("cannot_do", { why: "There is no room for it" });
+  const { ask } = await make().prompt({ ...seen(), ...first.seen, ...one.left() });
+  assert.ok(ask.includes(`in place of what you knew of it:\n${DRAWN}`) && !ask.includes("letter for letter as you know it"));
+});
+test("photos that were looked at in an earlier step of the same session can be picked without a second look", async () => {
+  const w = world({ look: "photos" }), one = w.job("pick-photos");
+  w.finds({ 1: [found(1)], 2: [found(2)] });
+  const seen = inSession(w, one, "photos", (await one.prompt()).seen);
+  await one.use("see_finds", { ids: ["commons-1", "commons-2"] });
+  assert.deepEqual(Object.keys(seen()).filter((k) => k.startsWith("find ")), ["find commons-1", "find commons-2"]);
+  const picks = { picks: [{ at: [1], id: "commons-1", why: "The bay" }], left: [{ n: 2, why: "Blurred" }] }, later = w.job("pick-photos");
+  assert.match(texts(await later.use("pick_photos", picks)), /look at commons-1 with see_finds before you pick it/, "in another session it has not seen them");
+  w.memory.changeJob(later.id, { session: `s-${one.id}` });
+  assert.doesNotMatch(texts(await later.use("pick_photos", picks)), /with see_finds before/);
+  const next = await later.prompt(seen());
+  assert.match(next.ask, /^The next request about the photos of the same post[^]*Read list_finds/);
+  assert.equal(next.system, (await one.prompt()).system);
+});
+test("going back to a design keeps what led to it and turns down what came after, also when it goes forward again", async () => {
+  const w = await withVersions();
+  await w.made("design", "Calm", "one");
+  await w.made("change-look", "Darker", "two");
+  await w.made("change-look", "Bigger text", "three", 2);
+  await w.does("back", { version: 1 });
+  assert.deepEqual(w.out(), [["Calm", "used"], ["Darker", "refused"], ["Bigger text", "refused"]]);
+  const { ask } = await w.job("change-look", { n: 1, wish: "Slower" }).prompt();
+  assert.match(ask, /the newest first[^]*- About line 2: "Bigger text" \(they went back to a design from before it\)\n- About all of it: "Darker" \(they went back[^\n]*\n- About all of it: "Calm" \(they kept what came of it\)\n<\/material>/);
+  for (const j of w.memory.jobs({ slug: "tide" })) if (j.state === "waiting") w.memory.changeJob(j.id, { state: "stopped", settled: true });
+  await w.does("back", { version: 3 });
+  assert.deepEqual(w.out().slice(0, 3), [["Calm", "used"], ["Darker", "used"], ["Bigger text", "used"]]);
+});
+test("a wholly new design is told what was asked of the one before, and that it was replaced", async () => {
+  const w = await withVersions();
+  await w.made("design", "Calm", "one");
+  await w.made("change-look", "Darker", "two");
+  await w.does("design", { wish: "Like an old map" });
+  assert.deepEqual(w.out(), [["Calm", "used"], ["Darker", "used"], ["Like an old map", undefined]], "there is no new one yet");
+  assert.match((await w.job("design", { wish: "Like an old map" }).prompt()).ask, /"Darker" \(it is the design they leave now, for a new one\)[^]*The person asks: Like an old map/);
+});
+const stopAll = (w: Awaited<ReturnType<typeof withVersions>>) => w.memory.jobs({ slug: "tide" }).forEach((j) => { if (j.state === "waiting") w.memory.changeJob(j.id, { state: "stopped", settled: true }); });
+test("a wholly new design that was stopped replaces nothing, and one that is there replaces all before it", async () => {
+  const w = await withVersions();
+  await w.made("design", "Calm", "one");
+  await w.made("change-look", "Darker", "two");
+  await w.does("design", { wish: "Never made" });
+  stopAll(w);
+  assert.match((await w.job("change-look", { n: 0, wish: "Slower" }).prompt()).ask, /"Darker" \(they kept what came of it\)[^]*"Calm" \(they kept what came of it\)/);
+  stopAll(w);
+  await w.made("design", "Like an old map", "three");
+  await w.does("change", { n: 0, wish: "Slower" });
+  assert.deepEqual(w.out().filter(([, o]) => o), [["Calm", "overtaken"], ["Darker", "overtaken"], ["Like an old map", "used"]]);
+});
+test("going back and forth between designs keeps only what the one in use stands on", async () => {
+  const w = await withVersions();
+  await w.made("design", "Calm and pale", "one");
+  await w.does("design", { wish: "x" });
+  stopAll(w);
+  await w.made("design", "Bold and dark", "two");
+  const out = () => w.out().filter(([, o]) => o);
+  await w.does("back", { version: 1 });
+  assert.deepEqual(out(), [["Calm and pale", "used"], ["Bold and dark", "refused"]]);
+  stopAll(w);
+  await w.does("back", { version: 2 });
+  assert.deepEqual(out(), [["Calm and pale", "overtaken"], ["Bold and dark", "used"]]);
+  // Two that both went on from the first.
+  const b = await withVersions();
+  await b.made("design", "Calm", "one");
+  await b.made("change-look", "Darker", "two");
+  await b.does("back", { version: 1 });
+  stopAll(b);
+  b.put("topics/tide/scenes.tsx", `${DRAWN}// one\n`);
+  await b.made("change-look", "Bigger text", "three");
+  await b.does("back", { version: 2 });
+  stopAll(b);
+  await b.does("back", { version: 3 });
+  assert.deepEqual(b.out().filter(([, o]) => o), [["Calm", "used"], ["Darker", "overtaken"], ["Bigger text", "used"]]);
+});
+test("no word of any other job or store reaches the jobs that hand in code", async () => {
+  const w = world({ look: "photos", design: DRAWN }), plant = (where: string) => `PLANTED in ${where}`;
+  w.onList({ "line-1": photo("commons-1", { title: plant("a photo title"), by: plant("a photographer") }) });
+  w.finds({ 1: [found(5, { title: plant("a find") })] });
+  const print = "x", jobs: [string, object, unknown][] = [
+    ["change-line", { n: 1, print, how: "own", wish: plant("a wish for a line"), draft: { caption: plant("a draft") } }, { part: "one", n: 1, print, how: "own", given: { caption: plant("a wording"), sources: [{ claim: plant("a claim"), url: "https://a.example/1", backs: [plant("backs")], read: "2026-12-30" }] } }],
+    ["change-words", { how: "own", wish: plant("a wish for the text") }, { part: "all", version: "v", given: {} }],
+    ["change-line", { n: 1, print, how: "shorter" }, { cannot: plant("a reason") }],
+    ["directions", { wish: plant("a wish for outlines"), wrong: plant("what was wrong") }, { directions: [plant("an outline")] }],
+    ["check-words", {}, { lines: [{ key: "k", cleared: [], why: plant("a doubt") }], left: [] }],
+    ["pick-photos", {}, { picked: [{ name: "line-1", id: "commons-1", at: [1], why: plant("why a photo") }], left: [{ n: 2, why: plant("why none") }] }],
+    ["change-look", { n: 0, wish: "MINE" }, { rounds: 1, drawn: true, left: [], strips: 0, saved: "x", note: plant("a note") }],
+  ];
+  for (const [kind, input, result] of jobs) {
+    const id = w.memory.addJob({ kind, what: plant(`the name of ${kind}`), slug: "tide", input: input as Record<string, unknown> }, w.ctx.now);
+    for (const line of [plant(`what ${kind} said`)]) w.memory.sayInJob(id, line);
+    w.memory.changeJob(id, { state: "done", settled: true, outcome: "refused", why: plant(`why of ${kind}`), result });
+  }
+  w.memory.keepNoSource("tide", [{ text: plant("no source"), why: plant("why no source") }]);
+  w.memory.addPages([{ url: "https://example.org/a", day: "2026-12-30", claim: plant("a page") }]);
+  w.memory.addEdit("tide", { n: 1, print: plant("an edit"), how: "typed" }, w.ctx.now);
+  for (const kind of ["design", "change-look"]) {
+    const { system, ask } = await w.job(kind, { wish: "now", n: 1 }).prompt();
+    for (const t of [system, ask]) assert.equal(/PLANTED in [^"\n<]*/.exec(t)?.[0], undefined);
+    assert.match(ask, /"MINE"/);
+  }
 });

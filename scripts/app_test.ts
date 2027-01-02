@@ -1,7 +1,7 @@
 // What the screen in the browser shows, worked out from real files in a folder of its own. That looking at it
 // changes nothing, that only its own pages can ask it to do something, and that the wizard's steps keep their order.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -662,17 +662,29 @@ test("a job is followed without what it handed in, and is shown on every page wi
   const { status, html, headers } = await page(`/job/${id}`);
   assert.equal(status, 200);
   assert.match(String(headers["content-type"]), /json/);
-  assert.deepEqual(JSON.parse(html), { id, state: "going", what: "Writing <the words>", said: ["Reading usgs.gov"], goOn: true });
+  assert.deepEqual(JSON.parse(html), { id, state: "going", what: "Writing <the words>", said: ["Reading usgs.gov"], began: NOW.toISOString(), goOn: true });
   const boxes = async (path: string) => (await page(path)).html.split(`data-job="${id}"`).length - 1;
-  assert.deepEqual([await boxes("/"), await boxes("/ideas"), await boxes("/settings"), await boxes("/create"), await boxes("/create/tide/words")], [1, 1, 1, 1, 1]);
+  assert.deepEqual([await boxes("/"), await boxes("/ideas"), await boxes("/settings"), await boxes("/create"), await boxes("/create/tide/words")], [1, 1, 1, 1, 2], "on its own page it stands in the panel too");
   assert.match((await page("/")).html, /Writing &lt;the words&gt;/);
   // A new line is followed by the page: it is no reason to load it again.
   const tag = (await page("/")).headers.etag;
   memory.sayInJob(id, "Reading nasa.gov");
   assert.equal((await page("/")).headers.etag, tag);
+  // Nor is one that begins elsewhere: the page asks for what runs now and puts it in its bar.
+  const runs = async () => (JSON.parse((await page("/job/running")).html) as { now: string }).now, second = memory.addJob({ kind: "explore", what: "Finding <ideas>", input: { secret: "input" } }, NOW);
+  assert.equal((await page("/")).headers.etag, tag);
+  assert.deepEqual([...(await runs()).matchAll(/data-job="(\d+)" data-state="(\w+)"/g)].map((m) => [Number(m[1]), m[2]]), [[id, "going"], [second, "waiting"]]);
+  assert.match(await runs(), /Finding &lt;ideas&gt;/);
+  assert.doesNotMatch(await runs(), /secret|input/);
+  memory.changeJob(second, { state: "done" });
   assert.deepEqual(await send("job/stop", { id }), { status: 200, said: {} });
   assert.equal(memory.job(id)!.state, "stopped");
   assert.equal(await boxes("/"), 0);
+  assert.equal(await runs(), "");
+  // What a window that was killed has left is not shown as if it went on.
+  const gone = spawnSync(process.execPath, ["-e", ""]).pid, left = memory.addJob({ kind: "explore", what: "Left", pid: gone }, NOW);
+  memory.changeJob(left, { state: "going" });
+  assert.deepEqual([await runs(), memory.job(left)!.state], ["", "stopped"]);
   memory.changeJob(id, { settled: true, why: "Closed, as you approved the look meanwhile" });
   assert.equal(JSON.parse((await page(`/job/${id}`)).html).goOn, false);
   assert.deepEqual(await send("job/go-on", { id }), { status: 400, said: { why: "Closed, as you approved the look meanwhile. Reload the page" } });
@@ -955,13 +967,15 @@ test("every job in the bar leads to where it belongs", async () => {
   const w = await wizard(), { memory, page } = w, at = (kind: string, more: object = {}) => { const id = memory.addJob({ kind, what: `x ${kind}`, input: {}, ...more } as never, NOW); memory.changeJob(id, { state: "going" }); return id; };
   const [idea] = memory.addIdeas([{ title: "x" } as never], { list: "2026-12-29", from: "list" });
   const want: [number, string, string][] = [
-    [at("words", { slug: "tide" }), "/create/tide", "Open the post"], [at("directions", { input: { idea } }), `/create/directions/${idea}`, "Open it"], [at("explore", { input: { topic: "x" } }), "/create", "Open it"],
+    [at("words", { slug: "tide" }), "/create/tide", "High & dry"], [at("directions", { input: { idea } }), `/create/directions/${idea}`, "Open it"], [at("explore", { input: { topic: "x" } }), "/create", "Open it"],
     [at("angle", { input: { idea } }), "/create", "Open it"], [at("shortlist"), "/create", "Open it"], [at("run"), "/create", "Open it"],
   ];
   const study = at("study"), learn = at("learn");
   want.push([study, `/styles/learn/carousel?job=${study}`, "Open it"], [learn, `/styles/learn/video?job=${learn}`, "Open it"]);
-  const { html } = await page("/settings"), bar = /<aside class="now" aria-label="In progress">.*?<\/aside>/s.exec(html)![0];
-  for (const [id, to, says] of want) assert.ok(new RegExp(`data-job="${id}".*?</div><a href="([^"]+)">([^<]+)`, "s").exec(bar)?.slice(1).join(" ") === `${to} ${says}`, `${id} ${to}`);
+  memory.namePost("tide", { name: "High & dry", says: "" });
+  const { html } = await page("/settings"), bar = /<details class="now">.*?<\/details>/s.exec(html)![0];
+  for (const [id, to, says] of want) assert.equal(new RegExp(`data-job="${id}".*?</div><span class="t"></span><a href="([^"]+)">([^<]+)`, "s").exec(bar)?.slice(1).join(" "), `${to} ${says.replace("&", "&amp;")}`, `${id} ${to}`);
+  assert.match(bar, new RegExp(`<span>Running</span><b>${want.length}</b>`));
 });
 
 test("a page that is not there says so and leads back to the posts", async () => {
@@ -981,7 +995,7 @@ test("all ideas are on the page Ideas together, whichever list they are from, an
   const [old] = w.memory.addIdeas([idea("Old")], { list: "2026-12-01", from: "list" }), [weak, strong] = w.memory.addIdeas([idea("Weak", "2027-01-09"), idea("Strong", "2027-01-08")], { list: "2026-12-25", from: "list" });
   const used = async (path: string) => [...bodyOf((await w.page(path)).html).matchAll(/data-do="idea\/pick" data-with="([^"]+)" aria-label="Use this idea: (\w+)"/g)].map((m) => [(JSON.parse(m[1].replaceAll("&quot;", '"')) as { idea: number }).idea, m[2]]);
   assert.deepEqual((await used("/ideas")).sort(), [[old, "Old"], [strong, "Strong"], [weak, "Weak"]].sort());
-  assert.deepEqual((await used("/ideas")).at(-1), [weak, "Weak"], "best first");
+  assert.deepEqual(await used("/ideas"), [[strong, "Strong"], [weak, "Weak"], [old, "Old"]], "the newest first, and of one day the best");
   const list = await w.page("/ideas?list=2026-12-01");
   assert.deepEqual([list.status, list.headers.location], [302, "/ideas"], "there are no lists by day any more");
   const chosen = async (path: string) => /aria-controls="the-idea-(\d+)" aria-pressed="true"/.exec(bodyOf((await w.page(path)).html))?.[1];
@@ -998,14 +1012,13 @@ test("a post ready to be posted says when its facts are to be checked again befo
   assert.match(about({ freshUntil: "2027-01-24", undated: 2 }).told, /^\|Check the facts again if you post after 24 January\. .*2 .*\.\|$/);
 });
 
-test("an idea that was used says so in the list and on its button, and only news has a day there", async () => {
+test("an idea that was used is not in the list, and only news has a day there", async () => {
   const w = await wizard({ idea: ideaStep }), idea = (title: string, more: object = {}) => ({ title, hook: `${title}.`, turn: "t", questions: [], now: { why: "w", date: "2027-01-26" }, sources: [], scores: {}, ...more }) as never;
   const [used, fresh, news] = w.memory.addIdeas([idea("Used"), idea("New"), idea("News", { kind: "news" })], { list: "2026-12-25", from: "list" });
   w.memory.setIdea(used, "made");
   const html = bodyOf((await w.page("/ideas")).html), row = (id: number) => plain(new RegExp(`<button type="button" id="idea-${id}".*?</button>`, "s").exec(html)![0]), pane = (id: number) => html.split(`<div id="the-idea-${id}" data-panel`)[1].split('<div id="the-idea-')[0];
-  assert.deepEqual([row(used), row(fresh), row(news)], ["|Used.|History and places|Used|", "|New.|History and places|", "|News.|News explained|Post by 26 January|"]);
-  assert.match(pane(used), /aria-label="Make another post from this idea: Used"/);
-  assert.doesNotMatch(pane(used), /Save for later|>Remove</, "it is no longer only an idea");
+  assert.deepEqual([row(fresh), row(news)], ["|1|New.|", "|1|News.|Post by 26 January|"]);
+  assert.ok(!html.includes(`id="idea-${used}"`) && !html.includes(`id="the-idea-${used}"`), "its post is on the page Posts");
   assert.match(pane(fresh), /aria-label="Use this idea: New"/);
 });
 

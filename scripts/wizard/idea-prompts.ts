@@ -9,7 +9,7 @@ import { type IdeaKind, KINDS, KNOWLEDGE, nameOfKind, TRAVEL } from "../kinds";
 import type { Memory } from "../memory";
 import { dayOf } from "../next-step";
 import { SECONDS } from "../script-rules";
-import type { Near } from "../similar";
+import { madeBefore, type Near, putAway } from "../similar";
 import { comingMonths, MONTHS } from "../travel-rules";
 import { CLAIM } from "./idea-check";
 
@@ -51,6 +51,15 @@ const inLanguages = (all: Spoken[]) => {
 - The hook of a what if needs ${ifWords("hi")} in Hindi, and ${ifWords("mr")} in Marathi.` : "";
 };
 
+const MOST_MADE = 80; // titles
+const madeIn = ({ memory, root }: From) => {
+  const all = madeBefore(memory, root), rest = all.length - MOST_MADE;
+  return all.length ? `WHAT THE PERSON MADE ALREADY\n${material("titles of posts that are made or being made", all.slice(0, MOST_MADE).map((t) => `- ${t}`).join("\n"))}\nLook for other subjects from the start.${rest > 0 ? ` There are ${rest} older ones, which covered_before knows.` : ""}` : "";
+};
+const awayIn = ({ memory }: From) => {
+  const all = putAway(memory);
+  return all.length ? `WHAT THE PERSON PUT AWAY\n${material("titles of ideas that were archived or deleted", all.slice(0, MOST_MADE).map((t) => `- ${t}`).join("\n"))}\nDon't bring these back either, unless there is something new to tell.` : "";
+};
 export const system = (from: From, { kinds, languages }: { kinds: readonly IdeaKind[]; languages: Spoken[] }): string => {
   const today = dayOf(from.now), days = postingDays(today), { ideas } = from.memory.choices(), has = (some: readonly string[]) => kinds.some((k) => some.includes(k));
   return [
@@ -65,7 +74,8 @@ export const system = (from: From, { kinds, languages }: { kinds: readonly IdeaK
 - Every idea needs sources from at least two different sites. Wikipedia, Reddit, YouTube and lists of headlines can lead you to a source. For the kinds without a place, at least one source has to be neither of those.
 - Where pages you opened disagree on a fact, neither the hook nor the turn may rest on it. Elsewhere say whose number it is, or leave it out. If something can't be backed, it doesn't go in. An idea less is better than a claim without a page.
 - save_ideas checks each idea and says exactly what is wrong. Put that right by reading more, never by bending what a page says, a day or a score. If it can't be put right, leave it and take another.
-- Ask covered_before about every idea before you hand it in. A post on the same thing under another title counts too. Say in like what it found and whether it is really the same. If it found nothing, leave like out.`,
+- Ask covered_before about every idea before you hand it in. A post on the same thing under another title counts too. Say in like what it found and whether it is really the same. If it found nothing, leave like out.
+- Never bring back what the person made already or put away, under any title: save_ideas refuses it. A subject may come again only if somebody who saw the earlier post learns something new: news or a change since, new numbers, another question, person or moment. Then same is false, and why says what is new.`,
     `THE PERSON IS WAITING, so lose no time. This saves turns, never sources: when a fact is not backed yet, look further.
 - Whatever doesn't depend on another answer goes in one message, side by side: several searches, all the pages you want to open, covered_before for each idea. A search takes four times as long as a page, so search with two or three different questions at once and then open what they found.
 - Before you open pages, decide which ideas you are after and what each still needs. Then open all those pages in one message, two to four for each idea, and a spare one where a site may refuse. Ask each page for everything you need from it, because you open it once.
@@ -92,7 +102,7 @@ export const system = (from: From, { kinds, languages }: { kinds: readonly IdeaK
     inLanguages(languages),
     `WHO IT IS FOR
 - People in ${ideas.for.map(nameOf).join(", ")}. Whose passport, prices and seasons you think of follows from that.${ideas.about.length ? `\n- Travel and places are about ${ideas.about.map(nameOf).join(", ")}. The kinds without a place are not narrowed to these.` : ""}`,
-    preferencesIn(from.memory), learnedIn(from),
+    preferencesIn(from.memory), learnedIn(from), madeIn(from), awayIn(from),
     "When you are done, answer with one plain sentence. The person sees the ideas, not your text.",
   ].filter(Boolean).join("\n\n");
 };
@@ -104,11 +114,17 @@ export const sayIdea = (i: Idea) => [
 ].join("\n");
 
 export const EVERY: readonly IdeaKind[] = KINDS;
-export const askShortlist = ({ kinds, languages, day, already }: { kinds: IdeaKind[]; languages: Spoken[]; day: string; already: string[] }) => `Write the shortlist from the leads gathered on ${day}.
+export const askShortlist = ({ kinds, languages, day, already, others = [], waiting = [], thin = [] }: { kinds: IdeaKind[]; languages: Spoken[]; day: string; already: string[]; others?: IdeaKind[]; waiting?: string[]; thin?: string[] }) => `Write the shortlist from the leads gathered on ${day}.
 
 1. Call read_leads without a part to see what there is, then read the parts that fit the kinds below. Look past the first page: the best lead is seldom the loudest.
 2. Choose about one idea for each of these kinds, ${kinds.length === 1 ? "one in all" : `${kinds.length} in all`}: ${kinds.map((k) => `${k} (${nameOfKind(k)})`).join(", ")}. If a kind has no good lead, look for one on the web. If there is still none, leave it out and say so in fewer.${languages.some((l) => l !== "en") ? `\n3. At least one of them is in ${languages.filter((l) => l !== "en").map((l) => NAMES[l]).join(", and at least one in ")}${languages.includes("en") ? ". The others are in English" : ". All of them are in these languages, shared out fairly"}.` : ""}
-A lead only says that people are looking. Research each idea on the web before you hand it in.${already.length ? `\n\nYou handed these in already: ${already.map((t) => `"${t}"`).join(", ")}. Go on with the kinds that are missing.` : ""}`;
+A lead only says that people are looking. Research each idea on the web before you hand it in.${others.length ? `
+
+Others look for ideas at this same moment, each for kinds of their own: ${others.map(nameOfKind).join(", ")}. Leave those kinds to them, and take the leads that fit yours. When covered_before names an idea that one of them has just found, take another subject.` : ""}${waiting.length ? `
+
+WHAT WAITS IN THE LIST
+${material("titles of ideas that are not made yet", waiting.map((t) => `- ${t}`).join("\n"))}
+Take other subjects from the start: save_ideas refuses these too, unless yours tells something new.` : ""}${thin.length ? `\n\nWHAT WAS TOO THIN\n${material("titles of ideas that earlier searches could not back", thin.map((t) => `- ${t}`).join("\n"))}\nLeave these, unless you come upon good pages on one.` : ""}${already.length ? `\n\nYou handed these in already: ${already.map((t) => `"${t}"`).join(", ")}. Go on with the kinds that are missing.` : ""}`;
 
 // Of a kind that has no ideas yet: three different subjects, all of that kind.
 export const askKind = ({ kind, usual, near, already }: { kind: IdeaKind; usual: Spoken; near: Near[]; already: string[] }) => `The person has no ideas of the kind "${nameOfKind(kind)}" yet, and wants some. Bring back three, each a whole idea.

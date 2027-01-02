@@ -12,6 +12,8 @@ import { safe } from "../post-page";
 import { whole } from "../wizard/stands";
 import type { State } from "../wizard/state";
 import { type JobRecord, STEP, STEPS, type StepName } from "../wizard/types";
+import { COLLECT } from "../wizard/leads-ahead";
+import { AHEAD } from "../wizard/research-ahead";
 import { jobBox } from "../wizard/ui";
 
 // The logo has one source, brand/mark.svg. The name beside it says what it is.
@@ -29,16 +31,21 @@ export const page = (title: string, on: Tab, body: string, slug?: string, band =
 <main>${body}</main><nav class="tabbar" aria-label="Pages">${links(on, views)}</nav><p class="hid" role="status" id="spoken"></p></body></html>
 `;
 
-// What is being done now, on every page, each with a way to where it belongs. A job that stands on the page itself is left out.
-const placeOf = (j: JobRecord): [string, string] => {
-  if (j.slug) return [`/create/${j.slug}`, "Open the post"];
+// What is being done now, on every page: a button in the top bar that says how much, and under it a panel with each job, how long it has been
+// going and the way to where it belongs. app-client.ts keeps all of it as it is now.
+const placeOf = (j: JobRecord, nameOf: (slug: string) => string): [string, string] => {
+  if (j.slug) return [`/create/${j.slug}`, nameOf(j.slug)];
   if (j.kind === "study" || j.kind === "learn") return [`/styles/learn/${j.kind === "study" ? "carousel" : "video"}?job=${j.id}`, "Open it"];
-  return [j.kind === "directions" && Number.isInteger(j.input.idea) ? `/create/directions/${j.input.idea}` : "/create", "Open it"];
+  return [(j.kind === "directions" || j.kind === AHEAD) && Number.isInteger(j.input.idea) ? `/create/directions/${j.input.idea}` : "/create", "Open it"];
 };
-export const withNow = (html: string, jobs: JobRecord[]) => {
-  const away = jobs.filter((j) => !html.includes(`data-job="${j.id}"`));
-  return away.length ? html.replace("\n<main>", () => `<aside class="now" aria-label="In progress">${away.map((j) => { const [to, says] = placeOf(j); return `<div>${jobBox(j)}<a href="${safe(to)}">${says}</a></div>`; }).join("")}</aside>\n<main>`) : html;
+const ORDER: Partial<Record<JobRecord["state"], number>> = { going: 0, waiting: 1, paused: 2 };
+export const nowHtml = (jobs: JobRecord[], nameOf: (slug: string) => string) => {
+  const all = [...jobs].sort((a, b) => ORDER[a.state]! - ORDER[b.state]! || a.id - b.id), state = all[0].state;
+  const row = (j: JobRecord) => { const [to, says] = placeOf(j, nameOf); return `<li${j.kind === AHEAD || j.what === COLLECT ? " data-quiet" : ""}>${jobBox(j)}<span class="t"></span><a href="${safe(to)}">${safe(says)}</a></li>`; };
+  return `<details class="now"><summary><i class="beat"></i><span>${state === "going" ? "Running" : state === "waiting" ? "Waiting" : "Paused"}</span><b>${all.filter((j) => j.state === state).length}</b></summary><ul aria-label="Running">${all.map(row).join("")}</ul></details>`;
 };
+const CREATE = '<a class="b create" href="/create">';
+export const withNow = (html: string, jobs: JobRecord[], nameOf: (slug: string) => string) => (jobs.length ? html.replace(CREATE, () => `${nowHtml(jobs, nameOf)}${CREATE}`) : html);
 
 // ---- the wizard ----
 const STEP_ICON: Record<StepName, IconName> = { idea: "ideas", directions: "outline", words: "research", look: "design", voice: "voice", preview: "preview", finish: "files" };

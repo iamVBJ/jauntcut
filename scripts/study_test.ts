@@ -85,10 +85,10 @@ test("a memory from the version before opens with everything in it, and the firs
   was.hideStyle(FIRST[0].id, true);
   was.addPreference("Short");
   const before = () => JSON.stringify([was.styles(), was.series(), was.preferences()]), all = before();
-  was.db.exec("drop table answers; drop table patterns; drop table studied; pragma user_version = 3");
+  was.db.exec("drop table answers; drop table patterns; drop table studied; drop table edits; drop table sessions; alter table jobs drop column outcome; pragma user_version = 3");
   was.close();
   for (let i = 0; i < 2; i++) {
-    const m = new Memory(root);
+    const m = new Memory(root, { upgrade: true });
     assert.equal(JSON.stringify([m.styles(), m.series(), m.preferences()]), all);
     assert.deepEqual(m.patterns().map((p) => p.id).sort(), [...FIRST_IDS].sort());
     assert.deepEqual([m.patterns("history"), m.patterns("how"), m.patterns("news")], [[], [], []]);

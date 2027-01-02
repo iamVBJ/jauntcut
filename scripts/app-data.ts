@@ -200,7 +200,11 @@ export const ideaList = (root: string, date?: string, now = new Date(), memory?:
 // For the page with the posts: it is shown whatever is wrong with the ideas, and says what that is.
 export const ideasOrWhy = (root: string, now: Date, memory?: Memory): IdeaList | { why: string } | undefined => {
   try {
-    return ideaList(root, undefined, now, memory);
+    // Of the newest search from which something was added: what nobody added is not in the list.
+    return withMemory(root, now, memory, (m) => {
+      const added = (id?: number) => !["new", "passed"].includes((id !== undefined && m?.idea(id)?.state) || ""), all = m && ideaList(root, listDays(m).find((d) => !listOf(m, d).length || listOf(m, d).some((k) => added(k.id))), now, m);
+      return all && { ...all, ideas: all.ideas.filter((i) => added(i.id)) };
+    });
   } catch (e) {
     if (!(e instanceof TypeError)) return { why: (e as Error).message }; // it names the file that is wrong
     console.error(e);

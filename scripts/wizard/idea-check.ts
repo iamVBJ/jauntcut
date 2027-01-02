@@ -9,7 +9,7 @@ import { KINDS, KNOWLEDGE, nameOfKind, TRAVEL } from "../kinds";
 import { SLUG } from "../mcp-files";
 import type { Memory } from "../memory";
 import { dayOf } from "../next-step";
-import { nearest } from "../similar";
+import { type Near, nearest } from "../similar";
 import type { Advice } from "../travel-rules";
 import type { IdeaFrom, JobRecord, KeptIdea } from "./types";
 
@@ -81,6 +81,7 @@ const alsoWrong = (idea: Idea): string[] => {
   return problems;
 };
 
+const sameTitle = (a: string, b: string) => tidy(a).toLowerCase() === tidy(b).toLowerCase();
 export type Checked = { idea: Idea; problems: string[] };
 export const NOT_READ = "this page was named, but not opened and read in this search";
 const addressesIn = (i: Idea) => [...new Set([...i.sources.map((s) => s.url), ...(i.official ? [i.official.url] : [])])];
@@ -93,17 +94,37 @@ const dated = (i: Idea, opened: (url: string) => string | undefined): Idea => {
 export const checkIdeas = async (memory: Memory, ideas: Idea[], now: Date, readAdvice: ReadAdvice, opened: (url: string) => string | undefined): Promise<{ checked: Checked[]; says: Record<string, string[]> }> => {
   const today = dayOf(now), days = postingDays(today), countries = [...new Set(ideas.flatMap((i) => ("countries" in i && i.countries) || []))];
   const { advice, says } = countries.length ? await readAdvice(countries) : { advice: {}, says: {} };
-  const kept = memory.ideas(), same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-  const earlier = kept.filter((k) => k.state === "no" || k.state === "made").map((k): Idea => ({ ...k.idea, decision: k.state === "no" ? "no" : "picked" }));
+  const kept = memory.ideas();
+  const earlier = kept.flatMap((k): Idea[] => (k.state === "made" || k.state === "archived" || k.state === "no" ? [{ ...k.idea, decision: k.state === "made" ? "picked" : k.state }] : []));
   const checked = ideas.map((given, n) => {
     const all = addressesIn(given), bad = all.filter((u) => !isPage(u));
     if (bad.length) return { idea: given, problems: bad.map((u) => `"${u}" is not the address of a web page`) }; // the rest can't be worked out
     const idea = dated(given, opened);
     const { problems } = checkShortlist([idea], days, earlier, { today, advice });
-    if (kept.some((k) => (k.state === "suggested" || k.state === "later") && same(k.idea.title, idea.title)) || ideas.slice(0, n).some((i) => same(i.title, idea.title))) problems.push(`${idea.title}: another idea has this title: give it one of its own`);
+    if (kept.some((k) => (k.state === "new" || k.state === "suggested" || k.state === "later") && sameTitle(k.idea.title, idea.title)) || ideas.slice(0, n).some((i) => sameTitle(i.title, idea.title))) problems.push(`${idea.title}: another idea has this title: give it one of its own`);
     return { idea, problems: [...problems.map((p) => (p.startsWith(`${idea.title}: `) ? p.slice(idea.title.length + 2) : p)), ...alsoWrong(idea), ...all.filter((u) => !opened(u)).map((u) => `${NOT_READ}: ${u}`)] };
   });
   return { checked, says };
+};
+
+// What was made before is not brought back. Either the assistant says itself that it is the same, or it is near something made and
+// the assistant has not said what is new about this one.
+// So is one that was archived or deleted: it comes again only with something new to tell.
+export const REPEATS = "this was made before", PUT_AWAY = "an idea like this was archived or deleted";
+export const repeats = (near: Near[], like: z.infer<typeof LIKE>[], notes: LikeNote[]): string[] => {
+  const again = like.find((l) => l.same), left = near.filter((n) => (n.same || n.away) && !notes.some((l) => (l.post && l.post === n.post) || sameTitle(l.title, n.title)));
+  const is = (title: string) => (near.some((n) => n.away && sameTitle(n.title, title)) ? PUT_AWAY : REPEATS), first = left.find((n) => n.same) ?? left[0];
+  return again ? [`${is(tidy(again.what))}, as "${tidy(again.what)}". Take another subject, or an angle that tells somebody who saw that one something new`]
+    : left.length ? [`${first.away ? PUT_AWAY : REPEATS}, as ${left.filter((n) => !!n.away === !!first.away).map((n) => `"${n.title}"`).join(", ")}. Take another subject. If this one tells something new, such as what happened since, say so in like: same is false, and why says what is new`] : [];
+};
+
+// Nor is one that waits in the list, whether an earlier search brought it or another part of this same one a moment ago. `open`: their
+// titles; `near`: those of them that come near, where one page that both rest on is enough to ask what is new. What the assistant itself calls the same counts too, also when the words don't show it.
+export const FOUND_NOW = "another part of this search just found the same", WAITS = "an idea like this waits in the list already";
+export const names = (open: string[], l: LikeNote) => !l.post && open.some((t) => sameTitle(t, l.title));
+export const stillOpen = (start: typeof FOUND_NOW | typeof WAITS, open: string[], near: Near[], notes: LikeNote[]): string[] => {
+  const left = [...new Set([...near.filter((n) => (n.same || n.page) && !notes.some((l) => !l.same && sameTitle(l.title, n.title))).map((n) => n.title), ...notes.filter((l) => l.same && names(open, l)).map((l) => l.title)])];
+  return left.length ? [`${start}, as ${left.map((t) => `"${t}"`).join(", ")}. Take another subject. If this one tells something else, say so in like: same is false, and why says what is different`] : [];
 };
 
 // ---- what a job hands in ----
@@ -127,11 +148,10 @@ export type IdeaJob = keyof typeof IDEA_JOBS;
 export const likeNotes = (memory: Memory): Map<number, LikeNote[]> =>
   new Map((Object.keys(IDEA_JOBS) as IdeaJob[]).flatMap((kind) => memory.jobs({ kind })).flatMap((j) => foundIn(j)?.saved ?? []).map((s) => [s.id, s.like]));
 
-const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 // Which post is meant by the title or short name the assistant gave back.
 export const noteOf = (memory: Memory, root: string, idea: Idea, l: z.infer<typeof LIKE>): LikeNote => {
-  const what = tidy(l.what), near = nearest(memory, root, idea).find((n) => same(n.title, what) || n.post === what);
-  const own = memory.ideas().find((k) => k.posts.length && same(k.idea.title, what));
+  const what = tidy(l.what), near = nearest(memory, root, idea).find((n) => sameTitle(n.title, what) || n.post === what);
+  const own = memory.ideas().find((k) => k.posts.length && sameTitle(k.idea.title, what));
   const post = near?.post ?? own?.posts[0] ?? (SLUG.test(what) && ["topics", "posted"].some((d) => existsSync(join(root, d, what))) ? what : undefined);
   return { title: near?.title ?? own?.idea.title ?? what, ...(post ? { post } : {}), same: l.same, why: tidy(l.why) };
 };

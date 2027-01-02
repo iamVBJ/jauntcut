@@ -7,6 +7,7 @@ import { CLIENT } from "./app-client";
 import { DETAILS } from "./assistant";
 import { CSS } from "./look/css";
 import { goes, lines, nextToCheck, panelHead, parts as partsOfPage, track } from "./wizard/step-parts";
+import { nowHtml } from "./pages/frame";
 import { act, field, filterBox, group, jobBox, more, moreMenu, only, panels, picks, sideMenu, tick, toggle } from "./wizard/ui";
 import { ideaStep } from "./wizard/idea";
 import { setUp } from "./wizard/testing";
@@ -54,7 +55,7 @@ class El {
   get nextElementSibling() { const all = this.up?.children ?? []; return all[all.indexOf(this) + 1]; }
   get textContent(): string { return this.own + this.kids.map((k) => k.textContent).join(""); }
   set textContent(v: string) { if (this.tag === TEXT) this.own = v; else this.replaceChildren(v); }
-  get classList() { const all = () => this.className.split(" ").filter(Boolean); return { contains: (n: string) => all().includes(n), add: (n: string) => { this.className = [...all(), n].join(" "); }, remove: (n: string) => { this.className = all().filter((x) => x !== n).join(" "); } }; }
+  get classList() { const all = () => this.className.split(" ").filter(Boolean); return { contains: (n: string) => all().includes(n), add: (n: string) => { this.className = [...all(), n].join(" "); }, remove: (n: string) => { this.className = all().filter((x) => x !== n).join(" "); }, toggle: (n: string, on = !all().includes(n)) => { this.className = [...all().filter((x) => x !== n), ...(on ? [n] : [])].join(" "); return on; } }; }
   *walk(): Generator<El> { for (const k of this.kids) { yield k; yield* k.walk(); } }
   matches(q: string): boolean {
     return parts(q, ",").some((one) => {
@@ -83,11 +84,12 @@ class El {
   // First heard by those that listen early, from the outside in, also what doesn't rise. Then here and, if it rises, by all it stands in.
   // Any of them can stop it for the rest.
   fire(name: string, more: Record<string, unknown> = {}, rises = true) {
-    let stopped = false;
-    const e = { target: this, preventDefault: () => undefined, stopImmediatePropagation: () => { stopped = true; }, ...more }, line: El[] = [];
+    let stopped = false, held = false; // held: this one may still hear it, those it stands in may not
+    const e = { target: this, preventDefault: () => undefined, stopImmediatePropagation: () => { stopped = true; }, stopPropagation: () => { held = true; }, ...more }, line: El[] = [];
     for (let at: El | undefined = this as El; at; at = at.up) line.push(at);
-    for (const at of [...line].reverse()) for (const h of at.heard.get(name) ?? []) if (h.early && !stopped) h.f(e);
+    for (const at of [...line].reverse()) { if (held) break; for (const h of at.heard.get(name) ?? []) if (h.early && !stopped) h.f(e); }
     for (const at of rises ? line : [this as El]) {
+      if (held) break;
       if (!stopped) (at[`on${name}`] as Heard | undefined)?.(e);
       for (const h of at.heard.get(name) ?? []) if (!h.early && !stopped) h.f(e);
     }
@@ -160,7 +162,7 @@ const open = async (html: string, { server = () => ({ body: {} }), stored = new 
 };
 const job = (more: Partial<JobRecord> = {}): JobRecord => ({ id: 5, kind: "design", what: "Drawing the design", state: "going", said: [], input: {}, settled: false, began: "2026-12-31T00:00:00Z", ...more });
 const follows = (states: object[]) => { let n = 0; return (url: string) => ({ body: url.startsWith("/job/") ? { id: 5, what: "Drawing the design", said: [], goOn: true, ...states[Math.min(n++, states.length - 1)] } : {} }); };
-const inBar = (j: JobRecord, to = "/create/tide") => `<aside class="now"><div>${jobBox(j)}<a href="${to}">Open the post</a></div></aside><main></main>`;
+const inBar = (...jobs: JobRecord[]) => `<header>${nowHtml(jobs.map((j) => ({ slug: "tide", ...j })), () => "High tide")}<a class="b create" href="/create">Create post</a></header><main></main>`;
 
 // ---- a job ----
 test("a job that ends in the bar leaves it, and one line says so with the way there, also after the page has loaded again", async () => {
@@ -174,6 +176,12 @@ test("a job that ends in the bar leaves it, and one line says so with the way th
   assert.deepEqual([again.foot(), again.get(".foot a").href], ["Drawing the design is done.Open it", "/create/tide"]);
   const later = await open("<main></main>", { stored: again.stored, path: "/settings", slug: "" });
   assert.equal(later.foot(), "", "it is said once");
+});
+test("research that began by itself leaves the bar without a word, and the page stays as it is", async () => {
+  const p = await open(inBar(job({ kind: "research-idea", what: "Research: High tide", input: { idea: 1 } })), { server: follows([{ state: "going" }, { state: "done", what: "Research: High tide" }]), path: "/settings", slug: "" });
+  assert.equal(p.all(".now").length, 1);
+  await p.run(1500);
+  assert.deepEqual([p.all(".now").length, p.went, p.foot()], [0, [], ""]);
 });
 test("while something is typed a page is not loaded again when a job in the bar ends", async () => {
   const p = await open(inBar(job()).replace("<main>", `<main>${group(field("note", "Note"))}`), { server: follows([{ state: "going" }, { state: "done" }]) });
@@ -214,6 +222,54 @@ test("what an action said and nobody closed is still there when a job ends, or t
   await typed.run(1500);
   typed.button("Reload").click(1);
   assert.equal((await open("<main></main>", { stored: typed.stored })).foot(), `${said}Close`);
+});
+test("the panel says how much runs, how long each has been going and why one waits, and one that stands on the page too is said there only", async () => {
+  const at = Date.now(), its = [{ id: 5, state: "going", began: new Date(at - 65_000).toISOString(), said: ["Reading a page"] }, { id: 6, state: "waiting", why: "It starts after “One”.", began: new Date(at).toISOString() }, { id: 7, state: "paused", why: "You have reached the limit", until: "2027-01-01T10:00:00Z" }] as Partial<JobRecord>[];
+  let done = false;
+  const p = await open(inBar(...its.map(job)).replace("<main>", `<main>${jobBox(job(its[0]))}`), { server: (url) => { const j = its.find((x) => url === `/job/${x.id}`); return { body: j ? { what: "x", said: [], goOn: true, ...j, ...(done && j.id === 5 ? { state: "done" } : {}) } : {} }; } });
+  const row = (id: number) => p.get(`.now [data-job="${id}"]`).parentElement!, last = (id: number) => row(id).querySelectorAll(".last")[0].textContent;
+  assert.deepEqual([p.get(".now summary").textContent, p.get(".now").className.split(" ").includes("on"), p.get(".now").open], ["Running1", true, false]);
+  assert.match(row(5).querySelectorAll(".t")[0].textContent, /^1:0[5-9]$/);
+  assert.deepEqual([6, 7].map((id) => row(id).querySelectorAll(".t")[0].textContent), ["", ""]);
+  assert.deepEqual([last(5), last(6)], ["Reading a page", "Waiting. It starts after “One”."]);
+  assert.match(last(7), /^Paused\. You have reached the limit\. You can continue after .+\.$/);
+  assert.equal(row(5).querySelectorAll("a")[0].textContent, "High tide");
+  p.button("Continue", row(7));
+  done = true;
+  await p.run(1500);
+  assert.deepEqual([p.get(".now summary").textContent, p.all('.now [data-job="5"]').length, p.went, p.foot()], ["Waiting1", 0, ["reload"], ""]);
+});
+test("the panel stays as it was left when the page loads again, and closes by a press beside it or Escape", async () => {
+  const p = await open(inBar(job()), { server: follows([{ state: "going" }]) }), now = () => p.get(".now");
+  now().open = true;
+  const again = await open(inBar(job()), { server: follows([{ state: "going" }]), stored: p.stored });
+  assert.equal(again.get(".now").open, true);
+  again.get("main").click(1);
+  assert.equal(again.get(".now").open, false);
+  assert.equal((await open(inBar(job()), { server: follows([{ state: "going" }]), stored: again.stored })).get(".now").open, false);
+  for (const open of [true, false]) { again.get(".now").open = true; (open ? again.get(".now .last") : again.get(".now a")).click(1); assert.equal(again.get(".now").open, open, "only the way to a post closes it"); }
+  again.get(".now").open = true;
+  again.get(".now summary").fire("keydown", { key: "Escape" });
+  assert.equal(again.get(".now").open, false);
+});
+test("what began elsewhere comes into the panel without loading the page, and what ended there leaves it", async () => {
+  let runs = [job()];
+  const p = await open(inBar(job()), { server: (url) => ({ body: url === "/job/running" ? { now: runs.length ? nowHtml(runs.map((j) => ({ slug: "tide", ...j })), () => "High tide") : "" } : { what: "x", said: [], goOn: true, state: "going", id: Number(url.slice(5)) } }) }), first = p.get(".now li");
+  const look = async () => { p.page.fire("focus"); await p.run(100); return p.all(".now [data-job]").map((b) => (b as unknown as { dataset: { job: string } }).dataset.job); };
+  runs = [job(), job({ id: 6, what: "Second" })];
+  assert.deepEqual([await look(), p.get(".now summary").textContent, p.went], [["5", "6"], "Running2", []]);
+  assert.equal(p.get(".now li"), first, "the one that is followed already was put in anew");
+  p.button("Stop", p.get('.now [data-job="6"]')); // it is followed
+  runs = [];
+  assert.deepEqual(await look(), []);
+  assert.equal(p.all(".now").length, 0);
+  runs = [job({ id: 7 })];
+  assert.deepEqual([await look(), p.get(".now summary").textContent], [["7"], "Running1"]);
+});
+test("one that waits for the plan's limit says when it starts, and nobody has to continue it", async () => {
+  const p = await open(inBar(job({ state: "waiting" })), { server: follows([{ state: "waiting", why: "Your plan is at its limit", until: "2027-01-01T10:00:00Z" }]) });
+  assert.match(p.get(".last").textContent, /^Waiting\. Your plan is at its limit\. It starts by itself after .+\.$/);
+  assert.doesNotMatch(p.get(".last").textContent, /continue/);
 });
 test("a job in the bar that failed stays there and says why", async () => {
   const p = await open(inBar(job()), { server: follows([{ state: "going" }, { state: "failed", why: "The line is dead" }]) });
@@ -827,54 +883,88 @@ test("what is not saved yet is said beside Save, and All and None tick a whole l
 });
 // ---- the ideas ----
 // The real page with `many` ideas of three topics, best first, opened at an address.
-const ideas = async (many: number, given: { query?: string; phone?: boolean; hash?: string; stored?: Map<string, string> } = {}) => {
+const ideas = async (many: number, given: { query?: string; phone?: boolean; hash?: string; stored?: Map<string, string>; saved?: number[]; turn?: string } = {}) => {
   const u = setUp(), kinds = ["story", "trip", "whatif"], query = given.query ?? "";
-  const ids = u.memory.addIdeas(Array.from({ length: many }, (_, n) => ({ title: `Idea ${n}`, kind: kinds[n % 3], hook: `Opening line ${n}.`, turn: "t", place: n === 4 ? "Kyoto" : "", questions: ["Why?"], now: { why: "w" }, sources: [], scores: { surprise: 3, easy: 3, now: 3, fresh: 3 } }) as never), { list: "2026-12-25", from: "list" });
+  const ids = u.memory.addIdeas(Array.from({ length: many }, (_, n) => ({ title: `Idea ${n}`, kind: kinds[n % 3], hook: `Opening line ${n}.`, turn: given.turn ?? "t", place: n === 4 ? "Kyoto" : "", questions: ["Why?"], now: { why: "w" }, sources: [], scores: { surprise: 3, easy: 3, now: 3, fresh: 3 } }) as never), { list: "2026-12-25", from: "list" });
+  for (const n of given.saved ?? []) u.memory.setIdea(ids[n], "later");
   const { body } = await ideaStep.page(u.ctx, { query: new URLSearchParams(query), name: "Ideas" }), p = await open(`<main>${body.replace(/<svg.*?<\/svg>/gs, "").replace(/<!--.*?-->/gs, "")}</main>`, { ...given, path: `/ideas${query && `?${query}`}`, slug: "" });
   const rows = () => p.all("[data-ideas] [data-pick]"), row = (n: number) => rows().find((b) => b.dataset.of === String(ids[n]))!;
   return {
     ...p, ids, row, rows, seen: () => rows().filter((b) => !b.hidden).length, on: () => rows().filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => ids.indexOf(Number(b.dataset.of))),
     panes: () => p.all("[data-ideas] [data-panel]").filter((e) => !e.hidden).map((e) => ids.indexOf(Number(String(e.id).replace("the-idea-", "")))), opened: () => "open" in p.get("[data-ideas]").dataset,
-    topic: (tag: string) => p.all('[data-only="ideas"]').find((b) => b.dataset.of === tag)!.click(1), type: async (words: string) => { const f = p.get('[data-filter="ideas"]'); f.value = words; f.fire("input"); await p.run(1000); },
+    numbers: () => rows().filter((b) => !b.hidden).map((b) => `${b.querySelector("b")!.textContent}: ${ids.indexOf(Number(b.dataset.of))}`), parts: () => p.all("[data-part]").filter((e) => e.querySelector(".tb")!.getAttribute("aria-expanded") === "true").map((e) => e.dataset.part),
+    topic: (tag: string) => p.all("[data-topic]").find((b) => b.dataset.topic === tag)!.click(1), type: async (words: string) => { const f = p.get("[data-topic-box]"); f.value = words; f.fire("input"); await p.run(1000); },
   };
 };
 test("the pane beside the ideas shows the one chosen, and always one that is in sight", async () => {
-  const p = await ideas(30), first = p.on();
-  assert.deepEqual([first.length, p.panes()], [1, first]);
-  assert.equal(p.row(first[0]).hidden, false);
+  const p = await ideas(30);
+  assert.deepEqual([p.on(), p.panes(), p.parts(), p.seen()], [[0], [0], ["story"], 10]);
   p.row(3).click(1);
   assert.deepEqual([p.on(), p.panes()], [[3], [3]]);
   p.topic("trip");
-  assert.deepEqual([p.seen(), p.on().map((n) => n % 3), p.panes()], [10, [1], p.on()], "another topic, so its best one");
+  assert.deepEqual([p.seen(), p.on(), p.panes(), p.parts()], [10, [1], [1], ["trip"]], "another topic, so its best one, and the first is closed");
+  assert.equal(p.turned.at(-1), "http://here/ideas?kind=trip");
   await p.type("line 25.");
-  assert.deepEqual([p.seen(), p.on(), p.panes()], [1, [25], [25]]);
+  assert.deepEqual([p.numbers(), p.on(), p.panes()], [["1: 25"], [25], [25]]);
   await p.type("");
-  assert.equal(p.seen(), 10);
+  assert.deepEqual([p.seen(), p.parts(), p.on(), p.panes()], [10, ["trip"], [25], [25]], "the topic that was open is open again");
+  p.topic("trip");
+  assert.deepEqual([p.seen(), p.parts(), p.panes()], [0, [], [25]], "pressed again it closes, and what is being read stays");
 });
-test("all ideas stand by topic with a few of each; a topic or a search shows every one that fits", async () => {
-  const p = await ideas(30), heads = () => p.all("[data-head]").filter((e) => !e.hidden).length;
-  assert.deepEqual([p.seen(), heads()], [15, 3]);
-  p.all("[data-see]").find((b) => b.dataset.of === "trip")!.click(1);
-  assert.deepEqual([p.seen(), heads(), p.doc.active === p.row(p.on()[0])], [10, 1, true], "and the first of them has the focus, since See all is gone");
-  p.topic("");
-  assert.deepEqual([p.seen(), heads()], [15, 3]);
+test("one topic is open at a time, and what is typed brings every idea that fits into one list, numbered anew", async () => {
+  const p = await ideas(30), hidden = (q: string) => p.get(q).hidden;
+  assert.deepEqual([p.numbers()[1], hidden("[data-flat]"), hidden("[data-parts]")], ["2: 3", true, false]);
   await p.type("opening line");
-  assert.equal(p.seen(), 30, "a search looks through those that are not shown too");
+  assert.deepEqual([p.seen(), p.numbers().slice(0, 3), hidden("[data-flat]"), hidden("[data-parts]")], [30, ["1: 0", "2: 1", "3: 2"], false, true], "also those of the topics that are closed");
   await p.type("kyoto");
-  assert.deepEqual([p.seen(), p.on()], [1, [4]]);
+  assert.deepEqual([p.numbers(), p.on()], [["1: 4"], [4]]);
+  await p.type("");
+  p.topic("trip");
+  assert.deepEqual(p.numbers().slice(0, 2), ["1: 1", "2: 4"], "each is back in its topic, in its place");
 });
-test("where nothing fits, the ideas say so with the words that were typed and offer to find some about them", async () => {
+test("the saved ideas stand in one list, and a second press brings the topics back", async () => {
+  const p = await ideas(9, { saved: [4, 6] }), b = p.get('[data-view="later"]'), none = () => p.get('[data-of-view="later"]').hidden;
+  b.click(1);
+  assert.deepEqual([p.numbers(), p.on(), b.getAttribute("aria-pressed"), none(), p.turned.at(-1)], [["1: 4", "2: 6"], [4], "true", false, "http://here/ideas?kind=later"]);
+  await p.type("line 8.");
+  assert.deepEqual([p.numbers(), none()], [["1: 8"], true], "what is typed looks through all ideas");
+  await p.type("");
+  b.click(1);
+  assert.deepEqual([p.numbers(), p.parts(), b.getAttribute("aria-pressed"), p.turned.at(-1)], [["1: 0", "2: 3", "3: 6"], ["story"], "false", "http://here/ideas"]);
+  const empty = await ideas(3);
+  empty.get('[data-view="later"]').click(1);
+  assert.deepEqual([empty.seen(), empty.get("[data-panels]").hidden, empty.get("[data-how]").hidden], [0, true, false]);
+});
+test("where nothing fits, the ideas say so with the words that were typed", async () => {
   const p = await ideas(9), hidden = (q: string) => p.all(q).map((e) => e.hidden);
-  assert.deepEqual([hidden("[data-none-typed]"), hidden("[data-none-of]").every(Boolean)], [[true], true]);
+  assert.deepEqual(hidden("[data-none-typed]"), [true]);
   await p.type("elephants");
-  assert.deepEqual([p.seen(), hidden("[data-none-typed]"), hidden("[data-none-of]").every(Boolean), p.panes().length && hidden("[data-panels]")], [0, [false], true, [true]]);
+  assert.deepEqual([p.seen(), hidden("[data-none-typed]"), hidden("[data-panels]"), hidden("[data-how]")], [0, [false], [true], [false]]);
   assert.ok(p.get("[data-none-typed]").textContent.includes("elephants"));
   await p.type("");
+  assert.deepEqual([p.seen(), hidden("[data-none-typed]"), hidden("[data-panels]")], [3, [true], [false]]);
   p.topic("space");
-  assert.deepEqual([p.seen(), hidden("[data-none-typed]"), p.all("[data-none-of]").filter((e) => !e.hidden).map((e) => e.dataset.noneOf)], [0, [true], ["space"]]);
+  assert.deepEqual([p.seen(), p.parts(), p.panes().length], [0, ["space"], 1], "a topic with none yet opens too");
+});
+test("Enter in the box asks for ideas only on a topic that has none here", async () => {
+  const p = await ideas(9), f = p.get("[data-topic-box]"), enter = async (words: string) => { await p.type(words); f.fire("keydown", { key: "Enter" }); await p.run(); return p.sent.length; };
+  assert.deepEqual([await enter(""), await enter("line 4."), await enter("elephants")], [0, 0, 1]);
+  assert.deepEqual([p.sent[0].does, p.sent[0].given], ["/do/idea/suggest", { topic: "elephants" }]);
+});
+test("a long text opens, and the menu of an idea shows one part at a time", async () => {
+  const p = await ideas(3), more = p.all("[data-shows]").filter((b) => !b.closest("[hidden]")), shown = () => p.all(".rest-of").filter((e) => !e.hidden).map((e) => e.id);
+  more[0].click(1);
+  assert.deepEqual(shown(), [`more-${p.ids[0]}`]);
+  more[1].click(1);
+  assert.deepEqual(shown(), ["where-from"]);
   p.topic("trip");
-  await p.type("line 0.");
-  assert.deepEqual([p.seen(), hidden("[data-elsewhere]").includes(false)], [0, true], "it is among those of another topic, and that is said");
+  assert.deepEqual(shown(), []);
+  const long = await ideas(3, { turn: "A long story. ".repeat(30) }), b = long.get("[data-full]"), says = () => [b.textContent, b.getAttribute("aria-expanded"), long.get(".turn").classList.contains("cut")];
+  assert.deepEqual(says(), ["Read more", "false", true]);
+  b.click(1);
+  assert.deepEqual(says(), ["Show less", "true", false]);
+  b.click(1);
+  assert.deepEqual(says(), ["Read more", "false", true]);
 });
 test("on a phone an idea opens as a screen of its own, and both ways back lead to its row", async () => {
   const p = await ideas(9, { phone: true });
@@ -896,15 +986,8 @@ test("an address with an idea opens it, also the kind that led to one before, an
   const old = await ideas(30, { hash: `#idea-${one.ids[8]}` });
   assert.deepEqual([old.on(), old.panes(), old.row(8).hidden], [[8], [8], false]);
 });
-test("on a phone the topic that is chosen comes into sight in the row of topics", async () => {
-  const p = await ideas(9, { phone: true }), line = p.get(".smenu");
-  Object.assign(line, { scrollWidth: 2000, clientWidth: 390, offsetLeft: 0, scrollLeft: 0 });
-  p.all('[data-only="ideas"]').find((b) => b.dataset.of === "trip")!.offsetLeft = 1500;
-  p.topic("trip");
-  assert.equal(line.scrollLeft, 1480);
-});
-test("the arrow down goes from the search into the ideas", async () => {
-  const p = await ideas(9), f = p.get('[data-filter="ideas"]');
+test("the arrow down goes from the box into the ideas", async () => {
+  const p = await ideas(9), f = p.get("[data-topic-box]");
   f.focus();
   f.fire("keydown", { key: "ArrowDown" });
   assert.equal(p.doc.active, p.row(p.on()[0]));

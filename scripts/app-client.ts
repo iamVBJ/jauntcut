@@ -77,7 +77,7 @@ const speak = (words) => { clearTimeout(speaks); spoken.textContent = ""; speaks
 let loaded = location.href;
 const look = async () => {
   const r = await fetch(loaded, { method: "HEAD" }).catch(() => undefined);
-  if (r?.ok && r.headers.get("etag") !== document.documentElement.dataset.tag) loadOrOffer();
+  if (r?.ok && r.headers.get("etag") !== document.documentElement.dataset.tag) loadOrOffer(); else lookNow();
 };
 addEventListener("focus", look);
 addEventListener("pageshow", (e) => { if (e.persisted) { all("[data-busy]").forEach(free); look(); } });
@@ -191,17 +191,65 @@ const local = (iso) => {
 for (const t of all("time[data-local]")) t.textContent = local(t.dateTime);
 const GOING = ["waiting", "going"], OVER = { paused: "Paused", stopped: "Stopped", failed: "Failed", done: "Done" };
 const full = (s) => (/[.!?…।]["”’)]*$/.test(s) ? s : s + ".");
+// What runs, in the top bar. It is open until it is closed, also when the page loads again.
+const isOn = (b) => GOING.includes(b.dataset.state);
+const countNow = () => {
+  const bar = one(".now"), its = bar ? all("[data-job]", bar) : [], [state, says] = [["going", "Running"], ["waiting", "Waiting"], ["paused", "Paused"]].find(([s]) => its.some((b) => b.dataset.state === s)) ?? ["", "Stopped"];
+  if (!its.length) { sessionStorage.removeItem("running"); return void bar?.remove(); } // the next one does not open it by itself
+  one("summary span", bar).textContent = says;
+  one("summary b", bar).textContent = String(its.filter((b) => !state || b.dataset.state === state).length);
+  bar.classList.toggle("on", state === "going");
+};
+// The same with what another look at the server brought: a row that is followed already stays.
+const putNow = (its) => {
+  const bar = one(".now"), key = (b) => b.dataset.job + isOn(b), keys = (e) => (e ? all("[data-job]", e).map(key).join() : "");
+  if (keys(bar) === keys(its)) return;
+  if (!its) { bar.remove(); return countNow(); }
+  if (!bar) one("header .create").before(document.importNode(its, true));
+  else {
+    const had = new Map(all("[data-job]", bar).map((b) => [key(b), b.parentElement]));
+    one("ul", bar).replaceChildren(...all("[data-job]", its).map((b) => had.get(key(b)) ?? document.importNode(b.parentElement, true)));
+  }
+  countNow();
+  for (const b of all(".now [data-job]:not([data-from])")) { b.dataset.from = b.dataset.state; jobs(b); }
+};
+// What began since, or in another window.
+const lookNow = async () => {
+  const r = await fetch("/job/running").catch(() => undefined), its = r?.ok ? await r.json().catch(() => undefined) : undefined;
+  if (typeof its?.now === "string" && !document.body.dataset.learning) putNow(its.now ? one(".now", new DOMParser().parseFromString(its.now, "text/html")) : undefined);
+};
+{
+  const bar = one(".now");
+  if (bar) bar.open = !!sessionStorage.getItem("running");
+  countNow();
+  const shut = (to) => { const b = one(".now"); if (b?.open) { b.open = false; if (to) one("summary", b).focus(); return true; } };
+  document.addEventListener("toggle", (e) => { if (e.target.matches?.(".now")) { if (e.target.open) sessionStorage.setItem("running", "1"); else sessionStorage.removeItem("running"); } }, true);
+  document.addEventListener("click", (e) => { if (e.target.isConnected !== false && (!e.target.closest?.(".now, dialog, .foot") || e.target.closest(".now a"))) shut(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && e.target.closest?.(".now") && shut(true)) e.preventDefault(); });
+}
+const lasted = (from) => { const s = Math.max(0, Math.floor((Date.now() - Date.parse(from)) / 1000)), two = (n) => String(n).padStart(2, "0"), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ":" + two(m) : m) + ":" + two(s % 60); };
 // One in the bar goes with its row, and one line says where to look. One on the page itself is seen when that loads again.
 const jobDone = (box, what) => {
   const words = what + " is done.", bar = box.closest(".now"), a = bar && one("a", box.parentElement), to = a && new URL(a.getAttribute("href"), location.href);
   if (!bar) return loadOrOffer(words);
+  if (box.parentElement.dataset.quiet !== undefined) { box.parentElement.remove(); countNow(); return; } // nobody pressed for it, and no page shows what it found
   over = { words, to: to && to.pathname + to.search !== here ? to.pathname + to.search + to.hash : "" };
   write("over", over);
   if (document.body.dataset.learning) return; // a line over the post, or a bar that goes, would be in its pictures: it is said when a page loads next
   box.parentElement.remove();
-  if (!one("[data-job]", bar)) bar.remove();
+  countNow();
   sayLeft();
   if (within) within(); else if (!typing()) again();
+};
+// What a job of this page hands in while it is at work is put in as it comes. What is there already stays as it is.
+let asked = 0; // of two answers at once, only the one that was asked for last counts
+const arrive = async () => {
+  const turn = ++asked, here_ = one("main [data-arrives]"), r = here_ && (await fetch(location.href).catch(() => undefined)), there = r?.ok ? one("main [data-arrives]", new DOMParser().parseFromString(await r.text(), "text/html")) : undefined;
+  if (!there || turn !== asked || !here_.isConnected || here_.innerHTML === there.innerHTML) return;
+  const was = one("ul", here_), now = one("ul", there);
+  if (!was || !now) return here_.replaceChildren(...[...there.childNodes].map((n) => document.importNode(n, true)));
+  [...now.children].forEach((li, i) => { const old = was.children[i]; if (old?.outerHTML === li.outerHTML) return; const fresh = document.importNode(li, true); if (old) old.replaceWith(fresh); else was.append(fresh); });
+  while (was.children.length > now.children.length) was.lastChild.remove();
 };
 const jobs = async (box) => {
   const id = Number(box.dataset.job), last = one(".last", box), lines = made("ul", { className: "said" }), buttons = made("div", { className: "acts" });
@@ -213,16 +261,19 @@ const jobs = async (box) => {
     if (j.state === "going" && !j.goOn) { b.dataset.ask = "Stop this? " + (j.paid ? "If ElevenLabs has already started, you may be charged. A recording that still arrives is kept, and you can use it without paying again." : "It can’t continue from here, so next time it starts from the beginning."); b.dataset.bad = ""; b.dataset.no = "Keep going"; }
     return s;
   };
-  let shown = "", missed = 0, heard;
+  const row = box.closest(".now") && box.parentElement, clock = row && one(".t", row);
+  let shown = "", missed = 0, heard, twin = false; // twin: it stands on the page itself too, where all else is said and done
   for (;;) {
     const r = await fetch("/job/" + id).catch(() => undefined), j = r?.ok ? await r.json().catch(() => undefined) : undefined;
     if (r?.status === 404 || box.isConnected === false) return;
     if (!j) { if (++missed === 3) last.textContent = SILENT + "."; await new Promise((ok) => setTimeout(ok, 3000)); continue; }
     missed = 0;
+    if (clock) { clock.textContent = j.state === "going" ? lasted(j.began) : ""; twin ||= !!one('main [data-job="' + id + '"]'); }
     const going = GOING.includes(j.state), [why, raw] = (j.why ?? "").split(${JSON.stringify(DETAILS)});
-    const words = j.state === "going" ? (why ? (why.includes(". ") ? full(why) : why) : j.said.at(-1) ?? "Starting") : j.state === "waiting" ? "Waiting. " + full(why || "It starts by itself") : OVER[j.state] + "." + (why ? " " + full(why) : "") + (j.until ? " You can continue after " + local(j.until) + "." : "");
+    const words = j.state === "going" ? (why ? (why.includes(". ") ? full(why) : why) : j.said.at(-1) ?? "Starting") : j.state === "waiting" ? "Waiting. " + full(why || "It starts by itself") + (j.until ? " It starts by itself after " + local(j.until) + "." : "") : OVER[j.state] + "." + (why ? " " + full(why) : "") + (j.until && j.state !== "waiting" ? " You can continue after " + local(j.until) + "." : "");
     if (last.textContent !== words) last.textContent = words;
-    if (heard !== undefined && j.said.length > heard) look(); // it may have handed something in
+    if (heard !== undefined && j.said.length > heard && !twin) look(); // it may have handed something in
+    if (heard !== undefined && j.said.length > heard && box.closest("main")) arrive();
     heard = j.said.length;
     const before = j.said.slice(-5, j.state === "going" && !j.why ? -1 : undefined);
     if (lines.childElementCount !== before.length || lines.lastChild?.textContent !== before.at(-1)) lines.replaceChildren(...before.map((s) => made("li", { textContent: s })));
@@ -230,12 +281,14 @@ const jobs = async (box) => {
     if (shown !== stands) {
       shown = stands;
       box.dataset.state = j.state;
+      if (row) countNow();
       one("details", box)?.remove();
       if (raw && !going) last.after(made("details", {}, made("summary", { textContent: "Show details" }), made("p", { textContent: raw })));
       const had = buttons.contains(document.activeElement);
       buttons.replaceChildren(...(going ? [stop(j)] : j.state === "done" || !j.goOn ? [] : [button("Continue", "go-on")]));
       if (had) one("button", buttons)?.focus();
     }
+    if (!going && twin) { if (j.state === "done") { row.remove(); countNow(); } return; }
     if (!going) { if (j.state === "done" && box.dataset.from !== "done") jobDone(box, j.what); else if (within && GOING.includes(box.dataset.from)) within(); return; } // what it held is free again
     await new Promise((ok) => setTimeout(ok, 1000));
   }
@@ -252,23 +305,21 @@ if (started) {
 for (const box of all("[data-job]:not([data-from])")) { box.dataset.from = box.dataset.state; jobs(box); }
 
 // ---- lists ----
-const plain = (s) => s.normalize("NFC").toLowerCase().replace(/\\s+/g, " ").trim(), tags = {}, narrowed = {}; // narrowed: by list, what its page does after it (client-ideas.ts)
+const plain = (s) => s.normalize("NFC").toLowerCase().replace(/\\s+/g, " ").trim(), tags = {};
 const narrow = (id) => {
   const box = all("[data-filter]").find((f) => f.dataset.filter === id), list = document.getElementById(id);
   if (!list) return;
   const typed = box?.value.trim() ?? "", words = plain(typed).split(" "), tag = tags[id] ?? "", around = (box ?? list).closest("[data-group], [data-panel], main");
-  let fit = 0, top;
+  let fit = 0;
   for (const row of list.children) {
     if (row.matches("[data-none], [data-typed-only]")) continue;
-    if ("head" in row.dataset) { top = row; top.hidden = true; continue; } // shown with the first of its rows
     const text = plain(row.dataset.find ?? row.textContent);
-    row.hidden = !(words.every((w) => text.includes(w)) && (tag ? (row.dataset.tag ?? "").split(" ").includes(tag) : typed || !("rest" in row.dataset))); // rest: only where its group is asked for
-    if (!row.hidden) { fit += Number(row.dataset.fit ?? 1); if (top) top.hidden = false; } // fit: a part that holds several says how many
+    row.hidden = !(words.every((w) => text.includes(w)) && (!tag || (row.dataset.tag ?? "").split(" ").includes(tag)));
+    if (!row.hidden) fit += Number(row.dataset.fit ?? 1); // fit: a part that holds several says how many
   }
   for (const e of all("[data-typed]", around)) e.textContent = typed;
   for (const e of all("[data-typed-only]", around)) e.hidden = !typed;
   for (const e of all("[data-none]", around)) e.hidden = fit > 0;
-  narrowed[id]?.(typed, tag, fit);
   const one_ = list.dataset.one ?? (id.startsWith("voices") ? "voice" : "idea");
   return () => speak(fit ? fit + " " + one_ + (fit === 1 ? "" : "s") + " shown" : "No " + one_ + " matches");
 };
@@ -317,7 +368,7 @@ for (const at of all("[data-picks]")) {
     if (!one(".back-up", p)) p.append(made("button", { type: "button", className: "b q back-up", textContent: "Back to the list", onclick: () => { b.scrollIntoView({ block: "center" }); b.focus({ preventScroll: true }); } }));
   };
   at.onkeydown = (e) => {
-    const by = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key], i = list.indexOf(document.activeElement);
+    const by = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key], list = all("[data-pick]", at), i = list.indexOf(document.activeElement);
     if (!by || i < 0) return;
     e.preventDefault();
     for (let n = i + by; list[n]; n += by) if (!list[n].hidden) { list[n].focus(); pick(list[n]); write(key, list[n].dataset.pick); inAddress(list[n]); return; }

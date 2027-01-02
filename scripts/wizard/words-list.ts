@@ -288,6 +288,8 @@ export const entryHtml = (s: Shown, e: Entry) => {
   const row = rowOf(noHtml(String(n), stateOfEntry(e), n ? e.name : ""), rowText(w, n, single?.marks ?? [], single?.lit ?? []), markHtml(e));
   return entry(String(n), "", l ? `${playHtml(n, e.name)}${row}<span class="rs-end" data-rs-end></span>` : row, inside, data, open.length, e.name, stateOfEntry(e), `${points.map((p) => p.check).join("")}${e.line?.is === "offer" && !e.line.found && e.points[0]?.why ? checkHtml("why", safe(e.points[0].why), "") : ""}${foundHtml(s, e.line)}<div data-rs-from>${s.beside(e)}</div>`);
 };
+// The lines of a text that is still being written, as they were handed in. Nothing can be done with them yet.
+export const arrivedHtml = (w: Words) => `<ul class="rs-list">${(w.kind === "story" ? w.it.lines : w.it.slides).map((_, i) => `<li class="rs-li"><div class="rs-row">${noHtml(String(i + 1), "", "")}<span class="rs-say">${rowText(w, i + 1, [], [])}</span></div></li>`).join("")}</ul>`;
 // What is not checked yet, before the next step: each line with its marked words, which leads there, and the descriptions of pictures. What
 // one yes for all of it is sent with is exactly what stands here.
 export const leftOf = (w: Words, entries: Entry[], pictures: Told[]) => {

@@ -11,7 +11,7 @@ export const CSS_SETTINGS = `
 
 /* how a connection stands */
 .status{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:4px 16px;align-items:center;padding:18px 20px;border-radius:12px;box-shadow:inset 0 0 0 1px var(--line2)}.status+.status,.more+.status{margin-top:12px}.status h3{font:var(--fm)}.status .soft{font:var(--fs);margin-top:2px;max-width:60ch}.status .acts{margin:0;justify-content:flex-end}
-.sign{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--well);color:var(--slate)}.status.tick .sign{background:var(--green);color:#fff}.status.warn .sign{background:var(--yel);color:var(--ink)}.status+.own-word{margin-top:12px}
+.sign{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--well);color:var(--slate)}.status.tick .sign{background:var(--green);color:#fff}.status.warn .sign{background:var(--yel);color:var(--ink)}.status+.own-word{margin-top:12px}.status+.switch{margin-top:20px}
 
 /* the voice service: its account, a card for each language, and the window with the voices of one */
 .setting .sect{font:var(--f3);margin-top:40px}.setting .lead+.sect{margin-top:0}.sect+*{margin-top:12px}.sect+.soft{margin-top:2px}.account{border-radius:12px;box-shadow:inset 0 0 0 1px var(--line2)}.account>.status{box-shadow:none}.plan{margin-top:12px}.key-in{margin:0 20px;padding:14px 0 18px;border-top:1px solid var(--line)}.key-in .act:has(.text){margin:10px 0 0 -12px}

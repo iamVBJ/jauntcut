@@ -11,7 +11,8 @@ import { BlockList, connect } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
-import { ASSISTANT, cleanEnv, connected, DETAILS, type Ended, findProgram, type Given, mayRead, onTheWeb, openSignIn, options, plain, type Pulse, start } from "./assistant";
+import { z } from "zod";
+import { ASSISTANT, cleanEnv, connected, DETAILS, type Ended, findProgram, forgetConversations, type Given, mayRead, onTheWeb, openSignIn, options, plain, type Pulse, start } from "./assistant";
 import { Memory } from "./memory";
 import { makeRunner } from "./runner";
 import { type JobKind, type JobState, Refused } from "./wizard/types";
@@ -401,10 +402,11 @@ type Asked = { url: string; key: unknown; body: { system?: unknown; tools?: { na
 const asked: Asked[] = [], hits: string[] = [], outside: string[] = [];
 let service: http.Server, router: http.Server, proxy: http.Server, web: https.Server | undefined;
 const portOf = (s: http.Server) => (s.address() as { port: number }).port;
+let answers = 0; // each has a number of its own, as the program puts those with the same one together
 const message = (blocks: ({ type: "text"; text: string } | { type: "tool_use"; id: string; name: string; input: object })[], cut = false) => {
-  const events: { type: string; [k: string]: unknown }[] = [{ type: "message_start", message: { id: "msg_1", type: "message", role: "assistant", model: "stand-in", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } }];
+  const events: { type: string; [k: string]: unknown }[] = [{ type: "message_start", message: { id: `msg_${++answers}`, type: "message", role: "assistant", model: "stand-in", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } }];
   blocks.forEach((b, index) => events.push(
-    { type: "content_block_start", index, content_block: b.type === "text" ? { type: "text", text: "" } : { ...b, input: {} } },
+    { type: "content_block_start", index, content_block: b.type === "text" ? { type: "text", text: "" } : { ...b, id: `${b.id}_${answers}`, input: {} } },
     { type: "content_block_delta", index, delta: b.type === "text" ? { type: "text_delta", text: b.text } : { type: "input_json_delta", partial_json: JSON.stringify(b.input) } },
     ...(cut ? [] : [{ type: "content_block_stop", index }])));
   if (!cut) events.push({ type: "message_delta", delta: { stop_reason: blocks.some((b) => b.type === "tool_use") ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } }, { type: "message_stop" });
@@ -484,10 +486,10 @@ serveJob(process.argv[2], Number(process.argv[3]), (name) => ({ name, web: false
 `;
 // A runner whose jobs go to the installed program, and that to the stand-in. `mode` can change on the way,
 // and `then` says to what, each time the program is started again.
-const setUp = ({ web = false, turns = 5, kept = undefined as false | undefined } = {}) => {
+const setUp = ({ web = false, turns = 5, kept = undefined as false | undefined, shared = undefined as string | undefined } = {}) => {
   const root = dir(), memory = new Memory(root), s = { mode: "ok", then: [] as string[], env: {} as Record<string, string> };
   writeFileSync(join(root, "serve.ts"), KIND);
-  const kind: JobKind = { name: "try", web, code: false, draws: false, turns, kept, tools: [{ name: "save" } as JobKind["tools"][number]], effort: "medium", prompt: async () => ({ system: "OUR-SYSTEM", ask: "OUR-REQUEST" }) };
+  const kind: JobKind = { name: "try", web, code: false, draws: false, turns, kept, shared, tools: [{ name: "save", description: "Saves", input: z.object({ title: z.string() }) } as unknown as JobKind["tools"][number]], effort: "medium", prompt: async () => ({ system: "OUR-SYSTEM", ask: "OUR-REQUEST" }) };
   const runner = makeRunner(memory, root, undefined, { waits: [50, 50], kindOf: () => kind, server: (id) => ({ command: process.execPath, args: [tsx, "--tsconfig", join(repo, "tsconfig.json"), join(root, "serve.ts"), root, String(id)] }), start: (g) => {
     const env = { ...shut(s.mode), ...s.env };
     s.mode = s.then.shift() ?? s.mode;
@@ -737,4 +739,46 @@ test("the installed program is tried three times, not more, and then the job can
   s.runner.goOn(id);
   await s.is(id, "done", "failed");
   assert.equal(s.memory.job(id)!.state, "done", String(s.memory.job(id)!.why));
+});
+
+// ---- one session for several steps ----
+test("what an answer took is taken from that answer alone, and not from the sum at the end", async () => {
+  const usage = (u: object) => ({ type: "assistant", message: { model: "m-1", content: [{ type: "text", text: "x" }], usage: u } }), got: unknown[] = [];
+  await give(prints([INIT, usage({ input_tokens: 2, cache_creation_input_tokens: 779, cache_read_input_tokens: 36548, output_tokens: 572, cache_creation: { ephemeral_1h_input_tokens: 779, ephemeral_5m_input_tokens: 0 } }),
+    usage({ input_tokens: 1, cache_creation: { ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 9 } }), usage({ input_tokens: 3, cache_read_input_tokens: 4 }), usage({ input_tokens: 0, output_tokens: 0 }), says("no figures"), { ...DONE, usage: { input_tokens: 999999 } }]), { used: (u) => void got.push(u) });
+  assert.deepEqual(got, [{ size: 37901, model: "m-1", hour: true }, { size: 1, model: "m-1", hour: false }, { size: 7, model: "m-1", hour: undefined }]);
+});
+test("a summary the program makes of a conversation is heard", async () => {
+  let n = 0;
+  await give(prints([INIT, { type: "system", subtype: "compact_boundary" }, says("x"), DONE]), { summed: () => void n++ });
+  assert.equal(n, 1);
+});
+test("two steps of a post go on in one conversation of the installed program: the same rules and tools, and all that was said before", skip, async () => {
+  const s = setUp({ shared: "text", turns: 3 }); // two answers for each step: were they counted together, the second would be stopped
+  s.mode = "save";
+  const ids: number[] = [];
+  for (const what of ["One", "Two"]) {
+    ids.push(s.runner.think("try", { what, slug: "tide" }));
+    await s.is(ids.at(-1)!, "done", "failed");
+    assert.equal(s.memory.job(ids.at(-1)!)!.state, "done", String(s.memory.job(ids.at(-1)!)!.why));
+  }
+  s.reached();
+  assert.equal(s.memory.job(ids[0])!.session, s.memory.job(ids[1])!.session);
+  const texts = (a: Asked) => JSON.stringify(a.body.messages), mine = asked.filter((a) => a.body.tools?.some((t) => t.name === "mcp__jauntcut__save")), [first, last] = [mine[0], mine.at(-1)!];
+  assert.deepEqual([last.body.tools, last.body.system], [first.body.tools, first.body.system]);
+  // Letter for letter what the first step ended with, so that the service knows it again. Only its marks of what to keep move on.
+  const bare = (a: Asked) => (a.body.messages ?? []).map((m) => JSON.stringify(m, (k, v: unknown) => (k === "cache_control" ? undefined : v))), before = bare(mine[1]);
+  assert.ok(mine.length === 4 && before.length === 3, `${mine.length} requests, ${before.length} messages`);
+  assert.deepEqual(bare(last).slice(0, before.length), before);
+  assert.match(texts(last), /OUR-REQUEST[^]*kept it[^]*Done\.[^]*OUR-REQUEST/);
+  assert.equal(texts(first).match(/OUR-REQUEST/g)!.length, 1);
+  // Both are in the folder of the first. Deleting takes that one, and no other.
+  const other = s.runner.think("try", { what: "Three", slug: "coast" });
+  await s.is(other, "done", "failed");
+  const folders = () => readdirSync(join(config, "projects")).filter((n) => n.includes("jauntcut-jobs") && ids.concat(other).some((id) => n.endsWith(`-${id}-work`)) && readdirSync(join(config, "projects", n)).some((f) => [ids[0], other].some((id) => f.startsWith(s.memory.job(id)!.session!))));
+  assert.equal(folders().length, 2);
+  assert.deepEqual(forgetConversations(dir(), ids, config), [], "the same numbers in another folder of Jauntcut");
+  assert.equal(folders().length, 2);
+  assert.deepEqual(forgetConversations(s.root, ids, config), []);
+  assert.deepEqual(folders().map((n) => n.endsWith(`-${other}-work`)), [true]);
 });

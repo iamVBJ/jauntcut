@@ -246,7 +246,9 @@ It starts the post with the idea's title, hook, questions and sources in place, 
 idea for a reel becomes a narrated video, unless you say `reel`, for your own clips. What the idea doesn't know,
 like which words a source stands behind, is left empty for the check to ask for. News takes its last day along, as
 `goodUntil` in `post.ts`: after it, no voice is recorded, and the post is not packed. For the others press **Save for later**, or
-**Remove** in the menu with three dots, in [Create post](#create-post); ideas picked or turned down are refused in later weeks.
+**Archive** or **Delete** in the menu with three dots, in [Create post](#create-post); ideas picked, archived or deleted are refused in later weeks.
+The app keeps up to ten ideas in each topic, the newest first. When more come, the last ones go to the archive, and so does one that is
+too late to post. Saved ideas stay, and so do those with outlines. An archived idea can be restored at the end of the page, and is then a saved one.
 
 **The list learns from your posts.** It knows which idea a post came from when you began it with `start` or
 in Create post; for a post you started yourself, say it with `npm run ideas -- made <number> <name>`. A week after posting, type in what Instagram or YouTube shows. This is done with the
@@ -364,7 +366,9 @@ The other pages:
 - **Posts** shows what is in progress first, then what is finished, a few ideas to post soon, and what is posted. Each post says how far it is and what is
   next. After you posted one, press **Mark as posted** on its page: you can change the app or the date later, take it back, or add another place.
 - **Ideas** is the same screen as the first step: the topics, the list with a search, and the idea you chose. Most ideas are good on any day. Only one that goes out of date
-  says until when, and one that is too late stands at the end.
+  says until when, and one that is too late stands at the end. Once a day, while it is open, the app runs `npm run ideas` by itself, so that **Get ideas** has
+  everything at hand. That reads public pages only and uses nothing of your plan. **Get ideas** does use it: up to three searches go side by side, each for
+  topics of its own, and the page shows them as one. What it brings waits at the top until you add it to your list, one by one or with **Add all**. What you didn't add goes to the archive when the next ideas come, and 30 days after it was found it is removed. A subject that waits, was used, archived or deleted isn't brought again, unless there is something new to tell. **Stop** ends all of them, and **Continue** goes on with what is not done.
 - **Series** and **Styles**, [below](#styles).
 - **Settings** has a part each for Claude, the voice, the ideas you get, and the backup. Under **Voice** your ElevenLabs account comes first.
   Once its key is saved, the voices stand below it, one for each language with a sample to play. Each language starts with a voice of

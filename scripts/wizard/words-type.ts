@@ -14,10 +14,10 @@ import { lookStep } from "./look";
 import { LOST } from "./series-number";
 import { free, freeBeside } from "./stands";
 import { approve, stateOf } from "./state";
-import { type Action, type Body, type Ctx, type JobRecord, number, Refused, type Reply, STEP, text, withPhotos } from "./types";
+import { type Action, type Body, type Ctx, type JobRecord, number, type Outcome, Refused, type Reply, STEP, text, withPhotos } from "./types";
 import { act, choose, field, group, safe, tick } from "./ui";
 import { compared, type Denied, FILE, keepTold, keepWords, loadWords, newlyHeard, numbersOpen, type Offer, type Open, openAfter, openOf, putIn, resultOf, rowsAfter, SAID_NO, sayYes, sweptOf, tiedTo, toldOf, type Why } from "./words-keep";
-import { cleanFor, cueProblems, cutTo, isGiven, judge, type Leans, leansOn, lineOf, LONGEST, nameOf, newProblems, numbersGiven, numbersOf, type OneResult, printOf, respace, otherWords, saidHere, sourceless, stepsOf, stillSaid, textsBy, unitOf, voiceAfter, type Words } from "./words-shape";
+import { cleanFor, cueProblems, cutTo, fieldsOf, isGiven, judge, type Leans, leansOn, lineOf, LONGEST, nameOf, newProblems, numbersGiven, numbersOf, ONE, type OneResult, printOf, respace, otherWords, saidHere, sourceless, stepsOf, stillSaid, textsBy, unitOf, voiceAfter, type Words } from "./words-shape";
 import { corrected } from "./spelling";
 import { carryOver, keyOf, linesChecked } from "./words-check";
 import { likeness, placeOf, TAG } from "./words-voice";
@@ -249,8 +249,10 @@ const saveInList = (ctx: Ctx, b: Body, { slug, n, w, version, put, offer, job }:
   const leans = leansOn(from, n).map((l): Leans => ({ ...l, about: l.about || (l.url ? noted(l.url) : "") }));
   // What is new in it has to stand in the notes or the words of a page behind this line, and so has a number only the voice says.
   // `fell`: one that is not new, and lost its page all the same.
+  // A page may say more than one thing, and a carousel's file doesn't say which of them it stands there for.
+  const allOf = (l: Leans) => (w.kind === "carousel" && l.sort === "source" && l.url ? ctx.memory.pagesRead(l.url).map((p) => p.claim) : []);
   const check = (known: Leans[], fell: (said: string) => boolean = () => false) => {
-    const more = known.flatMap(notes), news = sourceless(put, n, w, more), all = sourceless(put, n, undefined, more), of = (k: "shown" | "heard") => all[k].filter((x) => news[k].includes(x) || fell(x));
+    const more = known.flatMap((l) => [...notes(l), ...allOf(l)]), news = sourceless(put, n, w, more), all = sourceless(put, n, undefined, more), of = (k: "shown" | "heard") => all[k].filter((x) => news[k].includes(x) || fell(x));
     noSource([...new Set([...of("shown"), ...of("heard")])]);
   };
   check(leans);
@@ -272,7 +274,7 @@ const saveInList = (ctx: Ctx, b: Body, { slug, n, w, version, put, offer, job }:
   const done: Typed = printOf(put, n) === printOf(from, n) ? { next: from, left: [], lost: [], open } : typed(from, n, b, still, today, leans, others && { put, at }, from === w ? had : rowsAfter(had, open));
   const wrong = newProblems(judge(w, today).problems, judge(done.next, today).problems);
   if (wrong.length) throw notThis(wrong);
-  return save(ctx, b, { slug, n, w, version, today, ...done, whys: offer?.whys ?? [], searches: offer?.searches as string[] | undefined, job, typedBy: !offer?.before || !!r?.draft || printOf(put, n) !== printOf(offer.next, n) });
+  return save(ctx, b, { slug, n, w, version, today, ...done, whys: offer?.whys ?? [], searches: offer?.searches as string[] | undefined, job, typedBy: !offer?.before || !!r?.draft || printOf(put, n) !== printOf(offer.next, n), took: !!offer && printOf(put, n) === printOf(offer.next, n) });
 };
 // Whatever keeps it from being saved, that is said first.
 const notSaved = async (what: () => Promise<Reply>): Promise<Reply> => {
@@ -316,15 +318,27 @@ export const offeredFor = (ctx: Ctx, slug: string, n: number, id: number): JobRe
   if (j.state !== "done") throw new Refused("This version is not ready yet");
   return j;
 };
-// A new version that was used, with those it began from.
-export const settleAll = (ctx: Ctx, job: JobRecord) => {
+// A new version that was used, with those it began from. outcome: what became of it, if the person wrote on and its own words went nowhere.
+export const settleAll = (ctx: Ctx, job: JobRecord, outcome: Outcome = "used") => {
   const done = new Set<number>();
   for (let j: JobRecord | undefined = job; j && !done.has(j.id); j = typeof j.input.job === "number" ? ctx.memory.job(j.input.job) : undefined) {
     done.add(j.id);
-    if (!j.settled) ctx.memory.changeJob(j.id, { settled: true });
+    if (!j.settled) ctx.memory.changeJob(j.id, { settled: true, outcome: j === job ? outcome : "overtaken" });
   }
 };
-const save = (ctx: Ctx, b: Body, { slug, n, w, version, today, next, left, lost, whys: brought, searches, job, typedBy, open }: Typed & { slug: string; n: number; w: Words; version: string; today: string; whys: Why; searches?: string[]; job?: JobRecord; typedBy: boolean }): Reply => {
+// That the person typed what stands in a line now. Are those the words a version took the place of, then that one is turned down after all.
+// One that left the words alone, such as a source that was found for them, is not turned down by that.
+const reworded = (j: JobRecord, w: Words, n: number): boolean => {
+  const r = resultOf(j), u = unitOf(w, n), there = fieldsOf(w, n), line = typeof u === "object" && "caption" in u ? u : undefined, alt = typeof u === "object" && "alt" in u ? u.alt : undefined;
+  return !!r && "part" in r && r.part === "one" && stepsOf(r).some(({ given: g }) => (g.caption !== undefined && (g.caption !== there.caption || (line !== undefined && g.say !== line.say)))
+    || (g.say !== undefined && g.say !== line?.say) || Object.entries(g.slide?.words ?? {}).some(([at, t]) => t !== there[at]) || (g.slide?.alt !== undefined && g.slide.alt !== alt));
+};
+const noteEdit = (ctx: Ctx, slug: string, next: Words, n: number) => {
+  const print = printOf(next, n), its = ctx.memory.jobs({ slug, kind: "change-line" }).filter((j) => lineOf(j) === n && j.outcome === "used"), from = its.find((j) => ONE.safeParse(j.input).data?.print === print && reworded(j, next, n));
+  if (from) for (const j of its) if (j.id >= from.id) ctx.memory.changeJob(j.id, { outcome: reworded(j, next, n) ? "refused" : "overtaken" });
+  ctx.memory.addEdit(slug, { n, print, how: from ? "restored" : "typed" }, ctx.now);
+};
+const save = (ctx: Ctx, b: Body, { slug, n, w, version, today, next, left, lost, whys: brought, searches, job, typedBy, took, open }: Typed & { slug: string; n: number; w: Words; version: string; today: string; whys: Why; searches?: string[]; job?: JobRecord; typedBy: boolean; took: boolean }): Reply => {
   const had = new Set(judge(w, today).alone.map((a) => a.text)), known = new Map(brought.map((x) => [x.text, x.why])), after = judge(next, today).alone;
   const whys = after.filter((a) => !had.has(a.text)).map((a) => ({ text: a.text, why: known.get(a.text) ?? (typedBy ? reasonOf(a.text, open) : "") }));
   freeBeside(ctx, slug, { n, name: nameOf(w, n) });
@@ -332,7 +346,8 @@ const save = (ctx: Ctx, b: Body, { slug, n, w, version, today, next, left, lost,
   ctx.memory.together(() => {
     keepWords(ctx.memory, ctx.root, slug, next, { version, r: { part: "one", n, print: printOf(w, n), how: "own", given: { sources: [], ...(searches ? { searches } : {}) } }, whys, now: ctx.now, was: w, open });
     settle(next);
-    if (job) settleAll(ctx, job);
+    if (job) settleAll(ctx, job, took ? "used" : "overtaken");
+    if (!took) noteEdit(ctx, slug, next, n);
   });
   const went = alsoGone(left, lost);
   return went.length ? { say: `${went.join(". ")}.` } : {};
@@ -373,7 +388,10 @@ export const typeWords: Action = async (ctx, b) => {
   const still = (Array.isArray(b.still) ? b.still : []).map(Number), { next, left, lost, open } = typed(w, n, b, still, today, undefined, undefined, openOf(ctx.memory, slug));
   const had = new Set(judge(w, today).alone.map((a) => a.text)), whys = judge(next, today).alone.filter((a) => !had.has(a.text)).map((a) => ({ text: a.text, why: reasonOf(a.text, open) }));
   free(ctx, slug);
-  keepWords(ctx.memory, ctx.root, slug, next, { version, r: { part: "one", n, print: printOf(w, n), how: "own", given: { sources: [] } }, whys, now: ctx.now, was: w, open });
+  ctx.memory.together(() => {
+    keepWords(ctx.memory, ctx.root, slug, next, { version, r: { part: "one", n, print: printOf(w, n), how: "own", given: { sources: [] } }, whys, now: ctx.now, was: w, open });
+    noteEdit(ctx, slug, next, n);
+  });
   agreeOwn(ctx, slug, next, judge(next, today).alone, had, open, b);
   const saved = [`${nameOf(w, n)} is saved`, ...alsoGone(left, lost)].join(". ");
   if (b.from !== "preview") return { say: `${saved}.` };

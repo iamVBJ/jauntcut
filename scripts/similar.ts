@@ -1,4 +1,4 @@
-// What was covered before that an idea is close to: ideas made or turned down, and the posts in topics/ and
+// What was covered before that an idea is close to: ideas made, archived or turned down, and the posts in topics/ and
 // posted/, also those with no idea. It goes by titles, opening lines, places and shared source pages. Common
 // words count for nothing, and one subject in two places, or two subjects in one, is not the same.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import type { Idea } from "./idea-rules";
 import { type Kind, MAIN, SLUG } from "./mcp-files";
 import type { Memory } from "./memory";
 
-export type Near = { title: string; post?: string; idea?: number; day?: string; why: string; same: boolean }; // same: near enough to say "You covered this"
+export type Near = { title: string; post?: string; idea?: number; day?: string; why: string; same: boolean; away?: "archived" | "no"; page?: true }; // same: near enough to say "You covered this". page: nearAmong only, they share a source page. away: as near to an idea that was archived or deleted
 
 // ---- words ----
 // Besides the small words: those that fit any subject, such as "the oldest town in the world".
@@ -125,16 +125,36 @@ const match = (a: Side, b: Side): Match | undefined => {
 };
 
 const MOST = 5;
+// The folder of each post, also of those that were put away.
+const postsIn = (root: string) => {
+  const isDir = (d: string) => (existsSync(join(root, d)) ? readdirSync(join(root, d), { withFileTypes: true }) : []).filter((f) => f.isDirectory() && SLUG.test(f.name)).map((f) => f.name);
+  return new Map([...isDir("posted").map((s) => [s, join(root, "posted", s, "topic")]), ...isDir("topics").map((s) => [s, join(root, "topics", s)])] as [string, string][]);
+};
+// The titles of all that was made, newest first: the ideas a post was made from, and the posts that had none.
+export const madeBefore = (memory: Memory, root: string): string[] => {
+  const ideas = memory.ideas().filter((k) => k.state === "made"), told = new Set(ideas.flatMap((k) => k.posts)), day = (post: string) => memory.post(post)?.started.slice(0, 10) ?? "";
+  const alone = [...postsIn(root)].filter(([s]) => !told.has(s)).map(([s, dir]) => ({ title: saidIn(dir)?.title || s.replaceAll("-", " "), day: day(s) }));
+  return [...new Set([...ideas.map((k) => ({ title: k.idea.title, day: k.posts.map(day).sort().at(-1) ?? k.list })), ...alone].sort((a, b) => b.day.localeCompare(a.day)).map((x) => x.title))];
+};
+// The titles of the ideas that were archived or deleted, newest first.
+export const putAway = (memory: Memory): string[] => [...new Set(memory.ideas().filter((k) => (k.state === "archived" || k.state === "passed" || k.state === "no") && !k.posts.length && typeof k.idea?.title === "string").reverse().map((k) => k.idea.title))];
 const deepOf = (i: Idea) => [i.title, i.hook, i.place, "turn" in i ? i.turn : undefined, "gives" in i ? i.gives : undefined, ...(i.questions ?? []), ...(i.sources ?? []).map((s) => s.claim)].filter(Boolean).join(" ");
 const big = (s: string) => s[0].toUpperCase() + s.slice(1);
+const ADVICE = /^gov\.uk\/foreign-travel-advice\//; // read for every trip to a country, so it says nothing about the subject
+// Held against a few ideas only, whatever became of them: those that other parts of the same search have just found.
+export const nearAmong = (memory: Memory, ids: number[], to: To): Near[] => {
+  const mine = ids.length ? sideOf({ title: to.title, hook: to.hook, place: to.place, urls: (to.sources ?? []).map((s) => s.url), more: to.place }) : undefined;
+  return ids.flatMap((id) => {
+    const k = memory.idea(id), i = k?.idea, its = i && mine && sideOf({ title: i.title, hook: i.hook, place: i.place, urls: (i.sources ?? []).map((s) => s.url), more: i.place, deep: deepOf(i) }), m = its && match(mine, its);
+    return m ? [{ title: i!.title, idea: id, day: k!.list, why: big(m.why), same: m.same, ...(mine.pages.some((p) => its.pages.includes(p) && !ADVICE.test(p)) ? { page: true as const } : {}), points: m.points }] : [];
+  }).sort((a, b) => b.points - a.points).slice(0, MOST).map(({ points: _, ...near }) => near);
+};
 // Best first. `leaveOut`: an idea that is not held against itself, nor against what was made from it.
 type To = Pick<Idea, "title"> & Partial<Pick<Idea, "hook" | "place" | "sources">>;
 export const nearest = (memory: Memory, root: string, to: To, leaveOut?: number): Near[] => nearestIn(memory, root)(to, leaveOut);
 // The same for many, one after another: what is there already is read once for all of them.
 export const nearestIn = (memory: Memory, root: string): ((to: To, leaveOut?: number) => Near[]) => {
-  const ideas = memory.ideas(), posted = memory.posted();
-  const isDir = (d: string) => (existsSync(join(root, d)) ? readdirSync(join(root, d), { withFileTypes: true }) : []).filter((f) => f.isDirectory() && SLUG.test(f.name)).map((f) => f.name);
-  const posts = new Map([...isDir("posted").map((s) => [s, join(root, "posted", s, "topic")]), ...isDir("topics").map((s) => [s, join(root, "topics", s)])] as [string, string][]);
+  const ideas = memory.ideas(), posted = memory.posted(), posts = postsIn(root);
   const dayOf = (post: string) => posted.find((p) => p.post === post)?.day ?? memory.post(post)?.started.slice(0, 10);
   const once = <K, V>(work: (k: K) => V) => { const had = new Map<K, V>(); return (k: K): V => { if (!had.has(k)) had.set(k, work(k)); return had.get(k)!; }; };
   const saidBy = once((post: string) => (posts.has(post) ? saidIn(posts.get(post)!) : undefined)), aloneOf = once((post: string) => { const s = saidBy(post)!; return sideOf({ ...s, title: s.title || post.replaceAll("-", " ") }); });
@@ -145,15 +165,15 @@ export const nearestIn = (memory: Memory, root: string): ((to: To, leaveOut?: nu
   ]);
   return (to, leaveOut) => {
     const mine = sideOf({ title: to.title, hook: to.hook, place: to.place, urls: (to.sources ?? []).map((s) => s.url), more: to.place }), found: (Near & { points: number })[] = [];
-    const add = (m: Match | undefined, near: Omit<Near, "why" | "same">, no = false) => void (m && found.push({ ...near, why: no ? `You turned it down: ${m.why}` : big(m.why), same: m.same && !no, points: m.points - (no ? 50 : 0) }));
+    const add = (m: Match | undefined, near: Omit<Near, "why" | "same" | "away">, away?: Near["away"]) => void (m && found.push({ ...near, why: away ? `${away === "no" ? "You turned it down" : "It is in the archive"}: ${m.why}` : big(m.why), same: m.same && !away, ...(away && m.same ? { away } : {}), points: m.points - (away ? 50 : 0) }));
     const told = new Set<string>(); // posts that are said along with their idea
     for (const k of ideas) {
       const { id, idea, state, list, posts: made } = k;
-      if (id !== leaveOut && state !== "made" && state !== "no") continue;
+      if (id !== leaveOut && (state === "new" || state === "suggested" || state === "later")) continue;
       made.forEach((p) => told.add(p));
       if (id === leaveOut) continue;
       const best = sidesOf(k).map(({ post, side }) => ({ post, m: match(mine, side) })).filter((x) => x.m).sort((x, y) => y.m!.points - x.m!.points)[0];
-      add(best?.m, { title: idea.title, ...(best?.post ? { post: best.post } : {}), idea: id, day: (best?.post && dayOf(best.post)) ?? list }, state === "no" && !made.length);
+      add(best?.m, { title: idea.title, ...(best?.post ? { post: best.post } : {}), idea: id, day: (best?.post && dayOf(best.post)) ?? list }, made.length ? undefined : state === "no" ? "no" : state === "archived" || state === "passed" ? "archived" : undefined);
     }
     for (const post of posts.keys()) {
       const s = told.has(post) ? undefined : saidBy(post);

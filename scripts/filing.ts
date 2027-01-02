@@ -117,13 +117,14 @@ export const deletePost = (root: string, slug: string, filed: boolean, with_: (m
   return isThere(aside) ? put : undefined;
 };
 
-// The title of an archived post, read and not run: it is not loaded any more.
-export const titleOfFiled = (root: string, slug: string): string | undefined => {
+// The title of a post in this folder, read and not run.
+export const titleIn = (dir: string): string | undefined => {
   for (const f of Object.values(MAIN)) {
-    const file = join(root, "posted", slug, "topic", f), said = existsSync(file) ? /^[\s{]*"?title"?:\s*("(?:[^"\\\n]|\\.)*")/m.exec(readFileSync(file, "utf8"))?.[1] : undefined;
+    const file = join(dir, f), said = existsSync(file) ? /^[\s{]*"?title"?:\s*("(?:[^"\\\n]|\\.)*")/m.exec(readFileSync(file, "utf8"))?.[1] : undefined;
     try {
       const title = said && (JSON.parse(said) as string).trim();
       if (title) return title;
     } catch { /* written in another way: its name has to do */ }
   }
 };
+export const titleOfFiled = (root: string, slug: string) => titleIn(join(root, "posted", slug, "topic"));

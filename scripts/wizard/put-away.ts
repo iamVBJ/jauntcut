@@ -2,6 +2,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { slugsIn } from "../app-data";
+import { forgetConversations } from "../assistant";
 import { Afterwards, bringBack, deletePost, fileAway, listAnew } from "../filing";
 import { usedBy, usedByFiled } from "../topic-files";
 import { loadStory } from "./files";
@@ -41,12 +42,16 @@ const remove: Action = async (ctx, b) => {
   const series = away || out || !existsSync(join(root, "topics", slug, "story.ts")) ? undefined : await loadStory(root, slug).then((s) => s.series, () => undefined);
   free(ctx, slug, true);
   if (slugsIn(root, away ? "topics" : "posted").includes(slug)) throw new Refused("Two posts have the same folder name, one of them archived. Deleting one would lose what is remembered of the other, so neither can be deleted here");
+  const jobs = memory.jobs({ slug }).map((j) => j.id);
   const left = or(ctx, "deleted", () => deletePost(root, slug, away, (move) => memory.together(() => {
     memory.forgetPost(slug);
     if (series) memory.giveBack(series); // the last number of a series is free again, unless the post is out with it
     move();
   })));
-  return { go: "/", ...(left ? { say: `Deleted, but some of its files are locked. They are in ${left}` } : {}) };
+  // What the assistant was told and answered for it. Only once the post is gone: if that failed, its steps can still go on.
+  const said = existsSync(join(root, away ? "posted" : "topics", slug)) ? [] : forgetConversations(root, jobs);
+  const says = [...(left ? [`some of its files are locked. They are in ${left}`] : []), ...(said.length ? [`what was said to the assistant about it could not be. It is in ${said.join(" and ")}`] : [])];
+  return { go: "/", ...(says.length ? { say: `Deleted, but ${says.join(", and ")}` } : {}) };
 };
 export const putAway: { actions: StepModule["actions"] } = {
   actions: {

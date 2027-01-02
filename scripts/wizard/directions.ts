@@ -14,11 +14,13 @@ import type { Series } from "../../src/story/series";
 import { loadStory } from "./files";
 import { ideaStep } from "./idea";
 import { isWhole, likeNotes } from "./idea-check";
+import { isAway } from "./idea-limits";
 import { aboutIdea, big, coveredBy, coveredNote, inTongue, lastDay, marks, notReady, oldNotes, toPost } from "./idea-view";
 import { type Directions, type Picked, pickedOf, PHOTO_ID, directionsIn, directionsJobsFor, directionsFor, notedOf, offered, seriousOnes, smallFile, styleIn, unfitIn } from "./directions-plan";
 import { studiedFor } from "./directions-notes";
 import { startsWith } from "./styles-top";
 import { besides, builtOn, factsOf, inLanguage, KIND, strips, track } from "./directions-view";
+import { startAhead } from "./research-ahead";
 import { whole } from "./stands";
 import { type Format, refuseIfUsed, restartPost, settled, startPost } from "./start-post";
 import { ideaOf, lookOf } from "./state";
@@ -32,7 +34,7 @@ const LANGUAGES = ["en", "hi", "mr"] as const;
 
 const theIdea = (ctx: Ctx, id: number): KeptIdea => {
   const k = ctx.memory.idea(id);
-  if (!k) throw new Refused("This idea was removed. Reload the page");
+  if (!k) throw new Refused("This idea was deleted. Reload the page");
   if (!isWhole(k)) throw new Refused("This idea could not be opened. Choose another one");
   return k;
 };
@@ -122,6 +124,7 @@ const think = (ctx: Ctx, k: KeptIdea, what: string, input: Record<string, unknow
   const why = notReady(ctx);
   if (why) throw new Refused(why);
   if (directionsJobsFor(ctx.memory, k.id).some(onItsWay)) throw new Refused("Outlines for this idea are already being made");
+  if (k.state === "new" || isAway(k)) ctx.memory.setIdea(k.id, "suggested"); // not added yet, or put away since this page was opened: it is worked on again
   return { job: ctx.runner.think("directions", { what, input: { idea: k.id, studied: studiedFor(ctx.memory, k.idea), ...input } }) };
 };
 
@@ -211,11 +214,13 @@ ${elsewhere}${got ? `${strips({ id: k.id, root: ctx.root, idea: i, got, pick: st
     async make(ctx, body) {
       const k = theIdea(ctx, number(body, "idea")), done = think(ctx, k, `Making three outlines for “${k.idea.title}”`, { language: oneOf(body, "tongue", NAMES, "Choose a language"), ...toldIn(ctx, body.told) });
       chosenHere(ctx, body.told);
+      startAhead(ctx, k);
       return done;
     },
     async others(ctx, body) {
       const k = theIdea(ctx, number(body, "idea")), { job } = theThree(ctx, k, body), wrong = short(body, "wrong"), done = think(ctx, k, `Making three new outlines for “${k.idea.title}”`, { language: oneOf(body, "tongue", NAMES, "Choose a language"), ...toldIn(ctx, body.told), from: job, ...(wrong ? { wrong } : {}) });
       chosenHere(ctx, body.told);
+      startAhead(ctx, k);
       return done;
     },
     async one(ctx, body) {

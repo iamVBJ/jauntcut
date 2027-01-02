@@ -5,6 +5,7 @@ import { day as dayNumber } from "../../src/carousel/words";
 import type { Language } from "../../src/language";
 import type { Series } from "../../src/story/series";
 import type { Memory } from "../memory";
+import { ENDS } from "../sessions";
 import { startTopic } from "../start-topic";
 import { isDeck } from "../styles";
 import { loadCarousel, loadPost, loadStory, saveCarousel, savePost, saveStory, topicDir, wizardKind } from "./files";
@@ -105,7 +106,10 @@ export const restartPost = async (ctx: Ctx, slug: string, k: KeptIdea, f: Format
       if (was?.idea !== undefined && !memory.idea(was.idea)?.posts.length) memory.setIdea(was.idea, "suggested");
     }
     // Words proposed for how it was before are no answer for how it is now.
-    for (const j of memory.jobs({ slug: to, states: ["done", "failed", "stopped"] })) if (!j.settled) memory.changeJob(j.id, { settled: true });
+    // Nor is what was decided about those words a decision about the next ones.
+    for (const j of memory.jobs({ slug: to, states: ["done", "failed", "stopped"] })) if (!j.settled || j.outcome) memory.changeJob(j.id, { settled: true, outcome: "overtaken" });
+    memory.dropEdits(to);
+    memory.endSessions(to, ENDS.over, now);
   });
   return to;
 };

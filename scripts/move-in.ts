@@ -49,7 +49,7 @@ const stateOf = ({ decision, topic }: Idea): IdeaState => (topic || decision ===
 // An idea the way lists and their check have it. Picked, with no post: nobody said yet which one was made from it.
 export const asListed = ({ idea, state, posts }: KeptIdea): Idea => {
   const { decision: _, topic, ...rest } = idea, post = posts[0] ?? topic;
-  return { ...rest, ...(state === "suggested" ? {} : { decision: state === "made" ? "picked" : state }), ...(state === "made" && post ? { topic: post } : {}) } as Idea;
+  return { ...rest, ...(state === "suggested" || state === "new" ? {} : { decision: state === "made" ? "picked" : state === "passed" ? "archived" : state }), ...(state === "made" && post ? { topic: post } : {}) } as Idea;
 };
 // The post was made from this idea.
 export const cameFrom = (memory: Memory, post: string, idea: number, started: string) => memory.keepPost({ ...(memory.post(post) ?? { slug: post, started }), idea });
@@ -176,15 +176,16 @@ export const takeIn = (memory: Memory, root: string): Refused[] => memory.togeth
     const { decision: _, topic, ...idea } = given, state = stateOf(given), refuse = (why: string) => void refused.push({ list: day, title: given.title, why });
     if (ideas.slice(0, n).some((i) => sameTitle(i.title, given.title))) return refuse("is in the list twice");
     const like = all.filter((k) => sameTitle(k.idea.title, given.title)), mine = like.find((k) => k.list === day && k.from === "list");
-    const decided = like.find((k) => k.state === "no" || k.state === "made");
+    const decided = like.find((k) => k.state === "no" || k.state === "made" || k.state === "archived");
     if (!mine && decided) return refuse(`already decided: ${asListed(decided).decision}`);
     const there = mine ?? like.sort((a, b) => b.list.localeCompare(a.list))[0];
     if (there) used.push(there.id);
     if (!isNew || (there?.from === "list" && there.list > day)) return;
     const id = there?.id ?? memory.addIdeas([idea as Idea], { list: day, from: "list", state })[0];
     if (there) memory.changeIdea(id, (there.idea.topic ? { ...idea, topic: there.idea.topic } : idea) as Idea, day);
-    if (there?.state === "suggested") memory.setIdea(id, state);
-    if (topic && (!there || there.state === "suggested")) cameFrom(memory, topic, id, day);
+    const undecided = !there || ["new", "suggested", "passed"].includes(there.state); // found by a search and not added, or not decided on: what the file says counts
+    if (there && undecided) memory.setIdea(id, state);
+    if (topic && undecided) cameFrom(memory, topic, id, day);
     if (!there || had?.ideas.includes(id)) brought.push(id);
   });
   if (!isNew) return refused;

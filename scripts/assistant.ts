@@ -3,7 +3,7 @@
 // program gets that job's tools and nothing else: none of the person's settings, notes, hooks or
 // connections, no key, and an empty folder to work in. Who is signed in is never looked at.
 import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { accessSync, constants, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, constants, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { lookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
 import { homedir, networkInterfaces, tmpdir } from "node:os";
@@ -34,9 +34,10 @@ export const findProgram = (path = process.env.PATH ?? "", home = homedir(), usu
         return false;
       }
     });
+export const ITS_FOLDER = "CLAUDE_CONFIG_DIR"; // names another folder for its settings and conversations, if there is one
 // Only what a program needs to run at all. So a key, another address to send to, another provider or a
 // switch from the session this was started in never comes along, whatever it is called.
-export const cleanEnv = (from: NodeJS.ProcessEnv = process.env): Record<string, string> => ({ ...plainEnv(from), ...(from.CLAUDE_CONFIG_DIR ? { CLAUDE_CONFIG_DIR: from.CLAUDE_CONFIG_DIR } : {}) });
+export const cleanEnv = (from: NodeJS.ProcessEnv = process.env): Record<string, string> => ({ ...plainEnv(from), ...(from[ITS_FOLDER] ? { [ITS_FOLDER]: from[ITS_FOLDER] } : {}) });
 
 type Asking = { program?: string; patience?: number; env?: Record<string, string> }; // for the tests
 let last: { program: string; at: number; said: Connected } | undefined, asking: { program: string; said: Promise<Connected> } | undefined;
@@ -86,6 +87,9 @@ export type Given = {
   tools: string[]; server: { command: string; args: string[] }; // our own tools by name, and what serves them
   web: boolean; turns: number; effort?: JobKind["effort"];
   session?: string; // the conversation to go on with
+  home?: number; // the job whose folder the conversation belongs to. None: this one
+  used?(u: Used): void; // what an answer took
+  summed?(): void; // the program put a summary in the place of what was said before
   kept?: false; // the program is not to save the conversation, so there is none to go on with
   say(line: string): void; // a plain line for the page
   began(session: string): void;
@@ -94,6 +98,8 @@ export type Given = {
   pulse?(p: Pulse): void; // every second or so, what it is at. Never what it thinks
   program?: string; env?: Record<string, string>; silence?: Partial<typeof SILENCE>; // for the tests
 };
+// size: the tokens it read and wrote, all of the conversation among them. hour: whether the service keeps them for an hour, or for minutes. None: it kept nothing new.
+export type Used = { size: number; model?: string; hour?: boolean };
 // tool: one of its tools is at work. again: the program is asking the service once more by itself.
 // Times are in ms while the Mac was awake. told: whether this version says when data arrives.
 export type Pulse = { at: number; phase: "thinking" | "writing" | "tool" | "again"; since: number; heard: number; told: boolean };
@@ -146,9 +152,10 @@ const SWITCHES = {
 };
 
 type Block = { type?: string; text?: string; id?: string; name?: string; input?: { url?: unknown; query?: unknown }; tool_use_id?: string; is_error?: boolean };
+type Usage = { input_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number; output_tokens?: number; cache_creation?: { ephemeral_1h_input_tokens?: number; ephemeral_5m_input_tokens?: number } };
 type Line = {
   type?: string; subtype?: string; session_id?: string; tools?: string[]; mcp_servers?: { name: string; status: string }[];
-  message?: { content?: Block[] | string }; error?: string;
+  message?: { content?: Block[] | string; model?: string; usage?: Usage }; error?: string;
   event?: { type?: string; content_block?: { type?: string }; delta?: { stop_reason?: string | null } }; // a piece of an answer. The words in it are left alone
   rate_limit_info?: { status?: string; resetsAt?: number }; // status: allowed, allowed_warning or rejected. resetsAt: in seconds
   tool_use_result?: unknown; // of a page: { code, bytes, result, ... }
@@ -178,6 +185,11 @@ const wrongTools = (l: Line, g: Given): string | undefined => {
   if (more.length) return `${ASSISTANT.name} was given more than this job allows (${more.join(", ")}), so it was stopped before it began`;
   return less.length || servers.length !== 1 || servers[0].status !== "connected" ? `${ASSISTANT.name} did not get this job’s tools (${less.join(", ") || SERVER}), so it was stopped before it began` : undefined;
 };
+// Of one answer alone. The sum at the end counts what was read again and again.
+const usedBy = ({ model, usage: u }: NonNullable<Line["message"]>): Used | undefined => {
+  const size = (u?.input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0) + (u?.cache_read_input_tokens ?? 0) + (u?.output_tokens ?? 0), long = u?.cache_creation?.ephemeral_1h_input_tokens, short = u?.cache_creation?.ephemeral_5m_input_tokens;
+  return size > 0 ? { size, model, hour: long ? true : short ? false : undefined } : undefined;
+};
 const never = (e: Ended): Going => ({ ended: Promise.resolve(e), stop: async () => undefined });
 
 export const start = (g: Given): Going => {
@@ -205,7 +217,7 @@ export const start = (g: Given): Going => {
 };
 const begin = (g: Given, program: string, without: string[]): Going & { refused?(): string | undefined } => {
   // Outside the project, and the same for a job each time: a conversation belongs to its folder.
-  const dir = join(realpathSync(tmpdir()), "jauntcut-jobs", `${versionOf(realpathSync(g.root))}-${g.id}`), work = join(dir, "work");
+  const dir = join(realpathSync(tmpdir()), "jauntcut-jobs", `${versionOf(realpathSync(g.root))}-${g.home ?? g.id}`), work = join(dir, "work");
   let child: ChildProcess;
   try {
     rmSync(dir, { recursive: true, force: true });
@@ -283,6 +295,8 @@ const begin = (g: Given, program: string, without: string[]): Going & { refused?
         return;
       }
       error = l.error;
+      const took = l.message && usedBy(l.message);
+      if (took) g.used?.(took);
       for (const b of blocks) {
         if (b.type === "tool_use" && b.id) (busy.add(b.id), enter("tool"));
         if (b.type === "tool_use" && b.name === "WebFetch" && b.id && typeof b.input?.url === "string") asked.set(b.id, b.input.url);
@@ -297,6 +311,7 @@ const begin = (g: Given, program: string, without: string[]): Going & { refused?
       if (type === "message_start") enter("thinking");
       else if (type === "content_block_start") enter(/thinking/.test(block?.type ?? "") ? "thinking" : "writing");
     } else if (l.type === "system" && l.subtype === "api_retry") enter("again");
+    else if (l.type === "system" && l.subtype === "compact_boundary") g.summed?.();
     else if (l.type === "rate_limit_event") limit = l.rate_limit_info; // it comes when all is well, too
     else if (l.type === "result") result = l; // other kinds of line are none of ours
   };
@@ -358,6 +373,26 @@ const begin = (g: Given, program: string, without: string[]): Going & { refused?
       await ended;
     },
   };
+};
+
+// The program keeps each conversation on this Mac, in a folder named after the one it worked in. Those of these jobs are deleted. Gives back
+// the folders that could not be.
+export const forgetConversations = (root: string, jobs: number[], at = cleanEnv()[ITS_FOLDER] ?? join(homedir(), ".claude")): string[] => {
+  const all = join(at, "projects"), ours = `-jauntcut-jobs-${versionOf(realpathSync(root))}-`, names = new Set(jobs.map((id) => `${ours}${id}-work`));
+  let there: string[] = [];
+  try {
+    there = readdirSync(all);
+  } catch { // it has kept nothing here
+  }
+  return there.filter((n) => names.has(n.slice(n.lastIndexOf("-jauntcut-jobs-")))).map((n) => join(all, n)).filter((dir) => {
+    try {
+      rmSync(dir, { recursive: true });
+      return false;
+    } catch (e) {
+      console.error(e);
+      return true;
+    }
+  });
 };
 
 // ---- the guard ----

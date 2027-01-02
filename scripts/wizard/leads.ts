@@ -3,6 +3,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { isSpoken, languagesOf, type Spoken } from "../idea-languages";
+import { type Choice, USUAL } from "../country-rules";
 import type { DatedEvent } from "../idea-rules";
 import { FIRST_KINDS, type IdeaKind, isKind, nameOfKind } from "../kinds";
 import { sayKnowledge } from "../knowledge";
@@ -79,9 +80,20 @@ export const lastGathered = (root: string): { day: string; unread: string[] } | 
   return day ? { day, unread: unreadIn(readJson<File>(join(root, "ideas", day, "found.json"))) } : undefined;
 };
 
+// What was gathered on that day, for which choice, and what could not be read. One that can't be opened counts as not there.
+export const gatheredOn = (root: string, day: string): { choice: Choice; unread: string[] } | undefined => {
+  const file = join(root, "ideas", day, "found.json");
+  try {
+    const f = existsSync(file) ? readJson<File>(file) : undefined;
+    return f?.choice ? { choice: { ...USUAL, ...(f.choice as Partial<Choice>) }, unread: unreadIn(f) } : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 export const readLeads = (root: string, now: Date): Leads => {
   const day = newestDay(root), since = dayOf(new Date(now.getTime() - OLDEST * 86_400_000));
-  if (!day || day < since) throw new Refused("Today’s search found nothing to work with. Press “Find new ideas” again");
+  if (!day || day < since) throw new Refused("Today’s search found nothing to work with. Press “Get ideas” again");
   const file = join(root, "ideas", day, "found.json"), f = readJson<File>(file);
   if (!f || typeof f !== "object" || Array.isArray(f)) throw new Error(`${file} is not what npm run ideas writes`);
   const { kinds } = f, languages = f.choice?.languages;

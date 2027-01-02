@@ -3,7 +3,7 @@
 // is not in here. More than one program may have it open.
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomInt } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { uptime } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -15,10 +15,10 @@ import { type AnyStyle, isDeck, type Kept, type Origin, type Row as SeriesRow, s
 import { FIRST } from "./styles-first";
 import { type Answer, type Counted, countPattern, FIRST_NINE, type Notes, type Pattern, REWORDED, type Said, type Shelf, type Studied } from "./study-rules";
 import { readJson } from "./topic-files";
-import { type Approvable, type Choices, type IdeaFrom, type IdeaState, type JobRecord, type JobState, type KeptIdea, type NoSource, type PageRead, type Post, type Posted, Refused } from "./wizard/types";
+import { type Approvable, type Choices, type IdeaFrom, type IdeaState, type JobRecord, type JobState, type KeptIdea, type Edit, type NoSource, type Outcome, type PageRead, type Post, type Posted, Refused, type Session } from "./wizard/types";
 
 export const DB = "jauntcut.db";
-const VERSION = 4;
+const VERSION = 5;
 const TABLES = `
 create table ideas (id integer primary key, idea text not null, list text not null, origin text not null, state text not null);
 create table posts (slug text primary key, idea integer references ideas(id), look text, started text not null);
@@ -54,7 +54,17 @@ create table studied (id integer primary key autoincrement, link text not null u
 create table patterns (id text primary key, shelf text not null, says text not null, off integer not null default 0, whole integer not null default 0, first text);
 create table answers (post integer not null references studied(id) on delete cascade, pattern text not null references patterns(id) on delete cascade, said text not null, slide integer, primary key (post, pattern));
 `;
+// Since 5: what became of what a job handed in, which lines a person typed themself or put back, and the conversations
+// that are kept for a post. `outcome`: see Outcome in wizard/types.ts. `rules` and `tools`: what the conversation was begun with,
+// letter for letter. `seen`: the print of each line it last saw. `warm`: until when going on with it is cheap.
+const FIFTH = `
+alter table jobs add column outcome text;
+create table edits (id integer primary key, slug text not null, n integer not null, print text not null, how text not null, at text not null);
+create table sessions (id text primary key, slug text not null, sort text not null, rules text not null, tools text not null, effort text, home integer not null, model text, size integer, warm text, job integer, seen text not null, shown text, failed integer not null, began text not null, ended text, why text);
+`;
+const FROM = [TABLES, SECOND, THIRD, FOURTH, FIFTH]; // what each version added
 const named = (l: keyof typeof FIRST_VOICES) => ({ id: FIRST_VOICES[l].id, name: FIRST_VOICES[l].name });
+const LIMIT = "limit"; // stands with the choices, but is none: whoever saves those must not bring back one that is over
 export const FIRST_CHOICES: Choices = { ideas: USUAL, language: "en", look: "drawn", narrators: { en: named("en"), hi: named("hi"), mr: named("mr") } };
 
 // Node's own SQLite. 22.16 is the first with all that is used here; it came to 24 after 23, which never got it.
@@ -89,6 +99,8 @@ const inTurn = (what: () => void) => {
 };
 
 export const sameWords = (a: string, b: string) => { const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim(); return plain(a) === plain(b); };
+const OLDER = `What Jauntcut remembers is from an older version. Start the app once with npm run app, which brings it up to date`;
+const WORKING = `Jauntcut is still working in another window. Wait until it is done and close that window, then start this one again`;
 type Row = Record<string, string | number | null>;
 // In UTC, as the hour when summer time ends comes twice, and the time ps says doesn't tell which one it was.
 const PS = { ...process.env, LC_ALL: "C", TZ: "UTC" };
@@ -120,26 +132,34 @@ const goesOn = ({ pid, since }: { pid: number; since: string }, all: ReturnType<
   if (first) return Number.isNaN(first.began) || first.began <= Date.parse(since);
   return all.some((p) => p.group === pid) && Date.parse(since) >= Date.now() - uptime() * 1000; // since the Mac was started: a group's number is not given out again while it is there
 };
+const OF_A_POST = ["posts", "approvals", "nosource", "edits", "sessions"]; // the tables that know a post by its folder, beside jobs
+const asSession = (r: Row): Session => ({ ...Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v ?? undefined])), seen: JSON.parse(r.seen as string) }) as Session;
 const asJob = (r: Row): JobRecord => ({
   id: r.id as number, kind: r.kind as string, what: r.what as string, slug: (r.slug as string) ?? undefined, state: r.state as JobState, said: JSON.parse(r.said as string), why: (r.why as string) ?? undefined, until: (r.until as string) ?? undefined,
   input: JSON.parse(r.input as string), result: r.result === null ? undefined : JSON.parse(r.result as string), settled: !!r.settled, session: (r.session as string) ?? undefined, pid: (r.pid as number) ?? undefined, began: r.began as string, ended: (r.ended as string) ?? undefined,
+  ...(r.outcome === null ? {} : { outcome: r.outcome as Outcome }),
 });
 
 export class Memory {
   readonly db: DatabaseSync;
   private wipe = false; // something was deleted for good, and still stands in the file next to the database
-  constructor(readonly root: string) {
+  // upgrade: whether this program may bring a file of an older version up to date. Only the app's own start does.
+  constructor(readonly root: string, { upgrade = false }: { upgrade?: boolean } = {}) {
     mkdirSync(root, { recursive: true });
     this.db = openFile(join(root, DB));
     try {
       this.db.exec(`pragma busy_timeout = ${WAIT}; pragma foreign_keys = on; pragma secure_delete = on;`); // what is deleted is overwritten, not only let go
       inTurn(() => this.db.exec("pragma journal_mode = wal"));
+      const had = this.version();
+      if (had > 0 && had < VERSION && !upgrade) throw new Refused(OLDER);
+      const copied = had > 0 && had < VERSION ? this.copyOf(had) : undefined;
       this.together(() => {
-        const { user_version: v } = this.db.prepare("pragma user_version").get() as { user_version: number };
+        const v = this.version();
         if (v > VERSION) throw new Error(`${DB} was made by a newer Jauntcut: update this one`);
         if (v < VERSION) {
-          this.db.exec(`${v < 1 ? TABLES : ""}${v < 2 ? SECOND : ""}${v < 3 ? THIRD : ""}${FOURTH}pragma user_version = ${VERSION};`);
-          for (const p of FIRST_NINE) this.addPattern(p);
+          if (v > 0 && copied !== this.changes()) throw new Refused(WORKING); // somebody wrote after the copy was made, or brought it here
+          this.db.exec(`${FROM.slice(v).join("")}pragma user_version = ${VERSION};`);
+          if (v < 4) for (const p of FIRST_NINE) this.addPattern(p);
         }
         for (const [id, was] of REWORDED) this.do("update patterns set says = ? where id = ? and says = ?", FIRST_NINE.find((p) => p.id === id)!.says, id, was);
       });
@@ -151,6 +171,28 @@ export class Memory {
   close() {
     this.db.close();
   }
+  private version = () => (this.db.prepare("pragma user_version").get() as { user_version: number }).user_version;
+  private changes = () => (this.db.prepare("pragma data_version").get() as { data_version: number }).data_version; // another number once another program has written
+  // All of it as it is, beside it and under a name that says which version it is. One that is there already stays.
+  // Gives back what was the state then. Refused while something works, as that may have been started by an older Jauntcut.
+  private copyOf = (v: number): number => {
+    const busy = v >= 2 && (this.jobs({ states: ["waiting", "going"] }).some((j) => this.ownerLives(j.id)) || this.children().length > 0 || this.all("select pid, since from users").some((u) => alive(u.pid as number, u.since as string)));
+    if (busy) throw new Refused(WORKING);
+    const at = this.changes();
+    let n = 1, file = join(this.root, `${DB}.version-${v}`);
+    while (existsSync(file)) file = join(this.root, `${DB}.version-${v}-${++n}`);
+    // It gets its name once it is whole, so that one with that name can always be put back.
+    const part = `${file}.part-${process.pid}`;
+    try {
+      rmSync(part, { force: true });
+      this.do("vacuum into ?", part);
+      renameSync(part, file);
+    } catch (e) {
+      rmSync(part, { force: true });
+      throw new Refused(`What Jauntcut remembers could not be copied first, so nothing was changed. Make room on this Mac and start again (${(e as Error).message})`);
+    }
+    return at;
+  };
   // All of it or nothing, with nobody else writing meanwhile. Inside another one it is part of that.
   together<T>(what: () => T): T {
     if (this.db.isTransaction) return what();
@@ -198,10 +240,10 @@ export class Memory {
   renamePost = (from: string, to: string) => this.together(() => {
     if (from === to) return;
     if (this.one("select 1 as x from posted where post = ?1 union select 1 from results where json_extract(reading, '$.post') = ?1", to)) throw new Error(`there are already results or posting days of a post called ${to}`);
-    for (const t of ["posts", "approvals", "nosource"]) this.do(`delete from ${t} where slug = ?`, to);
+    for (const t of OF_A_POST) this.do(`delete from ${t} where slug = ?`, to);
     // A job that goes on later runs its commands, and those name the post as well.
     for (const j of this.jobs({ slug: from })) if (Array.isArray(j.input.steps)) this.do("update jobs set input = ? where id = ?", JSON.stringify({ ...j.input, steps: (j.input.steps as unknown[]).map((s) => (Array.isArray(s) && s[1] === from ? [s[0], to, ...s.slice(2)] : s)) }), j.id);
-    for (const t of ["posts", "approvals", "nosource", "jobs"]) this.do(`update ${t} set slug = ? where slug = ?`, to, from);
+    for (const t of [...OF_A_POST, "jobs"]) this.do(`update ${t} set slug = ? where slug = ?`, to, from);
     this.do("update posted set post = ? where post = ?", to, from);
     this.do("update results set reading = json_set(reading, '$.post', ?) where json_extract(reading, '$.post') = ?", to, from);
     this.setPostName(to, this.named(from));
@@ -222,7 +264,7 @@ export class Memory {
       this.emptyJob(j.id);
       this.do("update jobs set slug = null, what = 'A post that was deleted' where id = ?", j.id);
     }
-    for (const t of ["posts", "approvals", "nosource"]) this.do(`delete from ${t} where slug = ?`, slug);
+    for (const t of OF_A_POST) this.do(`delete from ${t} where slug = ?`, slug);
     this.setPostName(slug);
     this.do("delete from posted where post = ?", slug);
     this.do("delete from results where json_extract(reading, '$.post') = ?", slug);
@@ -230,15 +272,16 @@ export class Memory {
     this.wipe = true;
   });
   // Whether anything is remembered under that name.
-  knows = (slug: string): boolean => ["posts", "approvals", "nosource", "jobs"].some((t) => this.one(`select 1 as x from ${t} where slug = ?`, slug))
+  knows = (slug: string): boolean => [...OF_A_POST, "jobs"].some((t) => this.one(`select 1 as x from ${t} where slug = ?`, slug))
     || !!this.one("select 1 as x from posted where post = ?1 union select 1 from results where json_extract(reading, '$.post') = ?1", slug);
   posted = (): Posted[] => this.all("select post, place, day from posted order by day, post").map((r) => ({ post: r.post as string, where: r.place as string, day: r.day as string }));
   addPosted = (p: Posted) => void this.do("insert into posted (post, place, day) values (?, ?, ?) on conflict (post, place) do update set day = excluded.day", p.post, p.where, p.day);
   dropPosted = (post: string, where: string) => void this.do("delete from posted where post = ? and place = ?", post, where);
 
   // ---- pages read ----
-  pagesRead = (url?: string): PageRead[] => this.all(`select * from pages ${url ? "where url = ? " : ""}order by day desc`, ...(url ? [url] : [])).map((r) => ({ url: r.url as string, day: r.day as string, claim: r.claim as string }));
-  addPages = (pages: PageRead[]) => this.together(() => pages.forEach((p) => this.do("insert into pages (url, day, claim) values (?, ?, ?) on conflict (url, claim) do update set day = max(day, excluded.day)", p.url, p.day, p.claim)));
+  pagesRead = (url?: string): PageRead[] => this.all(`select * from pages ${url ? "where url = ? " : ""}order by day desc, rowid desc`, ...(url ? [url] : [])).map((r) => ({ url: r.url as string, day: r.day as string, claim: r.claim as string }));
+  // What was handed in last stands last, also if it was there before.
+  addPages = (pages: PageRead[]) => this.together(() => pages.forEach((p) => this.do("insert or replace into pages (url, day, claim) values (?, max(?, coalesce((select day from pages where url = ? and claim = ?), '')), ?)", p.url, p.day, p.url, p.claim, p.claim)));
 
   // ---- preferences and choices ----
   preferences = (): { id: number; text: string }[] => this.all("select * from preferences order by id").map((r) => ({ id: r.id as number, text: r.text as string }));
@@ -251,7 +294,7 @@ export class Memory {
   });
   dropPreference = (id: number) => void this.do("delete from preferences where id = ?", id);
   choices = (): Choices => {
-    const kept = Object.fromEntries(this.all("select * from choices").map((r) => [r.name, JSON.parse(r.value as string)]));
+    const kept = Object.fromEntries(this.all("select * from choices where name <> ?", LIMIT).map((r) => [r.name, JSON.parse(r.value as string)]));
     const own = Object.fromEntries(Object.entries((kept.narrators ?? {}) as Choices["narrators"]).filter(([, n]) => n.id !== ENDED));
     return { ...FIRST_CHOICES, ...kept, narrators: { ...FIRST_CHOICES.narrators, ...own } }; // a language without a voice of your own has the first one
   };
@@ -395,6 +438,45 @@ export class Memory {
   });
   agree = (slug: string, texts: string[]) => this.together(() => texts.forEach((t) => this.do("update nosource set agreed = 1 where slug = ? and text = ?", slug, t)));
 
+  // ---- what a person typed ----
+  edits = (slug: string): Edit[] => this.all("select n, print, how, at from edits where slug = ? order by id desc", slug).map((r) => ({ n: r.n as number, print: r.print as string, how: r.how as Edit["how"], at: r.at as string }));
+  // The newest of a line counts, so those before it go.
+  addEdit = (slug: string, e: Omit<Edit, "at">, now: Date) => this.together(() => {
+    this.do("delete from edits where slug = ? and n = ?", slug, e.n);
+    this.do("insert into edits (slug, n, print, how, at) values (?, ?, ?, ?, ?)", slug, e.n, e.print, e.how, now.toISOString());
+  });
+  dropEdits = (slug: string) => void this.do("delete from edits where slug = ?", slug);
+
+  // ---- sessions: the control block of each ----
+  session = (id: string): Session | undefined => {
+    const r = this.one("select * from sessions where id = ?", id);
+    return r && asSession(r);
+  };
+  // The newest first.
+  sessions = (slug: string, sort?: string): Session[] => this.all("select * from sessions where slug = ?1 and (?2 is null or sort = ?2) order by rowid desc", slug, sort ?? null).map(asSession);
+  addSession = (s: Session) => this.together(() => {
+    this.do("insert or replace into sessions (id, slug, sort, rules, tools, home, seen, failed, began) values (?, ?, ?, ?, ?, ?, '{}', 0, ?)", s.id, s.slug, s.sort, s.rules, s.tools, s.home, s.began);
+    this.changeSession(s.id, s);
+  });
+  changeSession = (id: string, c: Partial<Session>) => this.together(() => {
+    for (const [k, v] of Object.entries(c)) if (k !== "id") this.do(`update sessions set ${k} = ? where id = ?`, v === undefined ? null : typeof v === "object" ? JSON.stringify(v) : v, id);
+  });
+  endSessions = (slug: string, why: string, now: Date) => void this.do("update sessions set ended = ?, why = ? where slug = ? and (ended is null or why <> ?2)", now.toISOString(), why, slug);
+  // The model that answered last, in whichever session: what the program takes just now.
+  lastModel = (): string | undefined => (this.one("select model from sessions where model is not null and warm is not null order by job desc, warm desc limit 1")?.model as string | undefined);
+
+  // ---- the limit of the assistant's plan ----
+  // What was met last counts, also where it ends sooner. All that wait for a limit wait for this one. None: it is over.
+  limit = (): string | undefined => {
+    const r = this.one("select value from choices where name = ?", LIMIT);
+    return r && (JSON.parse(r.value as string) as string);
+  };
+  setLimit = (limit?: string) => this.together(() => {
+    this.do("delete from choices where name = ?", LIMIT);
+    if (limit) this.do("insert into choices (name, value) values (?, ?)", LIMIT, JSON.stringify(limit));
+    for (const p of this.jobs({ states: ["paused"] })) if (p.until && p.until !== limit) this.changeJob(p.id, { until: limit });
+  });
+
   // ---- jobs ----
   addJob = (j: { kind: string; what: string; slug?: string; input?: Record<string, unknown>; pid?: number }, now: Date): number =>
     Number(this.do("insert into jobs (kind, what, slug, state, said, input, settled, pid, began) values (?, ?, ?, 'waiting', '[]', ?, 0, ?, ?)", j.kind, j.what, j.slug ?? null, JSON.stringify(j.input ?? {}), j.pid ?? process.pid, now.toISOString()).lastInsertRowid);
@@ -402,20 +484,28 @@ export class Memory {
     const r = this.one("select * from jobs where id = ?", id);
     return r && asJob(r);
   };
+  // All that work on the same as this one, itself among them, the first one first.
+  partsOf = (id: number): JobRecord[] => {
+    const j = this.job(id), first = j && (typeof j.input.first === "number" ? j.input.first : j.id);
+    return j ? this.all("select * from jobs where id = ?1 or (kind = ?2 and json_extract(input, '$.first') = ?1) order by id", first!, j.kind).map(asJob) : [];
+  };
   jobs = ({ slug, kind, states }: { slug?: string; kind?: string; states?: JobState[] } = {}): JobRecord[] =>
     this.all(`select * from jobs where (?1 is null or slug = ?1) and (?2 is null or kind = ?2)${states ? ` and state in (${states.map((s) => `'${s}'`).join(", ")})` : ""} order by id desc`, slug ?? null, kind ?? null).map(asJob);
-  changeJob = (id: number, c: Partial<Pick<JobRecord, "state" | "why" | "until" | "result" | "settled" | "session" | "pid" | "began" | "ended">>) => this.together(() => {
+  // One that is paused would hold its post for good once it is closed, as nothing can stop it any more.
+  changeJob = (id: number, c: Partial<Pick<JobRecord, "state" | "why" | "until" | "result" | "settled" | "outcome" | "session" | "pid" | "began" | "ended">>) => this.together(() => {
+    if (c.settled && !c.state && this.job(id)?.state === "paused") c = { ...c, state: "stopped", until: undefined };
     for (const [k, v] of Object.entries(c)) this.do(`update jobs set ${k} = ? where id = ?`, v === undefined ? null : k === "result" ? JSON.stringify(v) : typeof v === "boolean" ? Number(v) : (v as string | number), id);
     if (c.pid !== undefined) this.do("update jobs set held = ? where id = ?", new Date().toISOString(), id);
   });
   // Nothing of what it was about stays, only that there was one. It can't be gone on with.
   emptyJob = (id: number) => this.together(() => {
     if (this.job(id)?.state === "going" || this.job(id)?.state === "waiting") throw new Refused("This is still going. Stop it first");
-    this.do("update jobs set input = '{}', result = null, said = '[]', why = null, session = null, until = null, settled = 1, state = case state when 'paused' then 'stopped' else state end where id = ?", id);
+    this.do("update jobs set input = '{}', result = null, said = '[]', why = null, session = null, until = null, settled = 1, outcome = null, state = case state when 'paused' then 'stopped' else state end where id = ?", id);
     this.do("delete from opened where job = ?", id);
     this.wipe = true;
   });
-  sayInJob = (id: number, line: string) => void this.do("update jobs set said = json_insert(said, '$[#]', ?) where id = ?", line, id);
+  // One that works on the same as another (wizard/parts.ts) says it there too, so that it stands in one place in the order it was said.
+  sayInJob = (id: number, line: string) => void this.do("update jobs set said = json_insert(said, '$[#]', ?1) where id = ?2 or id = (select json_extract(input, '$.first') from jobs where id = ?2)", line, id);
   // The pages a job really read on the web, as the program that ran it saw them. The assistant can't add to it.
   addOpened = (job: number, url: string, day: string) => void this.do("insert into opened (job, url, day) values (?, ?, ?) on conflict (job, url) do update set day = max(day, excluded.day)", job, url, day);
   opened = (job: number): { url: string; day: string }[] => this.all("select url, day from opened where job = ? order by rowid", job).map((r) => ({ url: r.url as string, day: r.day as string }));

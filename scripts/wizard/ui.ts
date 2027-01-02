@@ -71,10 +71,11 @@ export const toLink = (to: string, label: string, { look = "main", icon, about }
   return `<a class="${RANK[look]}" href="${safe(to)}"${about ? ` aria-label="${safe(`${label}: ${about}`)}"` : ""}>${inside(label, icon)}</a>`;
 };
 // `about`: what it belongs to, said to who can't see the page.
-type InMenu = { label: string; icon?: IconName; bad?: boolean } & ({ to: string } | ({ does: string; given?: Record<string, unknown>; ask?: string; no?: string; yes?: string; words?: Word[]; off?: string }));
+// `shows`: the id of a part of this page that is hidden until then (client-ideas.ts).
+type InMenu = { label: string; icon?: IconName; bad?: boolean } & ({ to: string } | { shows: string } | ({ does: string; given?: Record<string, unknown>; ask?: string; no?: string; yes?: string; words?: Word[]; off?: string }));
 export const moreMenu = (about: string, items: (InMenu | false | undefined)[]) => {
   const there = items.filter((i) => !!i), all = [...there.filter((i) => !i.bad), ...there.filter((i) => i.bad)];
-  return all.length ? `<details class="menu" data-menu><summary aria-label="${safe(`More for ${about}`)}" title="More">${drawing("more")}</summary><div class="pop">${all.map((i) => ("to" in i ? toLink(i.to, i.label, { look: "plain", icon: i.icon }) : act(i.label, i.does, i.given, { look: "plain", icon: i.icon, bad: i.bad, ask: i.ask, no: i.no, yes: i.yes, words: i.words, off: i.off }))).join("")}</div></details>` : "";
+  return all.length ? `<details class="menu" data-menu><summary aria-label="${safe(`More for ${about}`)}" title="More">${drawing("more")}</summary><div class="pop">${all.map((i) => ("to" in i ? toLink(i.to, i.label, { look: "plain", icon: i.icon }) : "shows" in i ? `<button type="button" class="${RANK.plain}" data-shows="${safe(i.shows)}">${inside(i.label, i.icon)}</button>` : act(i.label, i.does, i.given, { look: "plain", icon: i.icon, bad: i.bad, ask: i.ask, no: i.no, yes: i.yes, words: i.words, off: i.off }))).join("")}</div></details>` : "";
 };
 export const group = (html: string, key?: string) => `<div data-group${key === undefined ? "" : `="${safe(key)}"`}>${html}</div>`;
 export const field = (name: string, label: string, { value = "", rows, hint, type = "text", list, lang }: { value?: string; rows?: number; hint?: string; type?: "text" | "date" | "password"; list?: string[]; lang?: string } = {}) => {
@@ -156,7 +157,7 @@ export const sideMenu = (label: string, groups: { name?: string; items: InSide[]
 };
 // `is`: what the page needs to know about it, as attributes.
 export const sided = (menu: string, html: string, is = "") => `<div class="sided"${is && ` ${is}`}>${menu}<div class="pane">${html}</div></div>`;
-export const split = (work: string, aside: string, label: string) => `<div class="split"><div class="work">${work}</div><aside class="aside" aria-label="${safe(label)}">${aside}</aside></div>`;
+export const split = (work: string, aside: string, label: string, is = "") => `<div class="split"${is && ` ${is}`}><div class="work">${work}</div><aside class="aside" aria-label="${safe(label)}">${aside}</aside></div>`;
 export const head = (title: string, { lead, count, right }: { lead?: string; count?: number | string; right?: string } = {}) =>
   `<div class="head"><h1>${safe(title)}${count === undefined ? "" : ` <span class="n">${safe(String(count))}</span>`}</h1>${right ? `<div class="acts">${right}</div>` : ""}${lead ? `<p class="lead">${safe(lead)}</p>` : ""}</div>`;
 export const empty = (title: string, text: string, button = "") => `<div class="empty"><h2>${safe(title)}</h2><p>${safe(text)}</p>${button ? `<div class="acts">${button}</div>` : ""}</div>`;
