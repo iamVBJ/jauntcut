@@ -20,7 +20,7 @@ export const MENU = `
     m.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && m.open) { e.preventDefault(); m.open = false; return top.focus(); }
       const by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-      if (!by) return;
+      if (!by || e.target.matches("textarea, input")) return;
       e.preventDefault();
       m.open = true;
       const list = its(), at = list.indexOf(document.activeElement);

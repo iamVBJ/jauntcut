@@ -55,10 +55,12 @@ const page = async (ctx: Ctx, query = "") => (await ideaStep.page(ctx, { query: 
 const rowsIn = (html: string) => [...html.matchAll(/<button type="button" id="idea-(\d+)"[^>]*?aria-pressed="(\w+)"[^>]*?( hidden)?>(.*?)<\/button>/gs)].map((m) => ({ id: Number(m[1]), on: m[2] === "true", hidden: !!m[3], html: m[4] }));
 const paneOf = (html: string, id: number) => { const [, rest = ""] = html.split(`<div id="the-idea-${id}" data-panel`); return rest.split('<div id="the-idea-')[0].split("<p class=\"soft how\"")[0]; };
 const bare = (html: string) => html.replace(/<svg.*?<\/svg>/gs, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-// The rows that open, from top to bottom: what each says, whether it is open, and the ideas in it. And the one list of the saved ones.
-const partsIn = (html: string) => html.split('<li data-part="').slice(1).map((x) => ({ key: x.slice(0, x.indexOf('"')), says: bare(/<button[^>]*class="tb".*?<\/button>/s.exec(x)![0]), open: /aria-expanded="true"/.test(x), ids: rowsIn(x.split("</ol>")[0]).map((r) => r.id), text: bare(x.split("</button>").slice(1).join("").split("<ol")[0]) }));
-const flatIn = (html: string) => { const [, x] = html.split("<div data-flat"); return { shown: !x.startsWith(" hidden"), ids: rowsIn(x.split("</ol>")[0]).map((r) => r.id) }; };
-const looksIn = (html: string) => [...html.matchAll(/<button[^>]*data-view="(\w+)" aria-pressed="(\w+)"[^>]*>(.*?)<\/button>/gs)].map((m) => `${bare(m[3])}${m[2] === "true" ? ", pressed" : ""}`);
+// The row above the list: what each says, whether it is pressed, and which ideas are of it.
+const tabsIn = (html: string) => [...html.matchAll(/<button type="button" data-view="(\w*)" aria-pressed="(\w+)" title="[^"]*" aria-label="([^"]*)">(.*?)<\/button>/gs)].map((m) => ({ key: m[1], on: m[2] === "true", says: m[3], short: bare(m[4]), ids: [...html.matchAll(/<li data-row="\d+" data-kind="(\w+)"[^>]*><button type="button" id="idea-(\d+)"/g)].filter((x) => !m[1] || x[1] === m[1]).map((x) => Number(x[2])) }));
+const savedIn = (html: string) => { const m = /<button type="button" class="b q" data-view="later" aria-pressed="(\w+)">(.*?)<\/button>/s.exec(html)!; return `${bare(m[2])}${m[1] === "true" ? ", pressed" : ""}`; };
+const seenIn = (html: string) => rowsIn(html).filter((x) => !x.hidden).map((x) => x.id);
+// What stands where a topic, or the saved ones, have nothing: of which, and its words.
+const noneIn = (html: string) => [...html.matchAll(/<div data-none-of="(\w+)"( hidden)?><div data-group>(.*?)<\/div><\/div>/gs)].map((m) => ({ of: m[1], shown: !m[2], text: bare(m[3]) }));
 const directionsPage = async (ctx: Ctx, idea: number, query = "") => (await directionsStep.page(ctx, { idea, query: new URLSearchParams(query) })).body;
 const jobTool = (kind: string, name: string, advice = calm) => {
   const t = ideaJobsWith(advice).find((j) => j.name === kind)!.tools.find((x) => x.name === name)!;
@@ -78,7 +80,7 @@ test("an idea that passes the check of `npm run ideas` is kept, with its pages",
   const u = setUp(), job = reading(u, exploring(u), story), said = await jobTool("explore", "save_ideas").run(u.toolCtx(job), { ideas: [story] });
   assert.match(said, /^KEPT "The wave with no earthquake"/);
   const [k] = u.memory.ideas();
-  assert.deepEqual([k.idea.title, k.from, k.state, k.list], [story.title, "explore", "suggested", TODAY]);
+  assert.deepEqual([k.idea.title, k.from, k.state, k.list], [story.title, "explore", "new", TODAY]);
   assert.deepEqual(checkShortlist([k.idea], postingDays(TODAY), [], { today: TODAY, advice: {} }).problems, []);
   assert.deepEqual(u.memory.pagesRead().map((p) => [p.url, p.day]).sort(), story.sources.map((s) => [s.url, TODAY]).sort());
   assert.deepEqual(foundIn(u.memory.job(job))!.saved, [{ id: k.id, like: [] }]);
@@ -369,47 +371,43 @@ test("the shortlist says which kinds and languages are missing, and names the so
   assert.match(await jobTool("shortlist", "save_ideas").run(u.toolCtx(job), { ideas: [story] }), /Still no idea for: how things work, Hindi/);
   u.memory.changeJob(job, { state: "done" });
   const html = await page(u.ctx);
-  assert.deepEqual(partsIn(html)[0].says, "1 new idea");
+  assert.ok(!html.includes('class="brought"'), "a search that found some says nothing above the list: this stands with where ideas come from");
+  assert.ok(html.indexOf("From the search on 30 December 2026") > html.indexOf('id="where-from"'));
   assert.match(html, /From the search on 30 December 2026\. No good idea found for: how things work, Hindi/);
   assert.match(html, /Last collected: 30 December 2026\..*Could not read 1 source: trending searches in IN \(HTTP 503\)/);
   assert.match(html, new RegExp(story.title));
 });
 
-test("what a job found shows while it goes on, once, and what was sent back doesn’t yet", async () => {
+test("what a job found is in the list while it goes on, once, and what was sent back is not there yet", async () => {
   const u = setUp(), job = reading(u, exploring(u), story), tool = jobTool("explore", "save_ideas"), rows = (html: string, title: string) => { const id = u.memory.ideas().find((k) => k.idea.title === title)?.id; return rowsIn(html).filter((x) => x.id === id).length; };
   add(u, { ...hindi, title: "Older one" });
   u.memory.changeJob(job, { state: "going" });
   const empty = await page(u.ctx);
-  assert.ok(empty.includes(`data-job="${job}"`) && !empty.includes("so far"));
+  assert.ok(empty.includes(`data-job="${job}"`));
   await tool.run(u.toolCtx(job), { ideas: [{ ...story, title: "Sent back", questions: ["Only one?"] }] });
   assert.equal(await page(u.ctx), empty, "nothing new to load");
   await tool.run(u.toolCtx(job), { ideas: [story] });
-  const html = await page(u.ctx);
-  assert.match(html, /1 idea about “tsunami” so far/);
-  assert.match(html, /You can use it now\. The search continues\./);
-  assert.deepEqual(partsIn(html).filter((x) => x.open).map((x) => x.key), [`job-${job}`], "and it is open");
-  assert.deepEqual([rows(html, story.title), rows(html, "Older one"), html.includes("Sent back")], [1, 1, false]);
+  const html = await page(u.ctx), [first] = foundIn(u.memory.job(job))!.saved;
+  assert.deepEqual([rows(html, story.title), rows(html, "Older one"), html.includes("Sent back"), seenIn(html)[0]], [1, 1, false, first.id], "the new one stands first");
   await tool.run(u.toolCtx(job), { ideas: [{ ...story, title: "Second" }] });
-  assert.match(await page(u.ctx), /2 ideas about “tsunami” so far/);
-  const [first] = foundIn(u.memory.job(job))!.saved;
+  assert.equal(seenIn(await page(u.ctx)).length, 3);
   assert.equal((await ideaStep.actions.pick(u.ctx, { idea: first.id })).go, `/create/directions/${first.id}`, "it can be made at once");
   await ideaStep.actions.no(u.ctx, { idea: first.id });
   assert.equal(rows(await page(u.ctx), story.title), 0, "turned down while the job goes on");
-  u.memory.changeJob(job, { state: "paused" });
-  assert.ok(!(await page(u.ctx)).includes("The search continues"));
   u.memory.changeJob(job, { state: "done" });
   const over = await page(u.ctx);
-  assert.ok(!over.includes("so far") && over.includes("Sent back"));
+  assert.ok(over.includes("Sent back") && !over.includes(`data-job="${job}"`));
 });
 
-test("a shortlist that is being written says how many there are, and they are in the list", async () => {
-  const u = setUp(), job = reading(u, u.memory.addJob({ kind: "shortlist", what: "Write the shortlist" }, u.ctx.now), story);
+test("what a search brings stands in its topic at once, marked New, and nowhere else", async () => {
+  const u = setUp(), old = add(u, { ...story, title: "Older one" }), job = reading(u, u.memory.addJob({ kind: "shortlist", what: "Write the shortlist" }, u.ctx.now), trip);
   gathered(u);
   u.memory.changeJob(job, { state: "going" });
-  await jobTool("shortlist", "save_ideas").run(u.toolCtx(job), { ideas: [story] });
-  const html = await page(u.ctx);
-  const [first] = partsIn(html), { id } = u.memory.ideas()[0];
-  assert.deepEqual([first.says, first.open, first.ids, rowsIn(html).map((x) => [x.id, x.hidden])], ["1 new idea so far", true, [id], [[id, false]]], "in a row of its own that is open, and nowhere else");
+  await jobTool("shortlist", "save_ideas").run(u.toolCtx(job), { ideas: [trip] });
+  const html = await page(u.ctx), { id } = u.memory.ideas().find((k) => k.id !== old)!;
+  assert.deepEqual(rowsIn(html).map((x) => [x.id, x.html.includes("<em>New</em>")]), [[id, true], [old, false]]);
+  assert.deepEqual(tabsIn(html).filter((t) => t.ids.length).map((t) => [t.key, t.ids]), [["", [id, old]], ["story", [old]], ["trip", [id]]]);
+  assert.doesNotMatch(html, /idea\/add|data-fresh|new ideas?</i, "there is no part of its own for them, and nothing to add");
 });
 
 test("how long a field may be is told before it is refused", async () => {
@@ -446,7 +444,7 @@ test("a long text shows its first lines and a button for the rest, a short one a
   assert.ok(!paneOf(html, short).includes("data-full"));
 });
 
-test("each idea has an address of its own, its buttons say which idea they are for, and the saved ones stand beside the title", async () => {
+test("each idea has an address of its own, its buttons say which idea they are for, and the saved ones stand beside the box", async () => {
   const u = setUp(), one = add(u, { ...story, title: "One" }), two = add(u, { ...trip, title: "Two" });
   await ideaStep.actions.later(u.ctx, { idea: two });
   const html = await page(u.ctx);
@@ -455,17 +453,18 @@ test("each idea has an address of its own, its buttons say which idea they are f
   assert.match(html, /<summary[^>]*aria-label="More for One"/);
   assert.match(html, /aria-label="Undo save: Two" title="Undo save" data-kept/);
   assert.match(html, /data-ask="Delete this idea\? You can’t undo this, and it won’t be suggested again\."[^>]* data-bad/);
-  assert.deepEqual(partsIn(html).map((t) => t.says), ["History and places 1 idea", "What if 0 ideas", "Space and technology 0 ideas", "How things work 0 ideas", "Facts 0 ideas", "News explained 0 ideas", "Farming and food 0 ideas", "Army and defence 0 ideas", "Where to go this season 0 ideas", "Places few people know 0 ideas", "Trip plans 1 idea", "Travel tips 0 ideas"]);
-  assert.deepEqual([looksIn(html), flatIn(html).shown], [["Saved: 1"], false]);
-  const [title, saved, box, list] = ["<h1>", 'data-view="later"', "data-topic-box", 'id="ideas"'].map((w) => html.indexOf(w));
-  assert.ok(title >= 0 && title < saved && saved < box && box < list);
+  assert.deepEqual(tabsIn(html).map((t) => t.says), ["All: 2 ideas", "History and places: 1 idea", "What if: 0 ideas", "Space and technology: 0 ideas", "How things work: 0 ideas", "Facts: 0 ideas", "News explained: 0 ideas", "Farming and food: 0 ideas", "Army and defence: 0 ideas", "Where to go this season: 0 ideas", "Places few people know: 0 ideas", "Trip plans: 1 idea", "Travel tips: 0 ideas"]);
+  assert.deepEqual(tabsIn(html).map((t) => t.short), ["All 2", "History 1", "What if 0", "Space 0", "How 0", "Facts 0", "News 0", "Farming 0", "Defence 0", "Season 0", "Places 0", "Trips 1", "Tips 0"]);
+  assert.equal(savedIn(html), "Saved 1");
+  const at = ["<h1>", "data-topic-box", 'data-view="later"', 'data-do="idea/suggest"', 'class="topics"', 'id="ideas"'].map((w) => html.indexOf(w));
+  assert.ok(at[0] >= 0 && at.every((n, i) => !i || n > at[i - 1]), String(at));
 });
 test("the saved ideas stand in one list, which says so where there are none", async () => {
-  const u = setUp(), a = add(u), b = add(u, trip), see = async () => { const html = await page(u.ctx, "kind=later"), flat = flatIn(html); return { looks: looksIn(html), shown: flat.shown, ids: flat.ids, none: /<h2>Saved<\/h2><p class="soft" data-none-of="later">Nothing saved yet/.test(html), topics: !/data-parts hidden/.test(html), all: rowsIn(html).map((x) => x.id).sort() }; };
-  assert.deepEqual(await see(), { looks: ["Saved: 0, pressed"], shown: true, ids: [], none: true, topics: false, all: [a, b] });
+  const u = setUp(), a = add(u), b = add(u, trip), see = async () => { const html = await page(u.ctx, "kind=later"); return { saved: savedIn(html), on: tabsIn(html).filter((t) => t.on).length, ids: seenIn(html), none: noneIn(html).filter((n) => n.shown).map((n) => n.text), all: rowsIn(html).map((x) => x.id).sort() }; };
+  assert.deepEqual(await see(), { saved: "Saved 0, pressed", on: 0, ids: [], none: ["Nothing saved yet. Press the bookmark of an idea, and it waits for you here."], all: [a, b] });
   await ideaStep.actions.later(u.ctx, { idea: b });
-  assert.deepEqual(await see(), { looks: ["Saved: 1, pressed"], shown: true, ids: [b], none: false, topics: false, all: [a, b] });
-  assert.deepEqual(partsIn(await page(u.ctx)).find((t) => t.key === "trip")!.ids, [b], "it is still among its topic");
+  assert.deepEqual(await see(), { saved: "Saved 1, pressed", on: 0, ids: [b], none: [], all: [a, b] });
+  assert.deepEqual(seenIn(await page(u.ctx, "kind=trip")), [b], "it is still among its topic");
 });
 test("an idea that a post was made from is not listed, and is back when that post is deleted before it was posted", async () => {
   const u = setUp(), a = add(u), b = add(u, trip), there = async (query = "") => rowsIn(await page(u.ctx, query)).map((x) => x.id).sort();
@@ -476,11 +475,11 @@ test("an idea that a post was made from is not listed, and is back when that pos
   assert.deepEqual([u.memory.idea(b)!.state, await there()], ["suggested", [a, b]]);
 });
 
-test("the button that suggests ideas stands out only where there is no idea yet", async () => {
+test("the button that gets ideas stands out, with and without ideas in the list", async () => {
   const u = setUp(), kind = async () => /<button type="button" class="([^"]*)" data-do="idea\/suggest"/.exec(await page(u.ctx))?.[1];
   assert.equal(await kind(), "b");
   add(u);
-  assert.equal(await kind(), "b q");
+  assert.equal(await kind(), "b");
 });
 
 test("a search that was started under its earlier name is still known", async () => {
@@ -585,15 +584,27 @@ test("news past its day and sources read long ago say so", () => {
   assert.deepEqual(gotOld({ ...asIdea(trip), official: { url: "https://laos.gov.la", checked: "2026-12-15" } }, TODAY), ["The official source was last checked 15 days ago. It needs a new check"]);
 });
 
-test("Get ideas stands once, beside the box, and the empty list says how to begin", async () => {
-  const u = setUp(), at = async () => { const html = await page(u.ctx); assert.equal(html.split('data-do="idea/suggest"').length, 2); assert.ok(html.indexOf('data-do="idea/suggest"') < html.indexOf('id="ideas"')); return html; };
+test("Get ideas stands once, above the topics, and the empty list says how to begin", async () => {
+  const u = setUp(), at = async () => { const html = await page(u.ctx); assert.equal(html.split('data-do="idea/suggest"').length, 2); return html; };
   const none = await at();
   assert.match(none, /<h2>No ideas yet<\/h2><p>Type any topic above and press Get ideas\. Leave the box empty to get ideas on all topics/);
-  assert.deepEqual([partsIn(none).length, /<div class="how" data-how>.*Where new ideas come from/s.test(none)], [0, true], "and where they come from, since there is no idea whose menu could say it");
+  assert.deepEqual([tabsIn(none).length, /<div class="how" data-how>.*Where new ideas come from/s.test(none)], [0, true], "and where they come from, since there is no idea whose menu could say it");
   add(u);
   const some = await at();
+  assert.ok(some.indexOf('data-do="idea/suggest"') < some.indexOf('class="topics"'));
   assert.match(some, /id="where-from" tabindex="-1" hidden><h3>Where new ideas come from<\/h3>.*href="\/settings\?part=ideas"/);
   assert.ok(some.includes('data-shows="where-from"') && !some.includes("No ideas yet"));
+});
+test("All is shown first, with what is new at the top, unless a topic or an idea is asked for", async () => {
+  const u = setUp(), old = add(u), [fresh] = u.memory.addIdeas([asIdea({ ...trip, scores: { surprise: 1, useful: 1, now: 1, fresh: 1 } })], { list: TODAY, from: "list", state: "new" });
+  const see = async (query = "") => { const html = await page(u.ctx, query); return [rowsIn(html).filter((x) => x.on).map((x) => x.id), tabsIn(html).filter((x) => x.on).map((x) => x.key), seenIn(html)]; };
+  assert.deepEqual(await see(), [[fresh], [""], [fresh, old]], "also before a better one of the same day");
+  assert.deepEqual(await see("kind=story"), [[old], ["story"], [old]]);
+  assert.deepEqual(await see(`idea=${old}`), [[old], [""], [fresh, old]]);
+  assert.deepEqual(await see("kind=trip"), [[fresh], ["trip"], [fresh]]);
+  assert.deepEqual(await see("kind=later"), [[], [], []], "only the saved ones");
+  u.memory.setIdea(fresh, "suggested");
+  assert.deepEqual(await see(), [[old], [""], [old, fresh]], "no longer new, the best of the day stands first");
 });
 test("one button asks for ideas on the topic that was typed, and on all topics where nothing was", async () => {
   const u = setUp();
@@ -612,7 +623,7 @@ test("the same screen is the page Ideas, under its own name, with no day, map or
   assert.equal(one.body.replace("<h1>Ideas</h1>", ""), two.body.replace("<h1>Pick an idea</h1>", ""));
   assert.doesNotMatch(one.body, /upcoming|calendar|schedule|<time|type="date"|map\b|location/i);
   const [row] = rowsIn(one.body);
-  assert.deepEqual([row.id, row.html.replace(/<svg.*?<\/svg>/gs, "").replace(/<[^>]+>/g, "|").replace(/\|+/g, "|")], [id, `|1|${story.hook}|`], "a number and a sentence, nothing else");
+  assert.deepEqual([row.id, row.html.replace(/<svg.*?<\/svg>/gs, "").replace(/<[^>]+>/g, "|").replace(/\|+/g, "|")], [id, `|1|${story.hook}|History and places|`], "a number, a sentence and its topic, nothing else");
 });
 test("a day is in the list only where an idea goes out of date", async () => {
   const u = setUp(), news = (title: string, date: string) => add(u, { ...hindi, title, kind: "news", happened: "2026-12-29", read: TODAY, now: { why: "x", date } } as Given);
@@ -630,22 +641,24 @@ test("an idea that is too late to post stands below all that are not, however go
   const rows = rowsIn(await page(u.ctx));
   assert.deepEqual([rows.map((x) => x.id), rows.find((x) => x.on)!.id], [[saved, soon, late], saved]);
 });
-test("the topic in the address is the one that is open, with its best idea, and one that is not known opens the first", async () => {
-  const u = setUp(), a = add(u), b = add(u, trip), c = add(u, { ...trip, title: "Another route", scores: { ...trip.scores, surprise: 1 } }), see = async (query: string) => { const html = await page(u.ctx, query), rows = rowsIn(html); return { on: partsIn(html).filter((t) => t.open).map((t) => t.key), rows: rows.filter((x) => !x.hidden).map((x) => x.id), pane: rows.filter((x) => x.on).map((x) => x.id), open: / data-open/.test(html) }; };
-  assert.deepEqual(await see(""), { on: ["story"], rows: [a], pane: [a], open: false });
-  assert.deepEqual(await see("kind=trip"), { on: ["trip"], rows: [b, c], pane: [b], open: false });
-  assert.deepEqual(await see("kind=trip&idea=" + c), { on: ["trip"], rows: [b, c], pane: [c], open: true });
-  assert.deepEqual(await see("idea=" + c), { on: ["trip"], rows: [b, c], pane: [c], open: true }, "the idea alone opens its topic");
-  for (const q of ["kind=elephants", "kind=__proto__", "idea=99", "idea=x"]) assert.deepEqual(await see(q), { on: ["story"], rows: [a], pane: [a], open: false }, q);
+test("the topic in the address is the one that is shown, with its best idea, and one that is not known shows all", async () => {
+  const u = setUp(), a = add(u), b = add(u, trip), c = add(u, { ...trip, title: "Another route", scores: { ...trip.scores, surprise: 1 } }), see = async (query: string) => { const html = await page(u.ctx, query), rows = rowsIn(html); return { on: tabsIn(html).filter((t) => t.on).map((t) => t.key), rows: seenIn(html), pane: rows.filter((x) => x.on).map((x) => x.id), open: / data-open/.test(html), alone: /<ol class="nm" data-one>/.test(html) }; };
+  const all = { on: [""], rows: seenIn(await page(u.ctx)), alone: false };
+  assert.deepEqual([[...all.rows].sort(), all.rows.indexOf(b) < all.rows.indexOf(c)], [[a, b, c], true]);
+  assert.deepEqual(await see(""), { ...all, pane: [all.rows[0]], open: false });
+  assert.deepEqual(await see("kind=trip"), { on: ["trip"], rows: [b, c], pane: [b], open: false, alone: true });
+  assert.deepEqual(await see("kind=trip&idea=" + c), { on: ["trip"], rows: [b, c], pane: [c], open: true, alone: true });
+  assert.deepEqual(await see("idea=" + c), { ...all, pane: [c], open: true }, "the idea alone is shown among all");
+  for (const q of ["kind=elephants", "kind=__proto__", "idea=99", "idea=x"]) assert.deepEqual(await see(q), { ...all, pane: [all.rows[0]], open: false }, q);
   assert.deepEqual((await see("kind=trip&idea=" + a)).pane, [b], "an idea of another topic is not shown among these");
 });
 test("a topic with no ideas says what it is for and finds some, all of that topic", async () => {
   const u = setUp();
   add(u);
-  const html = await page(u.ctx, "kind=space"), [space] = partsIn(html).filter((t) => t.open);
-  assert.deepEqual([space.says, space.ids], ["Space and technology 0 ideas", []]);
-  assert.match(space.text, /^\S.{20,} Find ideas about space and technology$/);
-  assert.ok(!partsIn(html).find((t) => t.key === "story")!.text, "a topic with ideas only has those");
+  const html = await page(u.ctx, "kind=space"), [space] = tabsIn(html).filter((t) => t.on), none = noneIn(html), shown = none.filter((n) => n.shown);
+  assert.deepEqual([space.says, space.ids, seenIn(html), shown.map((n) => n.of)], ["Space and technology: 0 ideas", [], [], ["space"]]);
+  assert.match(shown[0].text, /^\S.{20,} Find ideas about space and technology$/);
+  assert.deepEqual([none.length, none.some((n) => n.of === "story")], [12, false], "the eleven others and the saved ones can say it too, and a topic with ideas only has those");
   const { job } = await ideaStep.actions.explore(u.ctx, { topic: "space and technology", kind: "space" }), { system, ask } = await ideaJobs[1].prompt({ root: u.root, memory: u.memory, now: u.ctx.now, job: u.memory.job(job!)! });
   assert.deepEqual([u.asked[0].about.input, u.asked[0].about.what], [{ topic: "space and technology", kind: "space" }, "Finding ideas about space and technology"]);
   assert.ok(ask.includes("space and technology"));
@@ -653,13 +666,13 @@ test("a topic with no ideas says what it is for and finds some, all of that topi
   await ideaStep.actions.explore(u.ctx, { topic: "Rockets", kind: "elephants" });
   assert.deepEqual(u.asked[1].about.input, { topic: "Rockets" }, "a topic nobody knows is left out");
 });
-test("three hundred ideas stand by topic, one topic open, each once, and none is lost", async () => {
+test("three hundred ideas stand in one list, each once, and none is lost", async () => {
   const u = setUp(), kinds = [story, trip, hindi], ids = u.memory.addIdeas(Array.from({ length: 300 }, (_, n) => asIdea({ ...kinds[n % 3], title: `Idea ${n}`, hook: `Opening line ${n}.` })), { list: TODAY, from: "list" });
   const began = Date.now(), html = await page(u.ctx), took = Date.now() - began, rows = rowsIn(html);
   assert.deepEqual([rows.length, new Set(rows.map((x) => x.id)).size, ids.every((id) => html.includes(`<div id="the-idea-${id}"`))], [300, 300, true]);
-  assert.equal(rows.filter((x) => !x.hidden).length, 100);
-  assert.deepEqual(partsIn(html).filter((t) => t.ids.length).map((t) => [t.key, t.says, t.open]), [["story", "History and places 100 ideas", true], ["whatif", "What if 100 ideas", false], ["trip", "Trip plans 100 ideas", false]]);
-  for (const t of partsIn(html)) assert.deepEqual(rows.filter((x) => t.ids.includes(x.id)).map((x) => Number(/<b>(\d+)<\/b>/.exec(x.html)![1])), t.ids.map((_, n) => n + 1), "numbered from 1 in each");
+  assert.deepEqual([seenIn(html).length, seenIn(await page(u.ctx, "kind=trip")).length], [300, 100]);
+  assert.deepEqual(tabsIn(html).filter((t) => t.ids.length).map((t) => [t.key, t.says, t.ids.length]), [["", "All: 300 ideas", 300], ["story", "History and places: 100 ideas", 100], ["whatif", "What if: 100 ideas", 100], ["trip", "Trip plans: 100 ideas", 100]]);
+  for (const q of ["", "kind=trip"]) { const seen = rowsIn(await page(u.ctx, q)).filter((x) => !x.hidden); assert.deepEqual(seen.map((x) => Number(/<b>(\d+)<\/b>/.exec(x.html)![1])), seen.map((_, n) => n + 1), "numbered from 1 in what is shown"); }
   assert.ok(took < 3000, `${took} ms`);
 });
 

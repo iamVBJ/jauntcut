@@ -1018,7 +1018,7 @@ test("an idea that was used is not in the list, and only news has a day there", 
   const [used, fresh, news] = w.memory.addIdeas([idea("Used"), idea("New"), idea("News", { kind: "news" })], { list: "2026-12-25", from: "list" });
   w.memory.setIdea(used, "made");
   const html = bodyOf((await w.page("/ideas")).html), row = (id: number) => plain(new RegExp(`<button type="button" id="idea-${id}".*?</button>`, "s").exec(html)![0]), pane = (id: number) => html.split(`<div id="the-idea-${id}" data-panel`)[1].split('<div id="the-idea-')[0];
-  assert.deepEqual([row(fresh), row(news)], ["|1|New.|", "|1|News.|Post by 26 January|"]);
+  assert.deepEqual([row(fresh), row(news)], ["|1|New.|History and places|", "|2|News.|News explained|Post by 26 January|"]);
   assert.ok(!html.includes(`id="idea-${used}"`) && !html.includes(`id="the-idea-${used}"`), "its post is on the page Posts");
   assert.match(pane(fresh), /aria-label="Use this idea: New"/);
 });

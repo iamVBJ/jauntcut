@@ -9,15 +9,15 @@ import { foundIn, IDEA_JOBS, isWhole } from "./idea-check";
 import type { Ctx, IdeaState, KeptIdea } from "./types";
 
 export const OPEN = 10; // ideas in one topic
-export const PASSED_DAYS = 30; // how long one that nobody added is remembered. After that its subject may come again
+export const PASSED_DAYS = 30; // how long what a search passed over is remembered. After that its subject may come again
 const ROOM = 3; // as many as one search brings: for them there is room also where ten are saved
 type From = Pick<Ctx, "root" | "now" | "memory">;
-export const isOpen = (k: { state: IdeaState }) => k.state === "suggested" || k.state === "later";
+export const isOpen = (k: { state: IdeaState }) => k.state === "new" || k.state === "suggested" || k.state === "later";
 export const isAway = (k: { state: IdeaState }) => k.state === "archived" || k.state === "passed";
 export const isLate = (k: KeptIdea, today: string) => !!timing(k.idea, today).expires?.late;
 const topicOf = (k: KeptIdea): IdeaKind => k.idea.kind ?? "story";
 
-// The newest first, and of one day the best, as `npm run ideas -- check` ranks them. What is too late to post stands below all
+// What the last search brought first, then the newest, and of one day the best, as `npm run ideas -- check` ranks them. What is too late to post stands below all
 // others. If the results can't be read, the scores stand alone and the page says so.
 export const ranked = ({ root, now, memory }: From, all: KeptIdea[]): { ideas: KeptIdea[]; why?: string } => {
   let points: Record<string, number> = {}, why: string | undefined;
@@ -27,7 +27,8 @@ export const ranked = ({ root, now, memory }: From, all: KeptIdea[]): { ideas: K
     why = (e as Error).message;
   }
   const at = new Map(rankIdeas(all.map((k) => k.idea), points).map((i, n) => [i, n])), today = dayOf(now), place = new Map(all.map((k) => [k, isLate(k, today) ? 1 : 0]));
-  return { ideas: [...all].sort((a, b) => place.get(a)! - place.get(b)! || b.list.localeCompare(a.list) || at.get(a.idea)! - at.get(b.idea)!), why };
+  const marked = (k: KeptIdea) => (k.state === "new" ? 0 : 1);
+  return { ideas: [...all].sort((a, b) => place.get(a)! - place.get(b)! || marked(a) - marked(b) || b.list.localeCompare(a.list) || at.get(a.idea)! - at.get(b.idea)!), why };
 };
 
 // Puts away what is too much, and says what that was. `keep`: what has just come. There is always room for that, as for what a
@@ -46,15 +47,14 @@ export const tidyIdeas = (from: From, keep: number[] = []): KeptIdea[] => from.m
   return away;
 });
 
-// The next ideas take the place of those that nobody added. Only once there is something new (`now`), so that a search that finds nothing
-// takes nothing away. What its other parts found stays, and so does what a newer search brought, if this one was stopped and goes on after it.
-export const passOver = (memory: From["memory"], job: number, now: number[]) => {
-  const first = memory.partsOf(job)[0]?.id ?? job, stay = new Set([...now, ...memory.jobs({ kind: "shortlist" }).filter((j) => j.id >= first).flatMap((j) => foundIn(j)?.saved.map((s) => s.id) ?? [])]);
-  for (const k of memory.ideas()) if (k.state === "new" && !stay.has(k.id)) memory.setIdea(k.id, "passed");
+// New is what the last search brought. Once the next one has something (`now`), the mark goes from the ideas before it. They stay in
+// their topic. What its other parts found stays new, and so does what a newer search brought, or one that is still going.
+export const noLongerNew = (memory: From["memory"], job: number, now: number[]) => {
+  const first = memory.partsOf(job)[0]?.id ?? job, searches = Object.keys(IDEA_JOBS).flatMap((kind) => memory.jobs({ kind })).filter((j) => j.id >= first || ["waiting", "going", "paused"].includes(j.state)), stay = new Set([...now, ...searches.flatMap((j) => foundIn(j)?.saved.map((s) => s.id) ?? [])]);
+  for (const k of memory.ideas()) if (k.state === "new" && !stay.has(k.id)) memory.setIdea(k.id, "suggested");
 };
-// What came with these from the same search. Added one after the other, they make room as they do when all are added at once.
-export const cameWith = (memory: From["memory"], ids: number[]) => memory.jobs({ kind: "shortlist" }).filter((j) => foundIn(j)?.saved.some((s) => ids.includes(s.id))).flatMap((j) => memory.partsOf(j.id)).flatMap((j) => foundIn(j)?.saved.map((s) => s.id) ?? []);
-// What nobody added a while ago is forgotten, before the next search looks at what there was. What a person archived or deleted stays.
+// Until January 2027 new ideas waited to be added, and the others were passed over. Those are forgotten after a while, before the next
+// search looks at what there was. What was archived or deleted stays.
 export const forgetPassed = ({ memory, now }: Pick<From, "memory" | "now">) => memory.together(() => {
   const since = dayOf(new Date(now.getTime() - PASSED_DAYS * 86_400_000));
   for (const k of memory.ideas()) if (k.state === "passed" && k.list < since && !k.posts.length) memory.dropIdea(k.id);

@@ -13,7 +13,7 @@ import { APPROVED, bringBack, captionRoom, coverFor, drawSteps, FILE, jobsBehind
 import { addSearch, FIND, findsFor, forPhoto, keptPicture, NAME, nameFor, ownPicture, photoFile, photosOf, photosStand, placesOf, renamed, searchesFor, searchWords, smallOf, textOfDesign } from "./look-photos";
 import { LATE, putInOrder } from "./look-order";
 import { and, asked, cap, designBody, photosBody, WHAT } from "./look-view";
-import { offeredOrder, ORDER } from "./order-job";
+import { resetSlides } from "./look-original";
 import { changeNumber } from "./series-number";
 import { slidesBody } from "./slides-view";
 import { free, notApproved, refuseFor, working } from "./stands";
@@ -149,7 +149,7 @@ export const lookStep: StepModule = {
     // Another photo for one slide, which the assistant chooses. Not the one there is, nor one that was there before and was not liked.
     async another(ctx, b) {
       const { slug, p } = await forPhotos(ctx, b), n = whichPhoto(b, p), old = oldOf(ctx, slug, p, n, b), ns = old ? placesOf(old, p) : [n], art = p.arts[n - 1];
-      if (old && photosOf(ctx.root, slug)[old].from === "own") throw new Refused("This is your own photo. Choose another one with Replace the photo");
+      if (old && photosOf(ctx.root, slug)[old].from === "own") throw new Refused("This is your own photo. Use another one of yours instead");
       needsHelp(ctx);
       const before = ctx.memory.jobs({ slug, kind: "pick-photos" }).filter((j) => j.input.art === art).flatMap((j) => (Array.isArray(j.input.not) ? j.input.not : []));
       free(ctx, slug);
@@ -182,25 +182,16 @@ export const lookStep: StepModule = {
     },
     // ---- the order of the slides ----
     async order(ctx, b) {
-      const slug = text(b, "slug"), n = Number(b.n), version = text(b, "version"), offer = b.job === undefined ? undefined : offeredOrder(ctx.memory.jobs({ slug }), version);
-      if (b.job !== undefined && offer?.job.id !== b.job) throw new Refused("This order is for slides that changed since. Reload the page");
+      const slug = text(b, "slug"), n = Number(b.n), version = text(b, "version");
       const { say } = await putInOrder(ctx, slug, b.order, version), to = Array.isArray(b.order) ? b.order.indexOf(n) + 1 : 0;
-      if (offer) ctx.memory.changeJob(offer.job.id, { settled: true, outcome: "used" });
       if (versionIn(ctx.root, slug, "carousel.ts") !== version) settle(ctx, slug); // what the last change says of slides goes by their old places
       return { ...(to ? { go: `/create/${slug}/look?slide=${to}`, stay: true } : {}), ...(say ? { say } : {}) };
     },
-    async arrange(ctx, b) {
-      const slug = text(b, "slug"), { p } = await read(ctx, slug);
-      if (p.kind !== "carousel" || p.count < 4) throw new Refused("There are not enough slides to put in another order");
-      needsHelp(ctx);
-      free(ctx, slug);
-      return { job: ctx.runner.think(ORDER, { slug, what: WHAT.ordering, input: { version: versionIn(ctx.root, slug, "carousel.ts") } }) };
-    },
-    async unarrange(ctx, b) {
-      const slug = text(b, "slug"), j = ctx.memory.job(number(b, "job"));
-      if (!j || j.slug !== slug || j.kind !== ORDER || j.state !== "done" || j.settled) throw new Refused("You already answered this. Reload the page");
-      ctx.memory.changeJob(j.id, { settled: true, outcome: "refused" });
-      return {};
+    // Back to the slides as they were first finished.
+    async reset(ctx, b) {
+      const slug = text(b, "slug");
+      await resetSlides(ctx, slug, text(b, "print"));
+      return { go: `/create/${slug}/look` };
     },
     async number(ctx, b) {
       const { slug } = await forDesign(ctx, b);

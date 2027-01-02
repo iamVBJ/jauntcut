@@ -34,6 +34,7 @@ import { stillsOf } from "./wizard/learn-files";
 import { exampleOf } from "./wizard/style-picture";
 import { thumbOf, THUMBS } from "./wizard/style-thumb";
 import { loadCarousel, loadStory } from "./wizard/files";
+import { keepOriginal } from "./wizard/look-original";
 import { lineSound } from "./wizard/line-takes";
 import { postedActions, postedPart } from "./wizard/posted";
 import { putAway } from "./wizard/put-away";
@@ -277,6 +278,7 @@ const answer = async (ctx: Ctx, step: string, run: Action, body: Body, early = f
     const wrong = styleWrong(ctx.root, body.slug as string);
     if (wrong) throw new Refused(wrong); // nothing goes on in a style nobody can read
   }
+  if ((step === "look" || step === "words") && typeof body.slug === "string") await keepOriginal(ctx, body.slug); // for Reset, before anything changes
   const { go, job, say, ask, changed } = await run(ctx, body);
   if (go !== undefined && !/^\/(?![/\\])/.test(go)) throw new Error(`${step} leads away from this screen`);
   return { go, job, say, ask, changed };

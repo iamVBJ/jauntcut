@@ -80,6 +80,7 @@ const rename = (memory: Memory | undefined, old: string, name: string) => {
     const about = join(design.dir, "about.json"), changed = edits.get(design.code);
     if (changed && existsSync(about)) edit(about, (text) => text.replace(printOf(design, changed[0]), printOf(design, changed[1])));
   }
+  for (const f of ["carousel.ts", "slides.tsx"].map((x) => join(DESIGNS, old, "original", x))) if (existsSync(f)) edit(f, itself); // what Reset goes back to: wizard/look-original.ts
   if (existsSync(PLACES)) {
     const places = readJson<{ slug: string }[]>(PLACES);
     if (places.some((p) => p.slug === old)) edit(PLACES, () => `${JSON.stringify(places.map((p) => (p.slug === old ? { ...p, slug: name } : p)), null, 2)}\n`);

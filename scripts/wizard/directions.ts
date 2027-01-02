@@ -124,7 +124,7 @@ const think = (ctx: Ctx, k: KeptIdea, what: string, input: Record<string, unknow
   const why = notReady(ctx);
   if (why) throw new Refused(why);
   if (directionsJobsFor(ctx.memory, k.id).some(onItsWay)) throw new Refused("Outlines for this idea are already being made");
-  if (k.state === "new" || isAway(k)) ctx.memory.setIdea(k.id, "suggested"); // not added yet, or put away since this page was opened: it is worked on again
+  if (k.state === "new" || isAway(k)) ctx.memory.setIdea(k.id, "suggested"); // no longer new, or put away since this page was opened: it is worked on again
   return { job: ctx.runner.think("directions", { what, input: { idea: k.id, studied: studiedFor(ctx.memory, k.idea), ...input } }) };
 };
 

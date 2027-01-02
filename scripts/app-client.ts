@@ -8,6 +8,7 @@ import { RESEARCH } from "./look/client-research";
 import { SETTINGS } from "./look/client-settings";
 import { SPOTS } from "./look/client-spots";
 import { SWITCH } from "./look/client-switch";
+import { TYPE } from "./look/client-type";
 
 // What the wizard's pages do in the browser. How their pieces look is in look/css.ts. Which helper in wizard/ui.ts writes
 // which data-… is said there. It is one script on every page: with nothing of the wizard on it, it does nothing.
@@ -34,19 +35,23 @@ for (const f of fields()) {
   seen[is] = (seen[is] ?? 0) + 1;
   names.set(f, is + seen[is]);
 }
+// What is typed on a slide is saved by itself (client-type.ts), so the saved text it was typed over is kept with it. Where that is another
+// one by now, the older text may not come over it: it is only said what it was.
+const onSlide = (f) => !!f.closest("[data-types]"), stale = [];
 const keep = () => {
   const was = read(kept);
-  for (const [f, name] of names) if (f.type !== "password") { if (changed(f)) was[name] = now(f); else delete was[name]; }
+  for (const [f, name] of names) if (f.type !== "password") { if (changed(f)) was[name] = onSlide(f) ? [now(f), first(f)] : now(f); else delete was[name]; }
   write(kept, was);
 };
 const unfold = (e) => { for (let d = e.closest("details"); d; d = d.parentElement.closest("details")) d.open = true; };
 {
   const was = read(kept);
-  for (const [f, name] of names) if (name in was && f.type !== "password") { if (ticks(f)) f.checked = was[name]; else f.value = was[name]; if (changed(f)) unfold(f); }
+  for (const [f, name] of names) if (name in was && f.type !== "password") { if (onSlide(f)) { const [text, over] = was[name]; if (over === first(f)) f.value = text; else if (text !== first(f)) stale.push(text); } else if (ticks(f)) f.checked = was[name]; else f.value = was[name]; if (changed(f)) unfold(f); }
 }
 document.addEventListener("input", keep);
 document.addEventListener("change", keep);
-const typing = () => fields().some((f) => changed(f) && (!f.dataset.filter || f === document.activeElement));
+let writing = false; // on a slide, in the frame
+const typing = () => writing || fields().some((f) => changed(f) && (!f.dataset.filter || f === document.activeElement));
 
 // ---- saying something at the foot of the page ----
 const foot = made("div", { className: "foot", role: "status" });
@@ -75,9 +80,11 @@ let speaks;
 const speak = (words) => { clearTimeout(speaks); spoken.textContent = ""; speaks = setTimeout(() => { spoken.textContent = words; }, 400); };
 
 // As it was loaded: what was opened on it since may have changed the address, and that is no new content.
-let loaded = location.href;
+let loaded = location.href, saving = 0; // saving: what is typed on a slide is being saved, and the page follows by itself (client-type.ts)
 const look = async () => {
+  if (saving) return;
   const r = await fetch(loaded, { method: "HEAD" }).catch(() => undefined);
+  if (saving) return;
   if (r?.ok && r.headers.get("etag") !== document.documentElement.dataset.tag) loadOrOffer(); else lookNow();
 };
 addEventListener("focus", look);
@@ -165,7 +172,7 @@ const press = async (b, byKey) => {
   try {
     const reply = await send(b.dataset.do, { ...(slug ? { slug } : {}), ...given(g), ...JSON.parse(b.dataset.with ?? "{}"), ...photo, ...(typeof said === "object" ? said : {}) });
     const was = read(kept);
-    for (const f of inGroup(g)) delete was[names.get(f)];
+    for (const f of [...inGroup(g), ...("clears" in b.dataset ? all("[data-types] textarea") : [])]) delete was[names.get(f)]; // data-clears: nor is what was typed on the slides put back
     write(kept, was);
     write("pressed", { is: b.dataset.do + b.dataset.with, byKey });
     if (follow(reply) !== true) return;
@@ -405,6 +412,7 @@ for (const box of all("[data-live]")) {
   for (const b of spots) b.addEventListener("click", () => go(on()));
   spots[0]?.parentElement.addEventListener("keydown", (e) => { if (/^Arrow/.test(e.key)) go(on()); });
 }
+${TYPE}
 // ---- pictures that are dropped or chosen ----
 // Each is drawn anew and smaller, so nothing that was stored in the file goes along, and sent by itself. One that can't be opened is named, and the others go on.
 for (const box of all("[data-drop]")) {

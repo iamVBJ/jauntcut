@@ -19,7 +19,7 @@ import { free } from "./stands";
 import { approve, stateOf } from "./state";
 import { type Ctx, type JobRecord, Refused, STEP, withPhotos } from "./types";
 import { loadWords, moveOpen, resultOf } from "./words-keep";
-import { lineOf, printOf } from "./words-shape";
+import { lineOf, printOf, type Words } from "./words-shape";
 
 export const LATE = "The slides changed after you opened the page. Reload it and try again";
 // By new place: which place each slide had before. The cover and the last slide stay where they are.
@@ -55,29 +55,39 @@ const movePictures = (dir: string, name: (n: number) => string, to: (n: number) 
   rmSync(aside, { recursive: true, force: true });
 };
 
-export const putInOrder = async (ctx: Ctx, slug: string, order: unknown, version: string): Promise<{ say?: string }> => {
+// What waits for an answer goes by the slides as they are, so they stay until that is given. `of`: the slides it is asked for, or all.
+// What broke off, or was for words that are gone, is over once they change: close(). Not async, as no job may begin between this and the writing.
+export const notWaiting = (ctx: Ctx, slug: string, version: string, w: Words, of: (n: number) => boolean = () => true) => {
+  const { memory } = ctx;
+  free(ctx, slug);
+  const asked = memory.jobs({ slug, kind: "change-line" }).filter((j) => !j.settled && of(lineOf(j) ?? 0));
+  const waits = asked.find((j) => j.state === "done" && j.input.print === printOf(w, lineOf(j)!));
+  if (waits) throw new Refused(`${lineOf(waits) ? `Slide ${lineOf(waits)}` : "The caption"} has a new text that waits for your answer. Accept or discard it in ${STEP.words} first`);
+  const whole = memory.jobs({ slug, kind: "change-words", states: ["done"] }).find((j) => { const r = j.settled ? undefined : resultOf(j); return r && "part" in r && r.part === "all" && r.version === version; });
+  if (whole) throw new Refused(`A whole new text waits for your answer. Accept or discard it in ${STEP.words} first`);
+  const broken = memory.jobs({ slug, states: ["paused", "stopped", "failed"] }).filter((j) => !j.settled && byPlace(j)), paused = broken.find((j) => j.state === "paused");
+  if (paused) throw new Refused(`“${paused.what}” is paused. Let it finish or stop it first`);
+  return { broken, close: () => {
+    for (const j of asked) memory.changeJob(j.id, { settled: true });
+    for (const j of broken) memory.changeJob(j.id, { state: "stopped", settled: true, until: undefined, why: "Closed, because the slides changed places. Ask again" });
+  } };
+};
+
+// `back`: to the order they once had, which was right then.
+export const putInOrder = async (ctx: Ctx, slug: string, order: unknown, version: string, { back = false } = {}): Promise<{ say?: string }> => {
   const { root, memory, now } = ctx, before = await stateOf(memory, root, slug), p = await postOf(root, slug);
   if (p.kind !== "carousel") throw new Refused("Only the slides of a carousel can change places");
   if (versionIn(root, slug, "carousel.ts") !== version) throw new Refused(LATE);
   if (!isOrder(order, p.count)) throw new Refused(Array.isArray(order) && order.length === p.count ? "The cover stays first and the last slide stays last" : LATE);
   const to = (n: number) => order.indexOf(n) + 1, place = (n: number) => (n >= 1 && n <= p.count ? to(n) : n), moved = order.filter((was, i) => was !== i + 1);
   if (!moved.length) return {};
-  const next = ordered(p.it, p.arts, order), faults = orderFaults(p.it, next, order, dayOf(now));
+  const next = ordered(p.it, p.arts, order), faults = back ? [] : orderFaults(p.it, next, order, dayOf(now));
   if (faults.length) throw new Refused(`This order does not work: ${faults.map(plainProblem).join("; ")}`);
-  // A new text that waits for an answer goes by the place of its slide. One that broke off, or was for words that are gone, is over.
   const { w } = await loadWords(ctx, slug);
-  free(ctx, slug); // from here on nothing is waited for until all is written
-  const asked = memory.jobs({ slug, kind: "change-line" }).filter((j) => !j.settled && moved.includes(lineOf(j) ?? 0));
-  const waits = asked.find((j) => j.state === "done" && j.input.print === printOf(w, lineOf(j)!));
-  if (waits) throw new Refused(`Slide ${lineOf(waits)} has a new text that waits for your answer. Accept or discard it in ${STEP.words} first`);
-  const whole = memory.jobs({ slug, kind: "change-words", states: ["done"] }).find((j) => { const r = j.settled ? undefined : resultOf(j); return r && "part" in r && r.part === "all" && r.version === version; });
-  if (whole) throw new Refused(`A whole new text waits for your answer. Accept or discard it in ${STEP.words} first`);
-  const broken = memory.jobs({ slug, states: ["paused", "stopped", "failed"] }).filter((j) => !j.settled && byPlace(j)), paused = broken.find((j) => j.state === "paused");
-  if (paused) throw new Refused(`“${paused.what}” is paused. Let it finish or stop it first`);
+  const { broken, close } = notWaiting(ctx, slug, version, w, (n) => moved.includes(n)); // from here on nothing is waited for until all is written
   const alts = altsOf(root, slug), searches = moveSearches(root, slug, place), dir = join(root, "out", "carousels", slug);
   memory.together(() => {
-    for (const j of asked) memory.changeJob(j.id, { settled: true });
-    for (const j of broken) memory.changeJob(j.id, { state: "stopped", settled: true, until: undefined, why: "Closed, because the slides changed places. Ask again" });
+    close();
     moveOpen(memory, slug, place);
     memory.moveEdits(slug, place);
     saveCarousel(root, slug, next, version); // last: if it can't be written, nothing has moved

@@ -24,7 +24,7 @@ import { mannerOf } from "./style-look";
 import { type Approvable, BUSY_SHORT, type Ctx, type JobRecord, STEP, stepName, withPhotos } from "./types";
 import { act, bottomBar, field, group, head, jobBox, link, more, NEXT, note, panels, picks, safe, split, tag, toLink } from "./ui";
 
-export const WHAT = { finding: "Finding photos", picking: "Choosing photos", taking: "Adding a photo", removing: "Removing a photo", designing: "Making the design", changing: "Changing the design", drawing: "Making the pictures", telling: "Describing the pictures", back: "Restoring an earlier design", another: "Choosing another photo", ordering: "Ordering the slides" };
+export const WHAT = { finding: "Finding photos", picking: "Choosing photos", taking: "Adding a photo", removing: "Removing a photo", designing: "Making the design", changing: "Changing the design", drawing: "Making the pictures", telling: "Describing the pictures", back: "Restoring an earlier design", another: "Choosing another photo" };
 // What some of them were called before, as jobs of then still are.
 const ONCE: Record<string, string> = { "Picking photos": WHAT.picking, "Fetching a photo": WHAT.taking, Designing: WHAT.designing, "Drawing the pictures": WHAT.drawing, "Going back to another design": WHAT.back };
 const at = (slug: string, name: string, tag?: string | number) => `/create/${safe(slug)}/look/file/${safe(name)}${tag === undefined ? "" : `?${safe(String(tag))}`}`;
@@ -90,17 +90,18 @@ const FIRST_SHOWN = 6;
 // Slides can change places. What is asked of one says which picture it has too, so that an older page can't mean another slide.
 export const itsArt = (p: Post, n: number) => (p.kind === "carousel" ? { art: p.arts[n - 1] } : {});
 const RIGHTS = "Use this photo only if you took it or have the right to post it. Jauntcut copies it into the post and adds no credit.";
+// The button asks for a file first, and sends it made smaller: look/client-own.ts.
+export const ownPhoto = (s: Seen, n: number, old: string | undefined, label: string, look: "tint" | "plain", off?: string) =>
+  act(label, "look/own", { slug: s.slug, n, ...itsArt(s.p, n), ...(old ? { old } : {}) }, { look, icon: "upload", off, about: `${s.p.unit} ${n}`, ask: RIGHTS }).replace("<button ", '<button data-file data-yes="Use my photo" ');
 export const findHtml = (s: Seen, n: number, old?: string) => {
   const finds = findsFor(s.ctx.root, s.slug, n, stopsOf(s.p, n), findsOf(s.ctx.root, s.slug)).slice(0, 36), off = s.busy ? BUSY_SHORT : undefined, about = `${s.p.unit} ${n}`;
   const words = [...new Set([n, 0].flatMap((i) => searchesFor(s.ctx.root, s.slug, i)))], own = { slug: s.slug, n, ...itsArt(s.p, n), ...(old ? { old } : {}) };
   const grid = (all: typeof finds) => `<div class="finds">${all.map((f) => `<div><img src="${at(s.slug, `find-${f.id}.jpg`)}" alt="${safe(short(f.title, 120) || f.id)}" loading="lazy"><small class="soft">${safe(f.by || "Name unknown")}</small><small class="soft">${safe(f.licence)}</small>${f.people ? "<small>People can be recognised</small>" : ""}${roomIn(cameAs(f), s.p.kind) < 1 ? "<small>Too small to fill the screen</small>" : ""}${act("Use this photo", "look/swap", { slug: s.slug, n, id: f.id, ...(old ? { old } : {}) }, { quiet: true, off, about: short(f.title, 120) || f.id })}</div>`).join("")}</div>`;
   const rest = finds.slice(FIRST_SHOWN);
-  // The button asks for a file first, and sends it made smaller: look/client-own.ts.
-  const choose = act("Choose a photo from this Mac", "look/own", own, { quiet: true, icon: "upload", off, about, ask: RIGHTS }).replace("<button ", '<button data-file data-yes="Use my photo" ');
   return `${finds.length ? `<h3>${old ? "Other photos" : "Photos to choose from"}</h3>` : old ? `<p class="soft">No other photos yet</p>` : ""}${words.length ? `<p class="soft">Searched for: ${words.map((w) => `“${safe(w)}”`).join(" ")}</p>` : ""}
 ${finds.length ? grid(finds.slice(0, FIRST_SHOWN)) : ""}${rest.length ? more(`Show ${rest.length} more`, grid(rest)) : ""}
 ${group(`<div class="pair">${field("words", words.length ? "Search with other words" : "Search for a photo", { hint: "Example: stilt fishermen Sri Lanka" })}${act("Search", "look/search", { slug: s.slug, n, ...itsArt(s.p, n) }, { quiet: true, icon: "search", off, about })}</div><p class="soft">English works best.</p>`, `search-${s.p.arts[n - 1]}`)}
-<h3>Or use your own photo</h3><div class="acts">${choose}</div>
+<h3>Or use your own photo</h3><div class="acts">${ownPhoto(s, n, old, "Choose a photo from this Mac", "tint", off)}</div>
 ${more("Paste a file path instead", group(`${field("path", "The path of the photo", { hint: "Example: /Users/you/Pictures/bay.jpg" })}<p class="soft">In Finder, select the picture and press Option + Command + C. Then paste it here. Its full size is used.</p><div class="acts">${act("Use my photo", "look/own", own, { quiet: true, off, about, ask: RIGHTS })}</div>`, `own-${s.p.arts[n - 1]}`))}`;
 };
 // The two parts of this step, for a post with real photos: which one is open, and whether the other can be.
@@ -164,7 +165,8 @@ const wentOnTo = (v: Version, all: Version[]) => (v.job === undefined || v.appro
 const KEPT: Record<string, string> = { "The one you approved": APPROVED, "Before the photos were swapped": "Before you changed the photos", "As it was before": "Before the last change", "Before going back": "Before you went back to an older design" };
 const versionHtml = (s: Seen, v: Version, all: Version[], now: number | undefined, off?: string) =>
   `<li class="version">${v.cover ? `<img src="${at(s.slug, `version-${v.n}.jpg`, v.print)}" alt="">` : ""}<div><b>Design ${v.n}</b>${v.n === now ? ` ${tag("Current", "grey")}` : ""}<br><small class="soft"><time datetime="${safe(v.made)}" data-local>${safe(v.made.slice(0, 10))}</time>. ${safe(short(KEPT[v.why] ?? v.why, 200))}${wentOnTo(v, all) ? `. Not finished: ${safe(ASSISTANT.name)} continued with design ${wentOnTo(v, all)}` : ""}${v.approved && (KEPT[v.why] ?? v.why) !== APPROVED ? ". You approved it" : ""}</small>${v.n === now ? "" : `<div class="acts">${act("Use this design again", "look/back", { slug: s.slug, version: v.n }, { quiet: true, off, about: `design ${v.n}`, ask: backAsk(s) })}</div>`}</div></li>`;
-export const everyDesign = (s: Seen, versions: Version[], now: number | undefined, off?: string) => (versions.length ? more(`All designs (${versions.length})`, `<ul class="rows">${versions.map((v) => versionHtml(s, v, versions, now, off)).join("")}</ul>`) : "");
+export const designList = (s: Seen, versions: Version[], now: number | undefined, off?: string) => `<ul class="rows">${versions.map((v) => versionHtml(s, v, versions, now, off)).join("")}</ul>`;
+export const everyDesign = (s: Seen, versions: Version[], now: number | undefined, off?: string) => (versions.length ? more(`All designs (${versions.length})`, designList(s, versions, now, off)) : "");
 export const backAsk = (s: Seen) => question("The pictures are made again, which takes a minute or two. Your current design is kept.", edited(s.ctx, s.slug, s.p), costs(s.ctx, s.st, s.p, ["photos", "look", "voice"]));
 export const jobNews = (s: Seen, last: JobRecord | undefined) => {
   if (!last || last.state !== "done" || last.settled) return "";

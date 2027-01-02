@@ -22,7 +22,7 @@ const news = (title: string, by: string) => story(title, { kind: "news", happene
 const add = (u: Up, g: Given, list = TODAY, state: IdeaState = "suggested") => u.memory.addIdeas([g as unknown as Idea], { list, from: "list", state })[0];
 const many = (u: Up, n: number, list = TODAY, state: IdeaState = "suggested", name = "Old") => Array.from({ length: n }, (_, i) => add(u, story(`${name} ${i}`), list, state));
 const states = (u: Up, ids: number[]) => ids.map((id) => u.memory.idea(id)!.state);
-const open = (u: Up) => u.memory.ideas().filter((k) => k.state === "suggested" || k.state === "later").length;
+const open = (u: Up) => u.memory.ideas().filter((k) => ["new", "suggested", "later"].includes(k.state)).length;
 const page = async (ctx: Ctx, query = "") => (await ideaStep.page(ctx, { query: new URLSearchParams(query) })).body;
 const rows = (html: string) => [...html.matchAll(/<li data-row="(\d+)"[^>]*><button type="button" id="idea-(\d+)"/g)].sort((a, b) => Number(a[1]) - Number(b[1])).map((m) => Number(m[2]));
 const archive = (html: string) => { const x = html.split("<summary>Archived ideas (")[1]; return x ? { count: Number(x.split(")")[0]), ids: [...x.matchAll(/data-do="idea\/restore" data-with="\{&quot;idea&quot;:(\d+)\}"/g)].map((m) => Number(m[1])) } : undefined; };
@@ -44,7 +44,7 @@ test("when a search brings more than ten into a topic, the last ones go to the a
   assert.deepEqual([states(u, older), open(u)], [["suggested", "archived"], OPEN + 1], "one came, so one goes: the last in the list");
   assert.match(await hand(fresh[1]), /^KEPT/);
   const found = foundIn(u.memory.job(job))!.saved.map((s) => s.id);
-  assert.deepEqual([states(u, older), states(u, found), new Set(states(u, old)), states(u, [trip])], [["archived", "archived"], ["suggested", "suggested"], new Set(["suggested"]), ["suggested"]], "another topic is left alone");
+  assert.deepEqual([states(u, older), states(u, found), new Set(states(u, old)), states(u, [trip])], [["archived", "archived"], ["new", "new"], new Set(["suggested"]), ["suggested"]], "another topic is left alone");
   const html = await page(u.ctx);
   assert.deepEqual([archive(html), rows(html).length], [{ count: 2, ids: [older[1], older[0]] }, OPEN + 1]);
 });
@@ -55,10 +55,10 @@ test("what was saved or has outlines never goes by itself, and a search always h
   const { job, hand } = search(u, ...fresh);
   await hand(...fresh);
   const found = foundIn(u.memory.job(job))!.saved.map((s) => s.id);
-  assert.deepEqual([new Set(states(u, saved)), states(u, [lined, plain]), states(u, found)], [new Set(["later"]), ["suggested", "archived"], ["suggested", "suggested", "suggested"]]);
+  assert.deepEqual([new Set(states(u, saved)), states(u, [lined, plain]), states(u, found)], [new Set(["later"]), ["suggested", "archived"], ["new", "new", "new"]]);
   u.memory.changeJob(job, { state: "done" });
   tidyIdeas(u.ctx);
-  assert.deepEqual([states(u, found), states(u, [lined])], [["suggested", "suggested", "suggested"], ["suggested"]], "nor do they go an hour later");
+  assert.deepEqual([states(u, found), states(u, [lined])], [["new", "new", "new"], ["suggested"]], "nor do they go an hour later");
 });
 
 test("however many one search brings, ten of a topic are the most", () => {
@@ -86,7 +86,7 @@ test("the app tidies when it opens, and opening a page changes nothing", async (
 test("Archive puts an idea away, Restore brings it back, and Delete is for good", async () => {
   const u = setUp(), a = add(u, story("A")), b = add(u, story("B"), TODAY, "later"), { archive: put, restore, no, later, back } = ideaStep.actions;
   assert.equal(archive(await page(u.ctx)), undefined, "nothing is said where nothing was archived");
-  assert.deepEqual(await put(u.ctx, { idea: a }), { say: "Archived. You find it below all topics" });
+  assert.deepEqual(await put(u.ctx, { idea: a }), { say: "Archived. You find it at the end of All" });
   await put(u.ctx, { idea: b }); // also one that was saved
   const html = await page(u.ctx);
   assert.deepEqual([rows(html), archive(html)], [[], { count: 2, ids: [b, a] }]);
@@ -124,7 +124,7 @@ test("two searches at once both keep what they find, also where many are saved",
   many(u, 8, TODAY, "later", "Saved");
   const a = ["A1", "A2", "A3"].map((t) => story(t)), b = ["B1", "B2", "B3"].map((t) => story(t, { scores: { surprise: 1, map: 1, now: 1, fresh: 1 } })), one = search(u, ...a), two = search(u, ...b);
   await one.hand(...a); await two.hand(...b);
-  for (const job of [one.job, two.job]) assert.deepEqual(states(u, foundIn(u.memory.job(job))!.saved.map((s) => s.id)), ["suggested", "suggested", "suggested"]);
+  for (const job of [one.job, two.job]) assert.deepEqual(states(u, foundIn(u.memory.job(job))!.saved.map((s) => s.id)), ["new", "new", "new"], "both go on, so both are new");
 });
 
 test("a search whose ideas are all gone says so", async () => {
@@ -187,5 +187,5 @@ test("a long archive shows the newest first and folds the rest, and keeps what i
   const u = setUp(), ids = many(u, 30, TODAY, "archived"), html = await page(u.ctx);
   assert.deepEqual(archive(html), { count: 30, ids: [...ids].reverse() });
   assert.ok(html.includes("<summary>Show all 30</summary>") && html.includes("No ideas yet"));
-  assert.match(await page(u.ctx, "kind=later"), /<div data-parts hidden>.*Archived ideas \(30\)/s, "hidden while the saved ones are shown");
+  assert.match(await page(u.ctx, "kind=later"), /<div data-away hidden>.*Archived ideas \(30\)/s, "hidden while the saved ones are shown");
 });

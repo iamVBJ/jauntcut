@@ -13,7 +13,7 @@ import { nearAmong, nearest, nearestIn } from "../similar";
 import { readAdvice } from "../travel";
 import { loadCarousel, loadStory } from "./files";
 import { checkIdeas, type Found, foundIn, FOUND_NOW, GIVEN, IDEA_JOBS, type IdeaJob, ideaOf, isPage, type LikeNote, names, NOT_READ, noteOf, PUT_AWAY, type ReadAdvice, REPEATS, repeats, stillOpen, WAITS } from "./idea-check";
-import { PASSED_DAYS, passOver, tidyIdeas } from "./idea-limits";
+import { noLongerNew, PASSED_DAYS, tidyIdeas } from "./idea-limits";
 import { askAngle, askExplore, askKind, askShortlist, EVERY, sayNear, system } from "./idea-prompts";
 import { type Leads, readLeads, sayLeads } from "./leads";
 import { type JobKind, type JobRecord, Refused, tool, type ToolCtx } from "./types";
@@ -107,7 +107,7 @@ const saveIdeas = (advice: ReadAdvice) => tool({
       for (const [start, ids] of [[FOUND_NOW, others], [WAITS, earlier]] as const) checked.forEach((c, n) => c.problems.push(...stillOpen(start, titles(ids), nearAmong(memory, ids, c.idea), notes[n])));
       const good = checked.flatMap((c, n) => (c.problems.length ? [] : [n]));
       [taken, over, bad] = [good.slice(0, room), good.slice(room), checked.flatMap((c, n) => (c.problems.length ? [n] : []))];
-      const ids = memory.addIdeas(taken.map((n) => checked[n].idea), { list: dayOf(now), from: IDEA_JOBS[kind], ...(kind === "shortlist" ? { state: "new" as const } : {}) });
+      const ids = memory.addIdeas(taken.map((n) => checked[n].idea), { list: dayOf(now), from: IDEA_JOBS[kind], state: "new" });
       const dealt = [...fresh.map((f) => f.idea.title), ...all.flatMap((f) => f.replaces ?? [])];
       const saved = [...before.saved.map((s) => {
         const more = again.find((a) => a.idea.title.toLowerCase() === memory.idea(s.id)?.idea.title.toLowerCase());
@@ -124,8 +124,10 @@ const saveIdeas = (advice: ReadAdvice) => tool({
         Object.assign(result, { leads: leads.day, missing: [...missingKinds(have, kinds).map(nameOfKind), ...missingLanguages(have, languages).map((l) => NAMES[l])] });
       }
       ctx.handIn(result);
-      if (ids.length && kind === "shortlist") passOver(memory, job.id, saved.map((s) => s.id));
-      else if (ids.length) tidyIdeas(ctx, saved.map((s) => s.id));
+      if (ids.length) {
+        noLongerNew(memory, job.id, saved.map((s) => s.id));
+        tidyIdeas(ctx, [...saved.map((s) => s.id), ...byOthers(ctx)]);
+      }
       return result;
     });
     if (taken.length) ctx.say(`Found ${taken.length === 1 ? "an idea" : `${taken.length} ideas`}: ${taken.map((n) => checked[n].idea.title).join("; ")}`);

@@ -1,5 +1,5 @@
-// What Get ideas brings waits until somebody adds it to the list. What nobody added makes room for the next ideas, stays in the archive for
-// some weeks, and is forgotten then, so that its subject may come again. Nothing here asks the assistant.
+// What a search brings goes straight into its topic, and is marked New until the next search brings something. What was passed over, as it was
+// until January 2027, is forgotten after some weeks, so that its subject may come again. Nothing here asks the assistant.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ideasOrWhy } from "./app-data";
@@ -33,68 +33,55 @@ const brings = async (u: Up, job: number, ns: number[], name = "shortlist") => {
 const states = (u: Up) => Object.fromEntries(u.memory.ideas().map((k) => [SUBJECTS.indexOf(k.idea.title), k.state]));
 const idOf = (u: Up, n: number) => u.memory.ideas().find((k) => k.idea.title === SUBJECTS[n])!.id;
 const page = async (u: Up) => (await ideaStep.page(u.ctx, { query: new URLSearchParams() })).body;
-const box = (html: string) => /<li data-part="new">[^]*?<\/ol>/.exec(html)?.[0] ?? "";
+const marked = (html: string) => [...html.matchAll(/id="idea-(\d+)"(?:(?!<\/button>).)*<em>New<\/em>/gs)].map((m) => Number(m[1]));
 
-test("new ideas wait in a part of their own, and come into the list one by one or all at once", async () => {
+test("new ideas stand in the list at once, marked New", async () => {
   const u = setUp();
+  u.memory.addIdeas([fact(5) as never], { list: TODAY, from: "list" });
   await brings(u, search(u), [0, 1, 2]);
-  assert.deepEqual(states(u), { 0: "new", 1: "new", 2: "new" });
-  let html = await page(u);
-  assert.match(box(html), />3 new ideas</);
-  assert.equal(box(html).match(/data-do="idea\/add" data-with="{&quot;ideas&quot;:\[\d+\]}"/g)?.length, 3);
-  assert.doesNotMatch(box(html), /idea\/seen/, "there is only Add all");
-  assert.doesNotMatch(html, /data-home="fact"/, "not in the list yet");
-  await ideaStep.actions.add(u.ctx, { ideas: [idOf(u, 1)] });
-  html = await page(u);
-  assert.match(box(html), />2 new ideas</);
-  assert.equal(html.match(/data-home="fact"/g)?.length, 1);
-  await ideaStep.actions.add(u.ctx, { ideas: [idOf(u, 0), idOf(u, 2)] });
-  html = await page(u);
-  assert.deepEqual([box(html), html.match(/data-home="fact"/g)?.length, html.includes("idea/add")], ["", 3, false]);
-  await assert.rejects(ideaStep.actions.add(u.ctx, { ideas: [idOf(u, 0)] }), Refused);
-  for (const bad of [{}, { ideas: "1" }, { ideas: [999] }]) await assert.rejects(ideaStep.actions.add(u.ctx, bad), Refused);
+  assert.deepEqual(states(u), { 0: "new", 1: "new", 2: "new", 5: "suggested" });
+  const html = await page(u);
+  assert.deepEqual([marked(html).sort(), html.match(/<li data-row="\d+" data-kind="fact"/g)?.length], [[0, 1, 2].map((n) => idOf(u, n)).sort(), 4]);
+  assert.doesNotMatch(html, /idea\/(add|seen)|Add to|Add all/, "there is nothing to add");
+  assert.equal(ideaStep.actions.add, undefined);
 });
 
-test("the next ideas take the place of those that nobody added, and only once there are some", async () => {
+test("the mark goes from the ideas before once the next search brings some, and they stay", async () => {
   const u = setUp();
   await brings(u, search(u), [0, 1, 2]);
-  await ideaStep.actions.add(u.ctx, { ideas: [idOf(u, 0)] });
+  await ideaStep.actions.later(u.ctx, { idea: idOf(u, 0) });
   const second = search(u);
   await save(u, second, [], { fewer: "Nothing good today." });
   u.memory.changeJob(second, { state: "done", ended: u.ctx.now.toISOString() });
-  assert.deepEqual(states(u), { 0: "suggested", 1: "new", 2: "new" }, "a search that finds nothing takes nothing away");
+  assert.deepEqual(states(u), { 0: "later", 1: "new", 2: "new" }, "a search that finds nothing takes no mark away");
   await brings(u, search(u), [3, 4]);
-  assert.deepEqual(states(u), { 0: "suggested", 1: "passed", 2: "passed", 3: "new", 4: "new" });
+  assert.deepEqual(states(u), { 0: "later", 1: "suggested", 2: "suggested", 3: "new", 4: "new" });
   const html = await page(u);
-  assert.match(box(html), />2 new ideas</);
-  assert.match(html, /Archived ideas \(2\)/);
-  // On a page from a moment ago the old ones are still there to press.
-  await ideaStep.actions.add(u.ctx, { ideas: [idOf(u, 1)] });
-  await ideaStep.actions.restore(u.ctx, { idea: idOf(u, 2) });
-  assert.deepEqual(states(u), { 0: "suggested", 1: "suggested", 2: "later", 3: "new", 4: "new" });
+  assert.deepEqual(marked(html).sort(), [3, 4].map((n) => idOf(u, n)).sort());
+  assert.doesNotMatch(html, /Archived ideas/, "nothing is put away");
 });
 
-test("several that search side by side don’t push out what the others brought", async () => {
+test("several that search side by side leave what the others brought new", async () => {
   const u = setUp(), old = search(u);
   await brings(u, old, [0]);
   const a = search(u), b = search(u, "shortlist", { kinds: ["fact"], languages: ["en"], first: a });
   await brings(u, a, [1]); await brings(u, b, [2]);
-  assert.deepEqual(states(u), { 0: "passed", 1: "new", 2: "new" });
+  assert.deepEqual(states(u), { 0: "suggested", 1: "new", 2: "new" });
 });
 
-test("an older search that goes on again doesn’t push out what a newer one brought", async () => {
+test("an older search that goes on again leaves what a newer one brought new", async () => {
   const u = setUp();
   await brings(u, search(u), [0]);
   const stopped = search(u);
   u.memory.changeJob(stopped, { state: "stopped" });
   await brings(u, search(u), [1]);
-  assert.deepEqual(states(u), { 0: "passed", 1: "new" });
+  assert.deepEqual(states(u), { 0: "suggested", 1: "new" });
   u.memory.changeJob(stopped, { state: "going" });
   await brings(u, stopped, [2]);
-  assert.deepEqual(states(u), { 0: "passed", 1: "new", 2: "new" });
+  assert.deepEqual(states(u), { 0: "suggested", 1: "new", 2: "new" });
 });
 
-test("using, saving, archiving or deleting a new one needs no adding first", async () => {
+test("using, saving, archiving or deleting one takes its mark away", async () => {
   const u = setUp();
   await brings(u, search(u), [0, 1, 2, 3]);
   await ideaStep.actions.pick(u.ctx, { idea: idOf(u, 0) });
@@ -104,12 +91,12 @@ test("using, saving, archiving or deleting a new one needs no adding first", asy
   assert.deepEqual(states(u), { 0: "suggested", 1: "later", 2: "archived", 3: "no" });
 });
 
-test("what nobody added is not brought again for 30 days, unless there is something new, and then it is free", async () => {
+test("what was passed over is not brought again for 30 days, unless there is something new, and then it is free", async () => {
   const u = setUp();
   await brings(u, search(u), [0, 1, 2, 3]);
-  u.memory.setIdea(idOf(u, 2), "archived"); u.memory.setIdea(idOf(u, 3), "no");
+  u.memory.setIdea(idOf(u, 2), "archived"); u.memory.setIdea(idOf(u, 3), "no"); for (const n of [0, 1]) u.memory.setIdea(idOf(u, n), "passed");
   const next = search(u), given = [0, 2, 3].map((n) => fact(n, { title: `${SUBJECTS[n]} again` }));
-  await brings(u, search(u), [4]); // 0 and 1 are passed over
+  await brings(u, search(u), [4]);
   for (const g of given) g.sources.forEach((s) => u.memory.addOpened(next, s.url, TODAY));
   for (const g of given) assert.match(await save(u, next, [g]), /an idea like this was archived or deleted/, g.title);
   assert.match((await kind("shortlist").prompt({ root: u.root, memory: u.memory, now: u.ctx.now, job: u.memory.job(next)! })).system, /WHAT THE PERSON PUT AWAY[^]*- Zips hold by friction/);
@@ -135,55 +122,38 @@ test("the press that begins a search is what forgets the old ones, and looking a
   assert.equal(u.memory.ideas().length, 0);
 });
 
-test("a topic has at most ten, also when all are added at once: the new ones stay", async () => {
+test("a topic has at most ten, and the new ones stay", async () => {
   const u = setUp();
   await brings(u, search(u), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
-  await ideaStep.actions.add(u.ctx, { ideas: u.memory.ideas().map((k) => k.id) });
   await brings(u, search(u), [9, 10, 11]);
-  assert.equal(Object.values(states(u)).filter((s) => s === "suggested").length, 9, "nothing leaves the list before they are added");
-  await ideaStep.actions.add(u.ctx, { ideas: [9, 10, 11].map((n) => idOf(u, n)) });
-  const now = states(u);
-  assert.deepEqual([[9, 10, 11].map((n) => now[n]), Object.values(now).filter((s) => s === "suggested").length, Object.values(now).filter((s) => s === "archived").length], [["suggested", "suggested", "suggested"], 10, 2]);
+  const now = states(u), of = (state: string) => Object.values(now).filter((s) => s === state).length;
+  assert.deepEqual([[9, 10, 11].map((n) => now[n]), of("suggested"), of("archived")], [["new", "new", "new"], 7, 2]);
 });
 
-test("ideas on a topic that was typed go straight into the list, and push nothing out", async () => {
+test("ideas on a topic that was typed are new too, and take the mark from those before", async () => {
   const u = setUp();
   await brings(u, search(u), [0]);
   await brings(u, search(u, "explore", { topic: "honey" }), [1], "explore");
-  assert.deepEqual(states(u), { 0: "new", 1: "suggested" });
+  assert.deepEqual(states(u), { 0: "suggested", 1: "new" });
+  // While two searches go on, neither takes it from the other.
+  const a = search(u, "explore", { topic: "zips" }), b = search(u, "explore", { topic: "glass" }), hand = async (job: number, n: number) => { const g = fact(n); g.sources.forEach((s) => u.memory.addOpened(job, s.url, TODAY)); assert.match(await save(u, job, [g], {}, "explore"), /^KEPT/); };
+  await hand(a, 2); await hand(b, 3);
+  assert.deepEqual(states(u), { 0: "suggested", 1: "suggested", 2: "new", 3: "new" });
 });
 
-test("the page with the posts proposes only what is in the list", async () => {
+test("the page with the posts proposes what is in the list, new or not, and nothing that was passed over", async () => {
   const u = setUp();
   await brings(u, search(u), [0, 1]);
-  await ideaStep.actions.add(u.ctx, { ideas: [idOf(u, 1)] });
-  const list = ideasOrWhy(u.root, u.ctx.now, u.memory);
-  assert.ok(list && "ideas" in list);
-  assert.deepEqual(list.ideas.map((i) => i.idea.title), [SUBJECTS[1]]);
-  // The next day brings some, and nobody has added one yet: those of the day before are still proposed.
-  const ctx = { ...u.ctx, now: new Date(u.ctx.now.getTime() + 86_400_000) };
-  u.memory.addIdeas([fact(2) as never], { list: "2026-12-31", from: "list", state: "new" });
-  const next = ideasOrWhy(u.root, ctx.now, u.memory);
-  assert.ok(next && "ideas" in next);
-  assert.deepEqual(next.ideas.map((i) => i.idea.title), [SUBJECTS[1]]);
+  u.memory.setIdea(idOf(u, 0), "passed");
+  const proposed = (now: Date) => { const list = ideasOrWhy(u.root, now, u.memory); assert.ok(list && "ideas" in list); return list.ideas.map((i) => i.idea.title); };
+  assert.deepEqual(proposed(u.ctx.now), [SUBJECTS[1]]);
+  const next = new Date(u.ctx.now.getTime() + 86_400_000), [late] = u.memory.addIdeas([fact(2) as never], { list: "2026-12-31", from: "list", state: "new" });
+  assert.deepEqual(proposed(next), [SUBJECTS[2]], "the newest day counts");
+  u.memory.setIdea(late, "passed");
+  assert.deepEqual(proposed(next), [SUBJECTS[1]], "unless all of it was passed over");
 });
 
-test("one that got too late while it waited is saved when it is added, and not archived", async () => {
-  const u = setUp(), [id] = u.memory.addIdeas([fact(0, { kind: "news", now: { why: "it was decided", date: "2026-12-29" } }) as never], { list: "2026-12-20", from: "list", state: "new" });
-  await ideaStep.actions.add(u.ctx, { ideas: [id] });
-  assert.equal(u.memory.idea(id)!.state, "later");
-});
-
-test("added one after the other, the new ones don’t push each other out", async () => {
-  const u = setUp();
-  await brings(u, search(u), [9, 10, 11]);
-  u.memory.addIdeas([0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => fact(n) as never).concat(fact(0, { title: "Rust eats bridges" }) as never), { list: "2026-12-31", from: "list" });
-  for (const n of [9, 10, 11]) await ideaStep.actions.add(u.ctx, { ideas: [idOf(u, n)] });
-  const now = u.memory.ideas();
-  assert.deepEqual([[9, 10, 11].map((n) => states(u)[n]), now.filter((k) => k.state === "suggested").length], [["suggested", "suggested", "suggested"], 10]);
-});
-
-test("what a person writes into a list as a file counts, also for one that waits or was passed over", async () => {
+test("what a person writes into a list as a file counts, also for one that is new or was passed over", async () => {
   for (const state of ["new", "passed"] as const) for (const [decision, comes] of [[undefined, "suggested"], ["later", "later"], ["no", "no"]] as const) {
     const u = setUp();
     await brings(u, search(u), [0]);

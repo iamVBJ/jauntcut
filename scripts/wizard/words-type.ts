@@ -213,7 +213,7 @@ const withoutLost = (was: Story, now: Story, left: string[]): Story => {
 };
 
 // ---- what is filled in ----
-export const typeHtml = (ctx: Ctx, w: Words, n: number, { slug, version, from, off }: { slug: string; version: string; from: "words" | "preview" | "slides"; off?: string }) => {
+export const typeHtml = (ctx: Ctx, w: Words, n: number, { slug, version, from, off }: { slug: string; version: string; from: "words" | "preview"; off?: string }) => {
   const u = unitOf(w, n);
   if (u === undefined) return "";
   const lang = w.it.language, leans = leansOn(w, n), voices = voicesOf(ctx, slug, w), again = w.kind === "story" && voices ? changing(voices, n, voiceOn(ctx.root, slug, w.it).recorded, STEP.voice) : "";
@@ -225,7 +225,16 @@ ${field("say", "Text for the voice", { rows: 2, lang })}`
   const still = tick("still", [...leans.map((l, i) => ({ value: String(i), label: l.sort === "answer" ? `It still answers the viewer question: ${l.about}` : `${host(l.url!)} still supports it${l.about ? `: ${l.about}` : ""}`, note: `“${l.was}”` })),
     { value: "nofact", label: "The new text has no facts in it", note: "A number always needs a source" }], [], "Is your new text still right? Tick what is true.");
   const ask = byHand(ctx.root, slug, FILE[w.kind]) ? `${LOST} Save it?` : undefined;
-  return group(`${inputs}${from === "slides" ? "" : still}<div class="acts">${act("Save the text", "words/type", { slug, n, version, print: printOf(w, n), from }, { off, ask, quiet: true })}</div>`, `type-${w.kind}-${staysOf(w, n)}`);
+  return group(`${inputs}${still}<div class="acts">${act("Save the text", "words/type", { slug, n, version, print: printOf(w, n), from }, { off, ask, quiet: true })}</div>`, `type-${w.kind}-${staysOf(w, n)}`);
+};
+
+// For what is typed on a slide itself (src/typing.ts): the same button and fields, which nobody sees. look/client-type.ts fills them and
+// presses it once a text is left, and what is wrong with the text is said there.
+export const typeHidden = (ctx: Ctx, w: Words, n: number, { slug, version, off }: { slug: string; version: string; off?: string }) => {
+  const u = unitOf(w, n);
+  if (typeof u !== "object" || !("words" in u) || !Object.keys(u.words).length) return "";
+  const ask = byHand(ctx.root, slug, FILE[w.kind]) ? `${LOST} Save it?` : undefined;
+  return group(`${Object.entries(u.words).map(([k, v]) => `<textarea name="w-${safe(k)}" hidden>${v.startsWith("\n") ? "\n" : ""}${safe(v)}</textarea>`).join("")}<div class="unseen">${act("Save the text", "words/type", { slug, n, version, print: printOf(w, n), from: "slides" }, { off, ask, quiet: true })}</div>`, `type-${w.kind}-${staysOf(w, n)}`).replace("<div data-group", `<div data-types="${n}" data-group`);
 };
 
 // ---- saving it ----
@@ -388,8 +397,8 @@ const typeOnSlide: Action = async (ctx, b) => {
   const slug = text(b, "slug"), before = await stateOf(ctx.memory, ctx.root, slug), reply = await typeInList(ctx, b);
   if (!before.approved.includes("words")) return reply;
   const { w } = await loadWords(ctx, slug), { problems, alone, sweeping } = judge(w, dayOf(ctx.now));
-  if (problems.length || toldOf(ctx.memory, slug, alone).some((t) => !t.agreed) || sweptOf(ctx.memory, slug, sweeping).some((t) => !t.agreed)) return { go: `/create/${slug}/words`, say: "Saved. Some text has no source yet. Check it below." };
-  if (standsIn(ctx.memory, slug, w).doubts.length) return { go: `/create/${slug}/words`, say: `Saved. ${DOUBTED}` };
+  if (problems.length || toldOf(ctx.memory, slug, alone).some((t) => !t.agreed) || sweptOf(ctx.memory, slug, sweeping).some((t) => !t.agreed)) return { say: `Saved. Some text has no source yet. Check it in ${STEP.words}.` };
+  if (standsIn(ctx.memory, slug, w).doubts.length) return { say: `Saved. The fact check found something that may be wrong. Check it in ${STEP.words}.` };
   for (const step of ["words", "photos"] as const) if (before.approved.includes(step)) await approve(ctx.memory, ctx.root, slug, step, (await stateOf(ctx.memory, ctx.root, slug)).prints[step], ctx.now);
   return reply;
 };

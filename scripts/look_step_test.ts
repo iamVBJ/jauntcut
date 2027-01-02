@@ -2196,7 +2196,7 @@ test("each piece of a slide stands on a line of its own, and in the list the fir
   const d = world({ kind: "carousel", design: SLIDES });
   await d.approve("words");
   const design = await d.page();
-  assert.match(paneOf(design, "spot", 2), /name="w-title" type="text" value="Take the train"[^]*name="w-how" type="text" value="Sit on the right"/);
+  assert.match(paneOf(design, "spot", 2), /<textarea name="w-title" hidden>Take the train<\/textarea><textarea name="w-how" hidden>Sit on the right<\/textarea>/);
   for (const h of [html, design]) assert.ok(!h.includes("Take the train / "));
 });
 

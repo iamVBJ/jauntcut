@@ -146,19 +146,16 @@ test("all three stand as one: one box, the ideas of all, and how many", async ()
   await save(u, b, { ideas: [fact()] });
   u.memory.changeJob(a, { state: "done" }); // the first is through before the others
   const html = await page(u);
-  assert.deepEqual([count(html, 'class="job"'), count(html, `data-job="${a}"`), count(html, "2 new ideas so far"), html.includes("The search continues")], [1, 1, 1, true]);
+  assert.deepEqual([count(html, 'class="job"'), count(html, `data-job="${a}"`), count(html, "<em>New</em>")], [1, 1, 2]);
   assert.match(html, new RegExp(`class="job" data-job="${a}" data-state="going"`));
   for (const id of [b, c]) u.memory.changeJob(id, { state: "done" });
   u.memory.changeJob(c, { result: { saved: [], thin: [], missing: ["trip plans", "travel tips"], leads: TODAY, fewer: "No good trips." } });
   const over = await page(u);
-  assert.ok(!over.includes("so far") && !over.includes('class="job"'));
-  assert.match(over, />2 new ideas</);
+  assert.deepEqual([over.includes('class="job"'), count(over, "<em>New</em>")], [false, 2]);
   assert.match(over, /No good idea found for: what if, news explained, trip plans, travel tips\. No good trips\./);
   await ideaStep.actions.seen(u.ctx, { job: a });
   assert.deepEqual([a, b, c].map((id) => u.memory.job(id)!.settled), [true, true, true]);
-  assert.match(await page(u), />2 new ideas</, "closed on a page from before: they wait until they are added");
-  await ideaStep.actions.add(u.ctx, { ideas: u.memory.ideas().map((k) => k.id) });
-  assert.ok(!(await page(u)).includes("2 new ideas"));
+  assert.equal(count(await page(u), "<em>New</em>"), 2, "closed on a page from before: the ideas stay, and stay new");
 });
 
 test("a language is missing only where none of them brought it, and a result that can’t be read is said", () => {
@@ -178,7 +175,7 @@ test("where one failed it says so, and what the others brought is there", async 
   [["done", a], ["failed", b], ["done", c]].forEach(([state, id]) => u.memory.changeJob(id as number, { state: state as JobState, ...(state === "failed" ? { why: "No connection" } : {}) }));
   const html = await page(u);
   assert.match(html, new RegExp(`data-job="${a}" data-state="failed".*No connection`));
-  assert.match(html, />1 new idea</);
+  assert.equal(count(html, "<em>New</em>"), 1);
 });
 
 test("how several stand together, whichever way they ended", () => {

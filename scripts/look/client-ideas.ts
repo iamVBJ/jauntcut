@@ -1,5 +1,5 @@
-// The ideas (wizard/idea.ts): one topic is open at a time, and the pane shows one of its ideas. What is typed, and the button beside
-// the title for the saved ones, bring the ideas that fit into one list, numbered anew; after that each goes back to its topic. On a phone the pane is a
+// The ideas (wizard/idea.ts): one list, of which the row above it shows all or one topic, and the button beside the box the saved ones. What is
+// typed looks through all of them. What fits stands first and is numbered anew, and the pane shows one idea. On a phone the pane is a
 // screen of its own, and Back leads to the list. On the page of the outlines, what is known about a style stands below its name.
 // It is part of the script in app-client.ts and uses what stands there.
 export const IDEAS = `
@@ -12,50 +12,36 @@ for (const box of all("[data-says]")) {
 {
   const box = one("[data-ideas]");
   if (box) {
-    const field = one("[data-topic-box]", box), flat = one("[data-flat]", box), into = one(".nm", flat), parts = one("[data-parts]", box), tops = all(".tb", box), looks = all("[data-view]", box);
-    const items = all("[data-row]", box).sort((a, b) => a.dataset.row - b.dataset.row), homes = Object.fromEntries(all("[data-home-of]", box).map((e) => [e.dataset.homeOf, e])); // best first
-    const rows = () => all("[data-pick]", box), chosen = () => rows().find((b) => b.getAttribute("aria-pressed") === "true"), isOpen = (t) => t.getAttribute("aria-expanded") === "true";
+    const field = one("[data-topic-box]", box), list = one(".nm", box), looks = all("[data-view]", box), items = all("[data-row]", box).sort((a, b) => a.dataset.row - b.dataset.row); // best first
+    const rows = () => all("[data-pick]", box), chosen = () => rows().find((b) => b.getAttribute("aria-pressed") === "true");
     const phone = () => matchMedia("(max-width:760px)").matches, open = (on) => { if (on) box.dataset.open = ""; else delete box.dataset.open; };
     const address = (given) => { const to = new URL(location.href); for (const [k, v] of Object.entries(given)) if (v) to.searchParams.set(k, v); else to.searchParams.delete(k); return to; };
     let view = looks.find((b) => b.getAttribute("aria-pressed") === "true")?.dataset.view ?? "";
     const rest = (e) => { for (const o of all(".rest-of", box)) o.hidden = o !== e; }; // what the menu of an idea opened, one at a time
     const arrange = () => {
       rest();
-      const typed = field.value.trim(), words = plain(typed).split(" "), one_ = !!typed || !!view, openOne = tops.find(isOpen)?.parentElement.dataset.part, n = {};
-      let fit = 0;
-      for (const li of items) {
-        const b = one("[data-pick]", li), its = typed ? words.every((w) => plain(b.dataset.find).includes(w)) : !!view && li.dataset.state === view, home = li.dataset.home;
-        (its ? into : homes[home]).append(li);
-        one("b", b).textContent = String(its ? ++fit : (n[home] = (n[home] ?? 0) + 1));
-        b.hidden = !its && (one_ || home !== openOne);
-      }
-      flat.hidden = !one_;
-      parts.hidden = one_;
-      for (const e of all("[data-of-view]", box)) e.hidden = !!typed || e.dataset.ofView !== view;
-      for (const e of all("[data-none-typed]", box)) e.hidden = !typed || fit > 0;
+      const typed = field.value.trim(), words = plain(typed).split(" "), fit = items.filter((li) => (typed ? words.every((w) => plain(one("[data-pick]", li).dataset.find).includes(w)) : !view || li.dataset.state === view || li.dataset.kind === view));
+      list.append(...fit, ...items.filter((li) => !fit.includes(li)));
+      for (const li of items) { const n = fit.indexOf(li), b = one("[data-pick]", li); li.hidden = b.hidden = n < 0; if (n >= 0) one("b", b).textContent = String(n + 1); }
+      if (typed || !view || view === "later") delete list.dataset.one; else list.dataset.one = "";
+      for (const b of looks) b.setAttribute("aria-pressed", !typed && b.dataset.view === view);
+      for (const e of all("[data-away]", box)) e.hidden = !!typed || !!view;
+      for (const e of all("[data-none-of]", box)) e.hidden = !!typed || e.dataset.noneOf !== view;
+      for (const e of all("[data-none-typed]", box)) e.hidden = !typed || fit.length > 0;
       for (const e of all("[data-typed]", box)) e.textContent = typed;
-      const seen = rows().filter((b) => !b.hidden), now = chosen(), none = !items.length || (one_ && !seen.length);
-      if (seen.length && (!now || now.hidden)) pick(seen[0]);
-      for (const e of all("[data-panels]", box)) e.hidden = none;
-      for (const e of all("[data-how]", box)) e.hidden = !none;
-      return fit;
+      const now = chosen();
+      if (fit.length && (!now || now.hidden)) pick(one("[data-pick]", fit[0]));
+      for (const e of all("[data-panels]", box)) e.hidden = !fit.length;
+      for (const e of all("[data-how]", box)) e.hidden = fit.length > 0;
+      return fit.length;
     };
-    const look = (of) => { view = of; for (const b of looks) b.setAttribute("aria-pressed", b.dataset.view === of); };
-    const unfold = (top) => { for (const t of tops) { const on = t === top; t.setAttribute("aria-expanded", on); one(".inside", t.parentElement).hidden = !on; } };
     field.addEventListener("input", () => { const fit = arrange(); if (field.value.trim()) speak(fit ? fit + " idea" + (fit === 1 ? "" : "s") + " shown" : "No idea matches"); });
     if (field.value.trim()) arrange(); // as the browser filled it in again
     for (const b of looks) b.addEventListener("click", () => {
-      look(view === b.dataset.view && !field.value.trim() ? "" : b.dataset.view);
+      view = b.dataset.view === "later" && view === "later" && !field.value.trim() ? "" : b.dataset.view; // the saved ones go with a second press
       field.value = "";
-      history.replaceState(null, "", address({ kind: view, idea: "" }));
+      history.replaceState(null, "", address({ kind: view, idea: "" })); // it begins with its best one
       arrange();
-    });
-    for (const t of tops) t.addEventListener("click", () => {
-      const on = !isOpen(t);
-      unfold(on ? t : undefined);
-      history.replaceState(null, "", address({ kind: on ? t.dataset.topic : "", idea: "" })); // it begins with its best one
-      arrange();
-      if (on) t.parentElement.scrollIntoView({ block: "nearest" });
     });
     const show = (b) => {
       rest();
@@ -77,7 +63,9 @@ for (const box of all("[data-says]")) {
     // From the box down into the list. Enter asks for ideas only on a topic that has none here: nothing starts by accident.
     field.addEventListener("keydown", (e) => {
       if (e.key === "ArrowDown" && chosen()) { e.preventDefault(); chosen().focus(); }
-      if (e.key === "Enter" && !(field.value.trim() && !rows().some((b) => !b.hidden))) e.stopPropagation();
+      if (e.key !== "Enter" || e.isComposing) return;
+      e.stopPropagation(); // in other fields Enter presses the button of their group
+      if (field.value.trim() && !rows().some((b) => !b.hidden)) all("[data-do]", box).find((b) => b.dataset.do === "idea/suggest").click();
     });
     // The rest of a long text, and the parts of the pane that its menu opens.
     for (const b of all("[data-full]", box)) b.addEventListener("click", () => { const on = b.getAttribute("aria-expanded") !== "true"; b.setAttribute("aria-expanded", on); b.textContent = on ? "Show less" : "Read more"; document.getElementById(b.dataset.full).classList.toggle("cut", !on); });
@@ -85,8 +73,7 @@ for (const box of all("[data-says]")) {
     if ("open" in box.dataset && !phone()) chosen()?.scrollIntoView({ block: "nearest" }); // an address that names one further down
     const asked = /^#idea-(\\d+)$/.exec(location.hash), its = asked && rows().find((b) => b.dataset.of === asked[1]); // as other pages led to it before
     if (its) {
-      look("");
-      unfold(tops.find((t) => t.parentElement.dataset.part === its.closest("[data-row]").dataset.home));
+      view = "";
       arrange();
       show(its);
       its.scrollIntoView({ block: "center" });

@@ -17,7 +17,7 @@ const photoFor = async (b) => {
   const file = await chosenFile();
   if (!file) return;
   const image = await createImageBitmap(file).catch(() => undefined);
-  if (!image) return wrong(b, "Your browser can’t open this photo. Paste its file path below instead");
+  if (!image) return wrong(b, "Your browser can’t open this photo. Save it as JPEG first");
   const least = Math.min(image.width, image.height);
   if (least < LEAST) return wrong(b, "This photo is too small: " + image.width + " by " + image.height + " pixels. Each side needs at least " + LEAST + " pixels");
   for (const [side, quality] of [[GOOD, 0.88], [GOOD, 0.75], [LEAST, 0.85], [LEAST, 0.7], [LEAST, 0.5]]) {
@@ -26,6 +26,6 @@ const photoFor = async (b) => {
     const picture = c.toDataURL("image/jpeg", quality).split(",")[1];
     if (picture.length < LETTERS) return { picture };
   }
-  wrong(b, "This photo is too large to send from here. Paste its file path below instead");
+  wrong(b, "This photo is too large to send from here. Make it smaller first");
 };
 `;

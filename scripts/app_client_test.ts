@@ -47,12 +47,14 @@ class El {
   get className() { return this.attrs.class ?? ""; }
   set className(v: string) { this.attrs.class = v; }
   get defaultValue() { return this.tag === "textarea" ? this.textContent : this.attrs.value ?? ""; }
+  set defaultValue(v: string) { if (this.tag === "textarea") this.textContent = v; else this.attrs.value = v; }
   get defaultChecked() { return "checked" in this.attrs; }
   get parentElement() { return this.up; }
   get children() { return this.kids.filter((k) => k.tag !== TEXT); }
   get childElementCount() { return this.children.length; }
   get lastChild() { return this.kids.at(-1); }
   get nextElementSibling() { const all = this.up?.children ?? []; return all[all.indexOf(this) + 1]; }
+  get previousElementSibling() { const all = this.up?.children ?? []; return all[all.indexOf(this) - 1]; }
   get textContent(): string { return this.own + this.kids.map((k) => k.textContent).join(""); }
   set textContent(v: string) { if (this.tag === TEXT) this.own = v; else this.replaceChildren(v); }
   get classList() { const all = () => this.className.split(" ").filter(Boolean); return { contains: (n: string) => all().includes(n), add: (n: string) => { this.className = [...all(), n].join(" "); }, remove: (n: string) => { this.className = all().filter((x) => x !== n).join(" "); }, toggle: (n: string, on = !all().includes(n)) => { this.className = [...all().filter((x) => x !== n), ...(on ? [n] : [])].join(" "); return on; } }; }
@@ -69,11 +71,12 @@ class El {
   querySelectorAll(q: string) { return [...this.walk()].filter((e) => e.tag !== TEXT && e.matches(q)); }
   querySelector(q: string) { return this.querySelectorAll(q)[0] ?? null; }
   contains(e?: El): boolean { return !!e && (e === this || this.contains(e.up)); }
-  put(at: number, all: (El | string)[]) { const these = all.map((k) => { const e = typeof k === "string" ? Object.assign(new El(TEXT, {}, this.doc), { own: k }) : k; e.remove(); e.up = this; return e; }); this.kids.splice(at, 0, ...these); }
+  put(at: number, all: (El | string)[]) { const these = all.map((k) => { const e = typeof k === "object" ? k : Object.assign(new El(TEXT, {}, this.doc), { own: String(k) }); e.remove(); e.up = this; return e; }); this.kids.splice(at, 0, ...these); }
   append(...all: (El | string)[]) { this.put(this.kids.length, all); }
-  before(...all: El[]) { this.up!.put(this.up!.kids.indexOf(this), all); }
+  before(...all: El[]) { for (const e of all) e.remove(); this.up!.put(this.up!.kids.indexOf(this), all); }
   style = { kept: {} as Record<string, string>, setProperty(name: string, to: string) { this.kept[name] = to; } };
-  after(...all: El[]) { this.up!.put(this.up!.kids.indexOf(this) + 1, all); }
+  replaceWith(e: El) { this.after(e); this.remove(); }
+  after(...all: El[]) { for (const e of all) e.remove(); this.up!.put(this.up!.kids.indexOf(this) + 1, all); }
   get childNodes() { return this.kids; }
   remove() { if (this.up) this.up.kids = this.up.kids.filter((k) => k !== this); this.up = undefined; }
   replaceChildren(...all: (El | string)[]) { for (const k of [...this.kids]) k.remove(); this.append(...all.filter((k) => k !== "")); }
@@ -501,6 +504,224 @@ test("Edit the text, opened for one line of the preview, is open for the others 
   assert.deepEqual(all(), [false, false, false, false]);
 });
 
+// ---- typing on a slide ----
+const slidePage = ({ title = "Bring a hat", version = "v1", bar = "Approve", ask, off }: { title?: string; version?: string; bar?: string; ask?: string; off?: string } = {}) => `<main><div data-live="2" data-spots="spot"><div data-anew="top"><p>${bar} soon</p></div><iframe src="http://live:1/x"></iframe><p data-live-wrong hidden></p>${picks("spot", [1, 2].map((key) => ({ key, html: String(key) })), 1, { row: true })}${panels("spot", [1, 2].map((key) => ({ key, html: `panel ${key}` })), 1)}${[1, 2].map((n) => `<div data-types="${n}" data-group="type-${n}"><textarea name="w-title" hidden>${n === 1 ? title : "Go early"}</textarea><div class="unseen">${act("Save the text", "words/type", { slug: "tide", n, version }, { ask, off })}</div></div>`).join("")}${act("Reset", "look/reset", { version }, { ask: "Undo all?", yes: "Reset" }).replace("<button ", "<button data-clears ")}</div></main><div class="bar">${bar}</div>`;
+// The page with a frame that notes what it is told. `says` is what comes from it, as a real one would send it.
+const typing = async (given: Parameters<typeof slidePage>[0] = {}, o: Parameters<typeof open>[1] = {}) => {
+  const p = await open(slidePage(given), o), told: unknown[] = [], frame = p.get("iframe"), window = { postMessage: (m: { live: unknown }, to: string) => { assert.equal(to, "http://live:1"); told.push(JSON.parse(JSON.stringify(m.live))); } };
+  frame.contentWindow = window;
+  const says = (live: unknown, more: object = {}) => p.page.fire("message", { data: { live }, source: window, origin: "http://live:1", ...more });
+  const write = async (n: number, text: string, key = "title") => { says({ typing: true }); says({ typed: { n, key, text } }); says({ typing: false }); await p.run(100); };
+  return { ...p, told, frame, says, write, field: (n: number) => p.all("textarea")[n - 1], whys: () => p.all(".why").map((e) => e.textContent) };
+};
+test("a text typed on a slide is saved once it is left, and the page follows without loading again", async () => {
+  const p = await typing({}, { server: (url) => (url.startsWith("/do/") ? { body: {} } : { text: slidePage({ title: "Take a hat", version: "v2", bar: "Make the pictures" }), headers: { get: () => '"two"' } }) });
+  p.says({ ready: true });
+  assert.deepEqual(p.told, [{ write: true }]);
+  p.frame.focus();
+  await p.write(1, "Take a hat");
+  assert.deepEqual(p.sent, [{ does: "/do/words/type", given: { slug: "tide", "w-title": "Take a hat", n: 1, version: "v1" } }]);
+  assert.deepEqual([p.went, p.get(".bar").textContent, p.get("[data-anew]").textContent, p.field(1).value, p.field(1).defaultValue], [[], "Make the pictures", "Make the pictures soon", "Take a hat", "Take a hat"]);
+  // All that is sent from now on is for the page as it is now, and the check of the address too.
+  for (const b of p.all("[data-do]")) assert.equal(JSON.parse(b.dataset.with).version, "v2");
+  assert.equal(p.body.up!.dataset.tag, '"two"');
+});
+test("what the frame says counts only for a known text, and only once somebody typed there", async () => {
+  const p = await typing({}, { server: (url) => (url.startsWith("/do/") ? { body: {} } : { text: slidePage({ title: "Take a hat" }) }) });
+  p.says({ ready: true });
+  await p.write(1, "Nobody typed this"); // the frame never had the focus
+  p.frame.focus();
+  p.says({ typing: true });
+  for (const typed of [{ n: 9, key: "title", text: "x" }, { n: 1, key: "other", text: "x" }, { n: 1, key: "title", text: "  " }, { n: 1, key: "title", text: 5 }, { n: 1, key: "title", text: "x".repeat(2001) }]) p.says({ typed });
+  p.says({ typed: { n: 1, key: "title", text: "From elsewhere" } }, { origin: "http://other" });
+  p.says({ typed: { n: 1, key: "title", text: "From elsewhere" } }, { source: {} });
+  await p.run(100);
+  assert.deepEqual([p.sent, p.field(1).value], [[], "Bring a hat"]);
+  await p.write(1, "Take a hat");
+  assert.equal(p.sent.length, 1);
+});
+test("two texts typed one after the other are saved one after the other, the second for the page as the first left it", async () => {
+  let version = 1;
+  const p = await typing({}, { server: (url) => (url.startsWith("/do/") ? (version++, { body: {} }) : { text: slidePage({ title: "Take a hat", version: `v${version}` }) }) });
+  p.says({ ready: true });
+  p.frame.focus();
+  p.says({ typing: true });
+  p.says({ typed: { n: 1, key: "title", text: "Take a hat" } });
+  p.says({ typed: { n: 2, key: "title", text: "Go at dawn" } });
+  assert.equal(p.sent.length <= 1, true);
+  await p.run(100);
+  assert.deepEqual(p.sent.map((s) => [s.given.n, s.given.version, s.given["w-title"]]), [[1, "v1", "Take a hat"], [2, "v2", "Go at dawn"]]);
+});
+test("a text that is refused stays on the slide and is there again after a reload, until Undo", async () => {
+  const server = (url: string) => (url.startsWith("/do/") ? { status: 400, body: { why: "Not saved. “4,731” has no source." } } : { text: slidePage() }), p = await typing({}, { server });
+  p.says({ ready: true });
+  p.frame.focus();
+  await p.write(1, "Bring 4,731 hats");
+  assert.match(p.whys().join(), /Not saved\. “4,731” has no source\..*Undo/);
+  assert.deepEqual([p.field(1).value, p.field(1).defaultValue, p.went], ["Bring 4,731 hats", "Bring a hat", []]);
+  const again = await typing({}, { server, stored: p.stored });
+  again.says({ ready: true });
+  await again.run(100);
+  assert.deepEqual(again.told, [{ write: true }, { put: { n: 1, key: "title", text: "Bring 4,731 hats" } }]);
+  assert.match(again.whys().join(), /has no source/);
+  again.button("Undo").click();
+  assert.deepEqual([again.told.at(-1), again.field(1).value, again.whys()], [{ put: { n: 1, key: "title", text: "Bring a hat", saved: true } }, "Bring a hat", []]);
+  const last = await typing({}, { server, stored: again.stored });
+  last.says({ ready: true });
+  assert.deepEqual(last.told, [{ write: true }]);
+});
+test("where saving asks first, No puts the saved text back on the slide", async () => {
+  const p = await typing({ ask: "The file was edited by hand. Save it?" });
+  p.says({ ready: true });
+  p.frame.focus();
+  await p.write(1, "Take a hat");
+  assert.deepEqual(p.sent, []);
+  p.get("dialog").close("");
+  await p.run(100);
+  assert.deepEqual([p.sent, p.told.at(-1), p.field(1).value], [[], { put: { n: 1, key: "title", text: "Bring a hat", saved: true } }, "Bring a hat"]);
+});
+test("a page that became another one loads again, but not while somebody types", async () => {
+  const p = await typing({}, { server: (url) => (url.startsWith("/do/") ? { body: {} } : { text: "<main><p>Something works on it</p></main>" }) });
+  p.says({ ready: true });
+  p.frame.focus();
+  await p.write(1, "Take a hat");
+  assert.deepEqual(p.went, ["reload"]);
+  const q = await typing({}, { server: (url) => (url.startsWith("/do/") ? { body: {} } : { text: "<main></main>" }) });
+  q.says({ ready: true });
+  q.frame.focus();
+  q.says({ typing: true });
+  q.says({ typed: { n: 1, key: "title", text: "Take a hat" } });
+  await q.run(200);
+  assert.deepEqual(q.went, []);
+  q.says({ typing: false });
+  await q.run(100);
+  assert.deepEqual(q.went, ["reload"]);
+});
+test("an older text that was never saved does not come over a newer one: it is only said what it was", async () => {
+  const p = await typing({}, { server: () => undefined }); // nobody answers, so it stays unsaved
+  p.says({ ready: true });
+  p.frame.focus();
+  await p.write(1, "Ride the train");
+  const next = await typing({ title: "Walk along the coast" }, { stored: p.stored });
+  next.says({ ready: true });
+  await next.run(200);
+  assert.deepEqual([next.sent, next.field(1).value, next.told], [[], "Walk along the coast", [{ write: true }]]);
+  assert.match(next.foot(), /Not saved, as the slide has a newer text: “Ride the train”/);
+  // Where it was saved after all, and only the answer never came, there is nothing to say.
+  const same = await typing({ title: "Ride the train" }, { stored: p.stored });
+  same.says({ ready: true });
+  await same.run(200);
+  assert.deepEqual([same.sent, same.foot()], [[], ""]);
+});
+test("what is being typed is kept in the tab with every letter, and no page loads by itself meanwhile", async () => {
+  const p = await typing({}, { server: () => ({ body: {} }) });
+  p.says({ ready: true });
+  p.frame.focus();
+  p.says({ typing: true });
+  p.says({ draft: { n: 1, key: "title", text: "Take a ha" } });
+  await p.run(200);
+  assert.deepEqual(p.sent, []);
+  const next = await typing({}, { stored: p.stored });
+  assert.equal(next.field(1).value, "Take a ha");
+  const busy = await typing({}, { server: (url) => (url.startsWith("/job/") ? { body: { id: 5, what: "Drawing", state: "done", said: [] } } : { body: {} }), more: {} });
+  busy.says({ ready: true });
+  busy.frame.focus();
+  busy.says({ typing: true });
+  busy.page.fire("focus");
+  await busy.run(300);
+  assert.deepEqual(busy.went, []);
+});
+test("one refused text holds no other one of its slide back, and Undo takes only that one back", async () => {
+  const two = (title: string, how: string) => slidePage({ title }).replace('<div class="unseen">', `<textarea name="w-how" hidden>${how}</textarea><div class="unseen">`);
+  let how = "Any hat";
+  const server = (url: string, given?: Record<string, unknown>) => (!url.startsWith("/do/") ? { text: two("Bring a hat", how) } : "w-title" in given! ? { status: 400, body: { why: "Not saved. “4,731” has no source." } } : ((how = String(given!["w-how"])), { body: {} }));
+  const p = await open(two("Bring a hat", how), { server }), frame = p.get("iframe"), window = { postMessage: () => undefined };
+  frame.contentWindow = window;
+  frame.focus();
+  const write = async (key: string, text: string) => { for (const live of [{ typing: true }, { typed: { n: 1, key, text } }, { typing: false }]) p.page.fire("message", { data: { live }, source: window, origin: "http://live:1" }); await p.run(100); };
+  await write("title", "Bring 4,731 hats");
+  await write("how", "A wide one");
+  assert.deepEqual([how, p.get('[name="w-title"]').value, p.get('[name="w-how"]').defaultValue], ["A wide one", "Bring 4,731 hats", "A wide one"]);
+  assert.match(p.all(".why").map((e) => e.textContent).join(), /has no source/);
+  p.button("Undo").click();
+  await p.run(100);
+  assert.deepEqual([p.get('[name="w-title"]').value, p.get('[name="w-how"]').value, p.all(".why").length], ["Bring a hat", "A wide one", 0]);
+});
+test("slides that changed elsewhere between a save and its answer load again, so that nothing lands on another slide", async () => {
+  const p = await typing({}, { server: (url) => (url.startsWith("/do/") ? { body: {} } : { text: slidePage({ title: "Take a hat" }).replace("Go early", "Another slide now") }) });
+  p.says({ ready: true });
+  p.frame.focus();
+  await p.write(1, "Take a hat");
+  assert.deepEqual([p.went, p.field(2).defaultValue], [["reload"], "Go early"]);
+});
+test("once a text is left, nothing more is taken from the frame until somebody types there again", async () => {
+  const p = await typing({}, { server: (url) => (url.startsWith("/do/") ? { body: {} } : { text: slidePage({ title: "Take a hat" }) }) });
+  p.says({ ready: true });
+  p.frame.focus();
+  await p.write(1, "Take a hat");
+  p.says({ typed: { n: 2, key: "title", text: "By itself" } });
+  await p.run(100);
+  assert.equal(p.sent.length, 1);
+});
+test("while something works on the post nothing can be typed, and the frame is not asked for it", async () => {
+  const p = await typing({ off: "Wait until the current job is done" });
+  p.says({ ready: true });
+  assert.deepEqual(p.told, []);
+});
+test("Reset takes along what was typed and never saved", async () => {
+  const server = (url: string, given?: Record<string, unknown>) => (url === "/do/words/type" ? { status: 400, body: { why: "No" } } : url === "/do/look/reset" ? { body: { go: "/create/tide/look" } } : given ? undefined : { text: slidePage() }), p = await typing({}, { server });
+  p.says({ ready: true });
+  p.frame.focus();
+  await p.write(1, "Bring 4,731 hats");
+  p.button("Reset").click();
+  await p.run(500);
+  p.button("Reset", p.get("dialog")).click();
+  await p.run(100);
+  assert.ok(p.sent.some((s) => s.does === "/do/look/reset"));
+  const next = await typing({}, { server, stored: p.stored });
+  assert.equal(next.field(1).value, "Bring a hat");
+});
+
+// ---- slides that change places ----
+const moving = (off?: string) => `<main>${picks("spot", [1, 2, 3, 4, 5].map((key) => ({ key, label: `Slide ${key}`, html: `<span>${key}</span>` })), 3, { row: true, key: "slide" })}<div data-mover="spot">${act("Move", "look/order", { slug: "tide", version: "v1" }, { off })}</div></main>`;
+const shown = (p: Awaited<ReturnType<typeof open>>) => p.all("[data-pick]").map((b) => b.dataset.pick.slice(5)).join("");
+test("Option and an arrow key move a slide one place, never past the cover or the last one, and the focus stays on it", async () => {
+  const p = await open(moving(), { server: () => ({ body: { go: "/create/tide/look?slide=2" } }) }), key = (n: number, more: object) => { const b = p.get(`[data-pick="spot-${n}"]`); b.focus(); b.fire("keydown", { altKey: true, ...more }); };
+  for (const [n, k] of [[2, "ArrowLeft"], [4, "ArrowRight"], [1, "ArrowRight"], [5, "ArrowLeft"]] as const) key(n, { key: k });
+  key(3, { key: "ArrowLeft", altKey: false });
+  await p.run(50);
+  assert.deepEqual([p.sent, shown(p)], [[], "12345"]);
+  key(3, { key: "ArrowLeft" });
+  await p.run(50);
+  assert.deepEqual([shown(p), p.sent.map((s) => [s.does, s.given.n, s.given.order])], ["13245", [["/do/look/order", 3, [1, 3, 2, 4, 5]]]]);
+  const next = await open(moving(), { stored: p.stored });
+  assert.equal(next.doc.active?.dataset.pick, "spot-3");
+});
+test("a move that is refused puts the slides back", async () => {
+  const p = await open(moving(), { server: () => ({ status: 400, body: { why: "The slides changed" } }) });
+  p.get('[data-pick="spot-3"]').fire("keydown", { altKey: true, key: "ArrowRight" });
+  assert.equal(shown(p), "12435");
+  await p.run(50);
+  assert.deepEqual([shown(p), p.all(".why").map((e) => e.textContent)], ["12345", ["The slides changed"]]);
+});
+test("a finger that scrolls moves no slide, and one that rests on a slide for a moment takes it along", async () => {
+  const p = await open(moving(), { server: () => ({ body: {} }) }), three = p.get('[data-pick="spot-3"]'), strip = p.get("#spot-list"), at = (clientX: number) => ({ clientX, clientY: 0, pointerType: "touch" });
+  (p.body.up as unknown as { elementFromPoint: () => El }).elementFromPoint = () => p.get('[data-pick="spot-4"]');
+  const stopped = () => { let n = 0; strip.fire("touchmove", { preventDefault: () => void n++ }); return n; };
+  three.fire("pointerdown", at(5));
+  p.page.fire("pointermove", at(40));
+  await p.run(500);
+  assert.deepEqual([stopped(), shown(p)], [0, "12345"]);
+  p.page.fire("pointerup");
+  three.fire("pointerdown", at(5));
+  await p.run(400);
+  assert.equal(stopped(), 1);
+  p.page.fire("pointermove", at(8));
+  p.page.fire("pointerup");
+  await p.run(50);
+  assert.deepEqual(p.sent.map((s) => s.given.order), [[1, 2, 4, 3, 5]]);
+});
+
 // ---- menus, switches and a list narrowed from the side ----
 const menuPage = `<main>${moreMenu("Tides", [{ label: "Open", to: "/ideas" }, { label: "Delete", does: "idea/drop", given: { id: 1 }, ask: "Delete it?", bad: true }])}${moreMenu("Moon", [{ label: "Copy", to: "/styles" }])}<p>words</p></main>`;
 test("one menu is open at a time, and a press outside or Tab out of it closes it", async () => {
@@ -824,10 +1045,10 @@ test("a photo of one's own is chosen in the browser, made smaller but never too 
   const heavy = await choose({ width: 4000, height: 4000 }, (w, q) => Math.round(w * q * 900));
   assert.deepEqual(heavy.drawn, [[1620, 1620], [1620, 1620], [1080, 1080]]);
   const all = await choose({ width: 4000, height: 4000 }, () => 2_000_000);
-  assert.deepEqual([all.drawn.at(-1), all.why, all.p.sent], [[1080, 1080], ["This photo is too large to send from here. Paste its file path below instead"], []]);
+  assert.deepEqual([all.drawn.at(-1), all.why, all.p.sent], [[1080, 1080], ["This photo is too large to send from here. Make it smaller first"], []]);
   const small = await choose({ width: 3000, height: 900 });
   assert.deepEqual([small.why, small.drawn, small.p.sent], [["This photo is too small: 3000 by 900 pixels. Each side needs at least 1080 pixels"], [], []]);
-  assert.deepEqual((await choose("odd")).why, ["Your browser can\u2019t open this photo. Paste its file path below instead"]);
+  assert.deepEqual((await choose("odd")).why, ["Your browser can\u2019t open this photo. Save it as JPEG first"]);
   const none = await choose(undefined);
   assert.deepEqual([none.why, none.p.sent, none.p.button("Choose a photo from this Mac").disabled, none.p.all("dialog").length], [[], [], false, 0], "closed without a choice, all is as it was");
 });
@@ -883,57 +1104,59 @@ test("what is not saved yet is said beside Save, and All and None tick a whole l
 });
 // ---- the ideas ----
 // The real page with `many` ideas of three topics, best first, opened at an address.
-const ideas = async (many: number, given: { query?: string; phone?: boolean; hash?: string; stored?: Map<string, string>; saved?: number[]; turn?: string } = {}) => {
+const ideas = async (many: number, given: { query?: string; phone?: boolean; hash?: string; stored?: Map<string, string>; saved?: number[]; fresh?: number[]; turn?: string } = {}) => {
   const u = setUp(), kinds = ["story", "trip", "whatif"], query = given.query ?? "";
   const ids = u.memory.addIdeas(Array.from({ length: many }, (_, n) => ({ title: `Idea ${n}`, kind: kinds[n % 3], hook: `Opening line ${n}.`, turn: given.turn ?? "t", place: n === 4 ? "Kyoto" : "", questions: ["Why?"], now: { why: "w" }, sources: [], scores: { surprise: 3, easy: 3, now: 3, fresh: 3 } }) as never), { list: "2026-12-25", from: "list" });
   for (const n of given.saved ?? []) u.memory.setIdea(ids[n], "later");
+  for (const n of given.fresh ?? []) u.memory.setIdea(ids[n], "new");
   const { body } = await ideaStep.page(u.ctx, { query: new URLSearchParams(query), name: "Ideas" }), p = await open(`<main>${body.replace(/<svg.*?<\/svg>/gs, "").replace(/<!--.*?-->/gs, "")}</main>`, { ...given, path: `/ideas${query && `?${query}`}`, slug: "" });
   const rows = () => p.all("[data-ideas] [data-pick]"), row = (n: number) => rows().find((b) => b.dataset.of === String(ids[n]))!;
   return {
     ...p, ids, row, rows, seen: () => rows().filter((b) => !b.hidden).length, on: () => rows().filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => ids.indexOf(Number(b.dataset.of))),
     panes: () => p.all("[data-ideas] [data-panel]").filter((e) => !e.hidden).map((e) => ids.indexOf(Number(String(e.id).replace("the-idea-", "")))), opened: () => "open" in p.get("[data-ideas]").dataset,
-    numbers: () => rows().filter((b) => !b.hidden).map((b) => `${b.querySelector("b")!.textContent}: ${ids.indexOf(Number(b.dataset.of))}`), parts: () => p.all("[data-part]").filter((e) => e.querySelector(".tb")!.getAttribute("aria-expanded") === "true").map((e) => e.dataset.part),
-    topic: (tag: string) => p.all("[data-topic]").find((b) => b.dataset.topic === tag)!.click(1), type: async (words: string) => { const f = p.get("[data-topic-box]"); f.value = words; f.fire("input"); await p.run(1000); },
+    numbers: () => rows().filter((b) => !b.hidden).map((b) => `${b.querySelector("b")!.textContent}: ${ids.indexOf(Number(b.dataset.of))}`), shows: () => p.all("[data-view]").filter((e) => e.getAttribute("aria-pressed") === "true").map((e) => e.dataset.view),
+    topic: (tag: string) => p.all("[data-view]").find((b) => b.dataset.view === tag)!.click(1), type: async (words: string) => { const f = p.get("[data-topic-box]"); f.value = words; f.fire("input"); await p.run(1000); },
   };
 };
 test("the pane beside the ideas shows the one chosen, and always one that is in sight", async () => {
   const p = await ideas(30);
-  assert.deepEqual([p.on(), p.panes(), p.parts(), p.seen()], [[0], [0], ["story"], 10]);
+  assert.deepEqual([p.on(), p.panes(), p.shows(), p.seen()], [[0], [0], [""], 30]);
   p.row(3).click(1);
   assert.deepEqual([p.on(), p.panes()], [[3], [3]]);
   p.topic("trip");
-  assert.deepEqual([p.seen(), p.on(), p.panes(), p.parts()], [10, [1], [1], ["trip"]], "another topic, so its best one, and the first is closed");
+  assert.deepEqual([p.seen(), p.on(), p.panes(), p.shows()], [10, [1], [1], ["trip"]], "another topic, so its best one");
   assert.equal(p.turned.at(-1), "http://here/ideas?kind=trip");
   await p.type("line 25.");
-  assert.deepEqual([p.numbers(), p.on(), p.panes()], [["1: 25"], [25], [25]]);
+  assert.deepEqual([p.numbers(), p.on(), p.panes(), p.shows()], [["1: 25"], [25], [25], []]);
   await p.type("");
-  assert.deepEqual([p.seen(), p.parts(), p.on(), p.panes()], [10, ["trip"], [25], [25]], "the topic that was open is open again");
-  p.topic("trip");
-  assert.deepEqual([p.seen(), p.parts(), p.panes()], [0, [], [25]], "pressed again it closes, and what is being read stays");
+  assert.deepEqual([p.seen(), p.shows(), p.on(), p.panes()], [10, ["trip"], [25], [25]], "the topic is back");
+  p.topic("");
+  assert.deepEqual([p.seen(), p.shows(), p.panes(), p.turned.at(-1)], [30, [""], [25], "http://here/ideas"], "All again, and what is being read stays");
 });
-test("one topic is open at a time, and what is typed brings every idea that fits into one list, numbered anew", async () => {
-  const p = await ideas(30), hidden = (q: string) => p.get(q).hidden;
-  assert.deepEqual([p.numbers()[1], hidden("[data-flat]"), hidden("[data-parts]")], ["2: 3", true, false]);
+test("a topic shows its own ideas, and what is typed looks through all of them, each time numbered anew", async () => {
+  const p = await ideas(30), one = () => "one" in p.get(".nm").dataset;
+  assert.deepEqual([p.numbers().slice(0, 3), one()], [["1: 0", "2: 1", "3: 2"], false]);
+  p.topic("trip");
+  assert.deepEqual([p.numbers().slice(0, 3), one()], [["1: 1", "2: 4", "3: 7"], true], "here the topic is not said on each");
   await p.type("opening line");
-  assert.deepEqual([p.seen(), p.numbers().slice(0, 3), hidden("[data-flat]"), hidden("[data-parts]")], [30, ["1: 0", "2: 1", "3: 2"], false, true], "also those of the topics that are closed");
+  assert.deepEqual([p.seen(), p.numbers().slice(0, 3), one()], [30, ["1: 0", "2: 1", "3: 2"], false], "also those of other topics");
   await p.type("kyoto");
   assert.deepEqual([p.numbers(), p.on()], [["1: 4"], [4]]);
-  await p.type("");
-  p.topic("trip");
-  assert.deepEqual(p.numbers().slice(0, 2), ["1: 1", "2: 4"], "each is back in its topic, in its place");
+  p.topic("story");
+  assert.deepEqual([p.numbers().slice(0, 2), p.get("[data-topic-box]").value, p.shows()], [["1: 0", "2: 3"], "", ["story"]], "a topic empties the box");
 });
-test("the saved ideas stand in one list, and a second press brings the topics back", async () => {
-  const p = await ideas(9, { saved: [4, 6] }), b = p.get('[data-view="later"]'), none = () => p.get('[data-of-view="later"]').hidden;
+test("the saved ideas stand in one list, and a second press brings all back", async () => {
+  const p = await ideas(9, { saved: [4, 6] }), b = p.get('[data-view="later"]'), none = () => p.all('[data-none-of="later"]').length;
   b.click(1);
-  assert.deepEqual([p.numbers(), p.on(), b.getAttribute("aria-pressed"), none(), p.turned.at(-1)], [["1: 4", "2: 6"], [4], "true", false, "http://here/ideas?kind=later"]);
+  assert.deepEqual([p.numbers(), p.on(), b.getAttribute("aria-pressed"), none(), p.turned.at(-1)], [["1: 4", "2: 6"], [4], "true", 0, "http://here/ideas?kind=later"]);
   await p.type("line 8.");
-  assert.deepEqual([p.numbers(), none()], [["1: 8"], true], "what is typed looks through all ideas");
+  assert.deepEqual(p.numbers(), ["1: 8"], "what is typed looks through all ideas");
   await p.type("");
   b.click(1);
-  assert.deepEqual([p.numbers(), p.parts(), b.getAttribute("aria-pressed"), p.turned.at(-1)], [["1: 0", "2: 3", "3: 6"], ["story"], "false", "http://here/ideas"]);
+  assert.deepEqual([p.seen(), p.shows(), b.getAttribute("aria-pressed"), p.turned.at(-1)], [9, [""], "false", "http://here/ideas"]);
   const empty = await ideas(3);
   empty.get('[data-view="later"]').click(1);
-  assert.deepEqual([empty.seen(), empty.get("[data-panels]").hidden, empty.get("[data-how]").hidden], [0, true, false]);
+  assert.deepEqual([empty.seen(), empty.get("[data-panels]").hidden, empty.get("[data-how]").hidden, empty.get('[data-none-of="later"]').hidden], [0, true, false, false]);
 });
 test("where nothing fits, the ideas say so with the words that were typed", async () => {
   const p = await ideas(9), hidden = (q: string) => p.all(q).map((e) => e.hidden);
@@ -942,9 +1165,9 @@ test("where nothing fits, the ideas say so with the words that were typed", asyn
   assert.deepEqual([p.seen(), hidden("[data-none-typed]"), hidden("[data-panels]"), hidden("[data-how]")], [0, [false], [true], [false]]);
   assert.ok(p.get("[data-none-typed]").textContent.includes("elephants"));
   await p.type("");
-  assert.deepEqual([p.seen(), hidden("[data-none-typed]"), hidden("[data-panels]")], [3, [true], [false]]);
+  assert.deepEqual([p.seen(), hidden("[data-none-typed]"), hidden("[data-panels]")], [9, [true], [false]]);
   p.topic("space");
-  assert.deepEqual([p.seen(), p.parts(), p.panes().length], [0, ["space"], 1], "a topic with none yet opens too");
+  assert.deepEqual([p.seen(), p.shows(), hidden("[data-panels]"), p.all("[data-none-of]").filter((e) => !e.hidden).map((e) => e.dataset.noneOf)], [0, ["space"], [true], ["space"]], "a topic with none yet says what it is for");
 });
 test("Enter in the box asks for ideas only on a topic that has none here", async () => {
   const p = await ideas(9), f = p.get("[data-topic-box]"), enter = async (words: string) => { await p.type(words); f.fire("keydown", { key: "Enter" }); await p.run(); return p.sent.length; };
@@ -985,6 +1208,12 @@ test("an address with an idea opens it, also the kind that led to one before, an
   assert.deepEqual([p.opened(), p.turned.at(-1), p.went], [false, "http://here/ideas", []]);
   const old = await ideas(30, { hash: `#idea-${one.ids[8]}` });
   assert.deepEqual([old.on(), old.panes(), old.row(8).hidden], [[8], [8], false]);
+});
+test("what is new stands first in all ideas and in its topic", async () => {
+  const p = await ideas(9, { fresh: [5, 7] });
+  assert.deepEqual([p.numbers().slice(0, 3), p.panes()], [["1: 5", "2: 7", "3: 0"], [5]]);
+  p.topic("trip");
+  assert.deepEqual([p.numbers(), p.panes()], [["1: 7", "2: 1", "3: 4"], [7]]);
 });
 test("the arrow down goes from the box into the ideas", async () => {
   const p = await ideas(9), f = p.get("[data-topic-box]");

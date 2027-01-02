@@ -1,17 +1,18 @@
-// The ideas: the page Ideas (/ideas), and the first step of a post (/create), which are one screen. One box for a topic, below it the
-// topics, of which one is open with its ideas numbered from the newest, and beside them the chosen idea. The ideas that were saved
-// stand behind a small button beside the title. One that a post was made from is not here: its post is on the page Posts, and the idea comes
-// back when that post is deleted before it was posted. What was archived stands at the end, to be restored or deleted. Reading the page changes nothing.
+// The ideas: the page Ideas (/ideas), and the first step of a post (/create), which are one screen. One box for a topic, below it a row with
+// All and each topic, then the ideas of the one that is pressed, numbered from the newest, and beside them the chosen idea. What a search
+// brings goes straight into its topic, and is marked New until the next search brings something. The ideas that were saved stand behind the
+// button beside the box. One that a post was made from is not here: its post is on the page Posts, and the idea comes back when that post is
+// deleted before it was posted. What was archived stands at the end, to be restored or deleted. Reading the page changes nothing.
 import { ASSISTANT } from "../assistant";
 import { kindsOf } from "../country-rules";
 import { languagesOf } from "../idea-languages";
 import { type IdeaKind, isKind, KIND_GROUPS, nameOfKind } from "../kinds";
-import { type IconName, icon } from "../look/icons";
+import { icon } from "../look/icons";
 import { SLUG } from "../mcp-files";
 import { dayOf } from "../next-step";
 import { type Found, IDEA_JOBS, isWhole, likeNotes, PUT_AWAY, REPEATS } from "./idea-check";
 import { joinFound, LONGEST_TOPIC, sharedOut } from "./idea-jobs";
-import { cameWith, forgetPassed, isAway, isLate, isOpen, OPEN, PASSED_DAYS, ranked, tidyIdeas } from "./idea-limits";
+import { forgetPassed, isAway, isOpen, OPEN, ranked } from "./idea-limits";
 import { allOf, big, coveredBy, coveredNote, foldsOf, inTongue, kindOfIdea, lastDay, marks, notReady, oldNotes, pointOf, restOf, sayDay, thinOnes, toPost } from "./idea-view";
 import { nearestIn } from "../similar";
 import { studiedFor } from "./directions-notes";
@@ -59,14 +60,17 @@ const KIND: Record<IdeaKind, { is: string; about?: string }> = {
 };
 const about = (k: IdeaKind) => KIND[k].about ?? nameOfKind(k);
 const ORDER = KIND_GROUPS.flatMap((g) => g.kinds);
+// As the row of topics calls them, where there is room for a word. Its whole name is said to who points at it or can't see it.
+const SHORT: Record<IdeaKind, string> = { story: "History", whatif: "What if", space: "Space", how: "How", fact: "Facts", news: "News", farming: "Farming", defence: "Defence", seasonal: "Season", offbeat: "Places", trip: "Trips", tip: "Tips" };
 
 // ---- one idea ----
 const FIND = "Find a different idea on this topic", AGAIN = "Search this topic again";
 const words = (i: KeptIdea["idea"]) => [i.hook, i.title, i.place ?? "", nameOfKind(kindOfIdea(i)), ...i.questions].join(" ");
-// `n`: its number where it stands now. `home`: the part it belongs to, where it goes back to after a search (client-ideas.ts).
-const row = (k: KeptIdea, { n, home, rank, on, seen, today }: { n: number; home: string; rank: number; on: boolean; seen: boolean; today: string }) =>
-  `<li data-row="${rank}" data-home="${safe(home)}" data-state="${k.state}"><button type="button" id="idea-${k.id}" data-pick="the-idea-${k.id}" data-key="idea" data-of="${k.id}" data-find="${safe(words(k.idea))}" aria-controls="the-idea-${k.id}" aria-pressed="${on}" tabindex="${on ? 0 : -1}"${seen ? "" : " hidden"}><b>${n}</b><span${inTongue(k.idea.language)}>${safe(k.idea.hook)}</span>${lastDay(k.idea, today)}</button>${k.state === "new" ? addOne(k) : ""}</li>`;
-const addOne = (k: KeptIdea) => `<span class="act"><button type="button" class="b q ic" data-do="idea/add" data-with="${safe(JSON.stringify({ ideas: [k.id] }))}" aria-label="${safe(`Add to your list: ${k.idea.title}`)}" title="Add to your list">${icon("plus")}</button></span>`;
+// `n`: its number where it stands now. Its topic is said below it only where others stand beside it (css-ideas.ts).
+const row = (k: KeptIdea, { n, rank, on, seen, today }: { n: number; rank: number; on: boolean; seen: boolean; today: string }) => {
+  const kind = kindOfIdea(k.idea);
+  return `<li data-row="${rank}" data-kind="${kind}" data-state="${k.state}"${seen ? "" : " hidden"}><button type="button" id="idea-${k.id}" data-pick="the-idea-${k.id}" data-key="idea" data-of="${k.id}" data-find="${safe(words(k.idea))}" aria-controls="the-idea-${k.id}" aria-pressed="${on}" tabindex="${on ? 0 : -1}"${seen ? "" : " hidden"}><b>${n}</b><span><span${inTongue(k.idea.language)}>${safe(k.idea.hook)}</span><small>${icon(KIND_ICON[kind])}${safe(big(nameOfKind(kind)))}</small></span>${k.state === "new" ? "<em>New</em>" : ""}${lastDay(k.idea, today)}</button></li>`;
+};
 // A button that is only a bookmark, filled once the idea is saved. Its name says what a press does.
 const keep = (k: KeptIdea) => { const kept = k.state === "later", says = kept ? "Undo save" : "Save for later"; return `<span class="act"><button type="button" class="b q ic" data-do="idea/${kept ? "back" : "later"}" data-with="${safe(JSON.stringify({ idea: k.id }))}" aria-label="${safe(`${says}: ${k.idea.title}`)}" title="${says}"${kept ? " data-kept" : ""}>${icon("bookmark")}</button></span>`; };
 const GONE = "Delete this idea? You can’t undo this, and it won’t be suggested again.";
@@ -91,12 +95,12 @@ ${coveredNote(ctx, warned)}${oldNotes(i, today)}${foldsOf(i, k.id, today)}<div c
 };
 
 // ---- the list ----
-// One row of the list that opens: a topic (its key is the topic), or what a search brought (its key is that of the job).
-type Part = { key: string; title: string; icon: IconName; html?: string; topic?: true; ideas: KeptIdea[] };
+// One of the row: All, or a topic.
+const tab = (of: string, on: boolean, name: string, whole: string, n: number) => `<button type="button" data-view="${of}" aria-pressed="${on}" title="${safe(whole)}" aria-label="${safe(`${whole}: ${many(n, "idea")}`)}">${icon(of ? KIND_ICON[of as IdeaKind] : "ideas")}<span>${safe(name)}</span><small>${n}</small></button>`;
 const close = (j: JobRecord) => act("Close", "idea/seen", { job: j.id }, { look: "text", icon: "close", about: j.what });
 const thinPart = (f: Found) => (f.thin.length ? more(`${f.thin.length} more ${f.thin.length === 1 ? "idea was" : "ideas were"} left out`, `<ul class="rows">${thinOnes(f.thin)}</ul>`) : "");
 const asksFor = (j: JobRecord) => { const k = kindIn(j); return k ? `about ${about(k)}` : `about “${topicOf(j)}”`; };
-// What a search brought back, until it is closed. Its ideas stand first in the list, in a row of their own that opens.
+// What a search brought back, until it is closed.
 const broughtBack = (j: JobRecord, f: Found | undefined, there: number) => {
   if (!f) return { title: j.what, html: `${note("The result could not be opened. Please search again.", "wrong")}`, close: close(j) };
   const fewer = f.fewer ? ` ${safe(f.fewer)}` : "", gone = f.saved.length && !there ? `<p class="soft">${f.saved.length === 1 ? "It was" : "They were"} used, archived or deleted.</p>` : "";
@@ -148,7 +152,7 @@ const unmade = (ctx: Ctx, body: Body): KeptIdea => {
 };
 const change = (state: IdeaState, say?: string) => async (ctx: Ctx, body: Body) => {
   const k = unmade(ctx, body);
-  if (state !== "no" && k.state !== "new" && !isOpen(k)) throw new Refused("This idea was archived. Reload the page");
+  if (state !== "no" && !isOpen(k)) throw new Refused("This idea was archived. Reload the page");
   ctx.memory.setIdea(k.id, state);
   return say ? { say } : {};
 };
@@ -165,54 +169,27 @@ export const ideaStep: StepModule = {
     const all = ctx.memory.ideas(), whole = all.filter(isWhole), broken = all.filter((k) => !isWhole(k)), off = notReady(ctx), today = dayOf(ctx.now);
     const said = query.get("post") ?? "", post = SLUG.test(said) ? said : undefined;
     const { going, failed, done, found } = jobsNow(ctx), notes = likeNotes(ctx.memory);
-    const { ideas: shown, why } = ranked(ctx, whole.filter((k) => k.state === "new" || isOpen(k))), ideas = shown.filter(isOpen), fresh = shown.filter((k) => k.state === "new"), byId = new Map(shown.map((k) => [k.id, k])), away = whole.filter(isAway).sort((a, b) => b.list.localeCompare(a.list) || b.id - a.id);
-    // The topic and the idea the address asks for. One that isn't there is no reason to show nothing.
-    const asks = query.get("kind") ?? "", topic = isKind(asks) || asks === "later" ? asks : "", fits = (k: KeptIdea) => !topic || topic === kindOfIdea(k.idea) || topic === k.state;
-    const wanted = byId.get(Number(query.get("idea"))), asked = wanted && fits(wanted) ? wanted : undefined;
-    const view = topic === "later"; // the saved ones, in one list without the topics
+    const { ideas: shown, why } = ranked(ctx, whole.filter(isOpen)), byId = new Map(shown.map((k) => [k.id, k])), away = whole.filter(isAway).sort((a, b) => b.list.localeCompare(a.list) || b.id - a.id);
+    // What is shown: all of them, one topic, or the saved ones. An address that asks for what isn't there is no reason to show nothing.
+    const asks = query.get("kind") ?? "", view = isKind(asks) || asks === "later" ? asks : "", fits = (k: KeptIdea) => !view || view === kindOfIdea(k.idea) || view === k.state;
+    const sight = shown.filter(fits), wanted = byId.get(Number(query.get("idea"))), asked = wanted && fits(wanted) ? wanted : undefined, chosen = asked ?? sight[0];
 
-    // First the new ones that wait to be added, in one part. Then what was asked for by hand, each idea once and never a second time below, and
-    // the rest by topic. All of them newest first.
-    const above = new Set(fresh.map((k) => k.id)), rank = new Map(shown.map((k, n) => [k, n])), sorted = (all: KeptIdea[]) => all.sort((a, b) => rank.get(a)! - rank.get(b)!);
-    const its = (f: Found | undefined) => sorted((f?.saved ?? []).flatMap((s) => { const k = above.has(s.id) ? undefined : byId.get(s.id); if (!k) return []; above.add(k.id); return [k]; }));
-    const parts: Part[] = [], before: string[] = [], isFresh = (f: Found | undefined) => !!f?.saved.some((s) => fresh.some((k) => k.id === s.id)), all_ = going.find((j) => j.kind === "shortlist"), last = done.filter((j) => j.kind === "shortlist" && isFresh(found.get(j.id))).at(-1);
-    if (fresh.length) {
-      const html = all_ && isFresh(found.get(all_.id)) ? `<p class="soft">You can use ${fresh.length === 1 ? "it" : "one"} now.${all_.state === "going" ? " The search continues." : ""}</p>` : last ? broughtBack(last, found.get(last.id), fresh.length).html : "";
-      parts.push({ key: "new", icon: "wand", title: `${many(fresh.length, "new idea")}${html && !last ? " so far" : ""}`, html: `<div class="got"><div>${html}</div>${act("Add all", "idea/add", { ideas: fresh.map((k) => k.id) }, { look: "text", icon: "plus" })}</div>`, ideas: fresh });
-    }
-    for (const j of going) {
-      const found_ = its(found.get(j.id)), n = found_.length;
-      before.push(jobBox(j));
-      if (n) parts.push({ key: `job-${j.id}`, icon: "wand", title: j.kind === "explore" ? `${many(n, "idea")} ${asksFor(j)} so far` : "A different idea", html: `<p class="soft">You can use ${n === 1 ? "it" : "one"} now.${j.state === "going" ? " The search continues." : ""}</p>`, ideas: found_ });
-    }
-    for (const j of failed) {
-      before.push(`<div class="ended">${jobBox(j)}${close(j)}</div>`);
-    }
-    for (const j of done) {
-      if (j.kind === "shortlist" && found.get(j.id)?.saved.length) continue; // its ideas are above, or in the list, or others took their place
-      const f = found.get(j.id), found_ = its(f), b = broughtBack(j, f, found_.length);
-      if (found_.length) parts.push({ key: `job-${j.id}`, icon: "wand", title: b.title, html: `<div class="got"><div>${b.html}</div>${b.close}</div>`, ideas: found_ });
-      else before.push(`<section class="brought">${top(b)}</section>`);
-    }
-    const saved = ideas.filter((k) => k.state === "later");
-    if (shown.length) for (const kind of ORDER) {
-      const all = shown.filter((k) => kindOfIdea(k.idea) === kind), of = all.filter((k) => !above.has(k.id));
-      if (of.length || !all.length) parts.push({ key: kind, icon: KIND_ICON[kind], title: big(nameOfKind(kind)), topic: true, ideas: of, ...(of.length ? {} : { html: `<p>${safe(KIND[kind].is)}</p>${act(`Find ideas about ${about(kind)}`, "idea/explore", { topic: about(kind), kind }, { look: "tint", icon: "find", off })}` }) });
-    }
-    const opened = (asked ? parts.find((p) => p.ideas.includes(asked)) : undefined) ?? (topic ? parts.find((p) => p.key === topic) ?? parts.find((p) => p.ideas.some(fits)) : undefined) ?? parts.find((p) => p.ideas.length);
-    const flat = view ? saved : [], sight = view ? flat : opened?.ideas ?? [], chosen = asked && sight.includes(asked) ? asked : sight[0];
+    // What a search brought is in the list. Here is only how it goes, and what it has to say where it found little or nothing.
+    const there = (f: Found | undefined) => (f?.saved ?? []).filter((s) => byId.has(s.id)).length, enough = (j: JobRecord, f: Found | undefined) => !!f?.saved.length && (j.kind !== "explore" || f.saved.length > 2);
+    const before = [...going.map(jobBox), ...failed.map((j) => `<div class="ended">${jobBox(j)}${close(j)}</div>`), ...done.filter((j) => !enough(j, found.get(j.id))).map((j) => `<section class="brought">${top(broughtBack(j, found.get(j.id), there(found.get(j.id))))}</section>`)];
+    const last = done.filter((j) => j.kind === "shortlist" && enough(j, found.get(j.id))).at(-1);
 
-    const rows = (all: KeptIdea[], home: (k: KeptIdea) => string, seen: boolean) => all.map((k, n) => row(k, { n: n + 1, home: home(k), rank: rank.get(k)!, on: k === chosen, seen, today })).join("");
-    const homes = new Map(parts.flatMap((p) => p.ideas.map((k) => [k, p.key]))), homeOf = (k: KeptIdea) => homes.get(k)!; // each stands in one part
-    const part = (p: Part) => { const on = !view && p === opened; return `<li data-part="${safe(p.key)}"><button type="button" class="tb" aria-expanded="${on}"${p.topic ? ` data-topic="${p.key}"` : ""}>${icon(p.icon)}<span>${safe(p.title)}</span>${p.topic ? `<small>${p.ideas.length}<span class="hid"> ${p.ideas.length === 1 ? "idea" : "ideas"}</span></small>` : ""}${icon("right", "s")}</button><div class="inside"${on ? "" : " hidden"}>${p.html ? group(p.html) : ""}<ol class="nm" data-home-of="${safe(p.key)}">${rows(p.ideas.filter((k) => !flat.includes(k)), homeOf, on)}</ol></div></li>`; };
-    const where = `<h3>Where new ideas come from</h3><p>Once a day, while it is open, Jauntcut collects what people search for, ask and read. ${SUGGEST} turns that into about one idea for each topic you chose in <a href="/settings?part=ideas">Settings</a>. This takes some minutes. You can keep working.</p><p>Add the ones you like to your list. The next time you get ideas, the others go to the archive. They are removed ${PASSED_DAYS} days after they were found.</p><p>Each topic has up to ${OPEN} ideas, the newest first. When you add more, the last ones go to the archive. Saved ideas stay.</p>${lastTime(ctx.root)}`;
+    const rank = new Map(shown.map((k, n) => [k, n])), rows = [...sight, ...shown.filter((k) => !fits(k))].map((k, n) => row(k, { n: n + 1, rank: rank.get(k)!, on: k === chosen, seen: n < sight.length, today })).join("");
+    const saved = shown.filter((k) => k.state === "later").length, count = (kind: IdeaKind) => shown.filter((k) => kindOfIdea(k.idea) === kind).length, none = (of: string, html: string) => `<div data-none-of="${of}"${view === of ? "" : " hidden"}>${group(html)}</div>`;
+    const where = `<h3>Where new ideas come from</h3><p>Once a day, while it is open, Jauntcut collects what people search for, ask and read. ${SUGGEST} turns that into about one idea for each topic you chose in <a href="/settings?part=ideas">Settings</a>. This takes some minutes. You can keep working.</p><p>They go straight into their topics, and are marked New until the next search.</p><p>Each topic has up to ${OPEN} ideas, the newest first. When more come, the last ones go to the archive. Saved ideas stay.</p>${last ? broughtBack(last, found.get(last.id), there(found.get(last.id))).html : ""}${lastTime(ctx.root)}`;
 
-    const work = `<div class="head"><h1>${safe(name)}</h1><button type="button" class="b q ic" data-view="later" aria-pressed="${view}" title="Saved">${icon("bookmark")}<span class="hid">Saved: </span>${saved.length}</button></div>${startsWith(ctx.memory, !!post)}
+    const work = `${group(`<div class="look-for"><h1>${safe(name)}</h1><label class="field find"><span>Topic</span><input type="search" name="topic" data-topic-box value="" placeholder="Type any topic" autocomplete="off"></label><button type="button" class="b q" data-view="later" aria-pressed="${view === "later"}">${icon("bookmark")}<span>Saved</span><small>${saved}</small></button>${act(SUGGEST, "idea/suggest", {}, { icon: "wand", off })}</div>`)}${startsWith(ctx.memory, !!post)}
 ${off ? note(`${safe(ASSISTANT.name)} is not connected, so Jauntcut can’t look for new ideas. <a href="/settings?part=assistant">Connect it in Settings</a>. You can still use the ideas in your list.`) : ""}${post ? note(`Choose a different idea for ${toPost(ctx.root, post)}.`) : ""}
-${group(`<div class="look-for"><label class="field find"><span>Topic</span><input type="search" name="topic" data-topic-box value="" placeholder="Type any topic" autocomplete="off"></label>${act(SUGGEST, "idea/suggest", {}, { look: shown.length ? "tint" : "main", icon: "wand", off })}</div>`)}
-${before.join("")}${why ? note(`Your results could not be read, so the order does not use them: ${safe(why)}`, "warn") : ""}${broken.length ? note(`${many(broken.length, "idea")} could not be opened and ${broken.length === 1 ? "is" : "are"} not shown${named(broken)}.`, "warn") : ""}
-<div id="${LIST}" data-picks="idea"><div data-flat${view ? "" : " hidden"}><div data-of-view="later"${view ? "" : " hidden"}><h2>Saved</h2><p class="soft" data-none-of="later"${saved.length ? " hidden" : ""}>Nothing saved yet. Press the bookmark of an idea, and it waits for you here.</p></div><div data-none-typed hidden><h2>No ideas about “<span data-typed></span>” yet</h2><p class="soft">${SUGGEST} looks for up to three, each with its sources.</p></div><ol class="nm">${rows(flat, homeOf, true)}</ol></div>
-<div data-parts${view ? " hidden" : ""}>${shown.length ? `<ul class="ix">${parts.map(part).join("")}</ul>` : empty("No ideas yet", `Type any topic above and press ${SUGGEST}. Leave the box empty to get ideas on all topics, from what people search for and ask about right now.`)}${awayPart(away)}</div></div>`;
+${shown.length ? `<div class="topics" role="group" aria-label="Topics">${tab("", !view, "All", "All", shown.length)}${ORDER.map((k) => tab(k, view === k, SHORT[k], big(nameOfKind(k)), count(k))).join("")}</div>` : ""}
+${why ? note(`Your results could not be read, so the order does not use them: ${safe(why)}`, "warn") : ""}${broken.length ? note(`${many(broken.length, "idea")} could not be opened and ${broken.length === 1 ? "is" : "are"} not shown${named(broken)}.`, "warn") : ""}${before.join("")}
+<div id="${LIST}" data-picks="idea">${shown.length ? "" : empty("No ideas yet", `Type any topic above and press ${SUGGEST}. Leave the box empty to get ideas on all topics, from what people search for and ask about right now.`)}<div data-none-typed hidden><h2>No ideas about “<span data-typed></span>” yet</h2><p class="soft">${SUGGEST} looks for up to three, each with its sources.</p></div>
+${saved ? "" : none("later", `<p class="soft">Nothing saved yet. Press the bookmark of an idea, and it waits for you here.</p>`)}${shown.length ? ORDER.filter((k) => !count(k)).map((k) => none(k, `<p>${safe(KIND[k].is)}</p>${act(`Find ideas about ${about(k)}`, "idea/explore", { topic: about(k), kind: k }, { look: "tint", icon: "find", off })}`)).join("") : ""}
+<ol class="nm"${isKind(view) ? " data-one" : ""}>${rows}</ol><div data-away${view ? " hidden" : ""}>${awayPart(away)}</div></div>`;
     const near = nearestIn(ctx.memory, ctx.root), aside = `<div data-panels="idea"${chosen ? "" : " hidden"}>${shown.map((k) => pane(ctx, k, [notes.get(k.id), near], k === chosen, post)).join("")}<div class="rest-of" id="${WHERE}" tabindex="-1" hidden>${shown.length ? where : ""}</div></div><div class="how" data-how${chosen ? " hidden" : ""}><p class="soft">The idea you choose is shown here, with its questions and sources.</p>${shown.length ? "" : where}</div>`;
     return { title: name, body: split(work, aside, "The chosen idea", `data-ideas${asked ? " data-open" : ""}`) };
   },
@@ -222,7 +199,7 @@ ${before.join("")}${why ? note(`Your results could not be read, so the order doe
       if (post !== undefined && !SLUG.test(post)) throw new Refused("This post could not be found");
       if (!isWhole(k)) throw new Refused("This idea could not be opened. Choose another one");
       const asked = directionsJobsFor(ctx.memory, k.id).some((j) => ["waiting", "going", "paused", "done"].includes(j.state));
-      if (k.state === "new" || isAway(k)) ctx.memory.setIdea(k.id, "suggested"); // used is added too. Away: pressed on a page from before
+      if (k.state === "new" || isAway(k)) ctx.memory.setIdea(k.id, "suggested"); // no longer new. Away: pressed on a page from before
       // Only a help. The next page works without it, and can ask again.
       if (ctx.assistant === "ready" && !asked) try {
         const { language, style } = ctx.memory.choices();
@@ -231,21 +208,10 @@ ${before.join("")}${why ? note(`Your results could not be read, so the order doe
       if (ctx.assistant === "ready") startAhead(ctx, k);
       return { go: `/create/directions/${k.id}${post ? `?post=${post}` : ""}` };
     },
-    // One of the new ideas, or all of them. Those that the next ideas pushed out a moment ago are added too: they were on the page.
-    async add(ctx, body) {
-      const asked = Array.isArray(body.ideas) ? body.ideas.filter((n) => typeof n === "number") : [];
-      ctx.memory.together(() => {
-        const ids = asked.filter((n) => ["new", "passed"].includes(ctx.memory.idea(n)?.state ?? ""));
-        if (!ids.length) throw new Refused("This was already done. Reload the page");
-        for (const id of ids) ctx.memory.setIdea(id, isLate(ctx.memory.idea(id)!, dayOf(ctx.now)) ? "later" : "suggested"); // one that is too late would go to the archive at once
-        tidyIdeas(ctx, [...ids, ...cameWith(ctx.memory, ids)]);
-      });
-      return {};
-    },
     no: change("no"),
     later: change("later"),
     back: change("suggested"),
-    archive: change("archived", "Archived. You find it below all topics"),
+    archive: change("archived", "Archived. You find it at the end of All"),
     // It comes back as a saved one: among the others the next search could put it away again.
     async restore(ctx, body) {
       const k = unmade(ctx, body);
